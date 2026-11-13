@@ -42,6 +42,11 @@ invite-only virtual-money tournaments, a bet builder, and shareable bets.
 | Tournaments | Any user creates; invite-only; virtual prizes; all rules set by the creator at creation |
 | Bet visibility | Tournament bets visible to others at kickoff; other bets at once; copies take current odds |
 | Avatars | Preset avatars only |
+| Sharing switch (S4) | Turning sharing off stops feed posts and links only; tournament members always see each other's tournament bets from kickoff |
+| Bets outside tournaments | Practice bets: no balance, settled automatically, private unless shared, excluded from the lifetime record |
+| Virtual prizes | A title typed by the creator per final rank, shown as a trophy on the winner's profile; no balance value |
+| Copying tournament bets | Known limit, accepted for now: tournament bets appear at kickoff and copies drop kicked-off legs, so copying mainly serves practice bets |
+| Team images | Club badge or country flag shown with every match (M6). Not yet in v1.3 data; phase 0 data check confirms the feed supplies them. Rights to show official badges must be checked before any public release |
 | Budget | About 26 euros a month: API-Football Pro (about $19) + 8 euro cap on Claude API; everything else free tier |
 | Settlement | Automatic; a leg with no result data after 48 hours is voided and the bet re-priced |
 
@@ -67,6 +72,7 @@ invite-only virtual-money tournaments, a bet builder, and shareable bets.
 - **M3.** Match detail shows reasoning: form, ratings, injuries and lineups where available, and a short written analysis.
 - **M4.** A pick below break-even keeps the v1.3 "Below break-even" warning.
 - **M5.** Every probability shown is the same for every user.
+- **M6.** Wherever a match or team is shown, show the club's official badge, or the country flag for international competitions. Images come from the data feed and are cached; a neutral placeholder shows when none is available. (Added by the owner 13 Nov.)
 
 ### Bet builder
 - **B1.** Single-match builder (several legs in one match) or multi-match builder, up to 20 legs in total.
