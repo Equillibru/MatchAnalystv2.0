@@ -1,0 +1,358 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.rk.betanalyst.ui.nav
+
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.filled.Receipt
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.rk.betanalyst.ui.common.AppVmFactory
+import com.rk.betanalyst.ui.match.MatchDetailScreen
+import com.rk.betanalyst.ui.onboarding.OnboardingOverlay
+import com.rk.betanalyst.ui.onboarding.OnboardingStore
+import com.rk.betanalyst.ui.onboarding.OnboardingTarget
+import com.rk.betanalyst.ui.slip.BetSlipStore
+import com.rk.betanalyst.ui.slip.SlipBar
+import com.rk.betanalyst.ui.slip.SlipSheet
+import com.rk.betanalyst.ui.slip.SlipViewModel
+import com.rk.betanalyst.ui.stats.StatsScreen
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import kotlinx.coroutines.flow.catch
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.rk.betanalyst.core.AppContainer
+import com.rk.betanalyst.core.Tournament
+import com.rk.betanalyst.ui.common.ActiveTournamentStore
+import com.rk.betanalyst.ui.scan.ScanScreen
+import com.rk.betanalyst.ui.settings.SettingsScreen
+import com.rk.betanalyst.ui.suggestions.SuggestionDetailScreen
+import com.rk.betanalyst.ui.suggestions.SuggestionsScreen
+import com.rk.betanalyst.ui.tournaments.TournamentsScreen
+import com.rk.betanalyst.ui.tracker.TrackerScreen
+
+object Routes {
+    const val TOURNAMENTS = "tournaments"
+    const val SCAN = "scan"
+    const val SUGGESTIONS = "suggestions"
+    const val DETAIL = "suggestion/{id}"
+    const val MATCH = "match/{sid}/{fid}"
+    const val TRACKER = "tracker"
+    const val STATS = "stats"
+    const val SETTINGS = "settings"
+    fun detail(id: Long) = "suggestion/$id"
+    /** Fixture ids contain ':' (e.g. "fd:123"), so they are URL-encoded; navigation decodes the argument. */
+    fun match(suggestionId: Long, fixtureId: String) = "match/$suggestionId/${Uri.encode(fixtureId)}"
+}
+
+private data class Tab(val route: String, val label: String, val icon: ImageVector)
+
+private val TABS = listOf(
+    Tab(Routes.TOURNAMENTS, "Tournaments", Icons.Filled.EmojiEvents),
+    Tab(Routes.SCAN, "Scan", Icons.Filled.Search),
+    Tab(Routes.SUGGESTIONS, "Picks", Icons.Filled.Lightbulb),
+    Tab(Routes.TRACKER, "Bets", Icons.Filled.Receipt),
+    Tab(Routes.STATS, "Stats", Icons.Filled.Analytics),
+)
+
+private fun titleFor(route: String?): String = when (route) {
+    Routes.TOURNAMENTS -> "Tournaments"
+    Routes.SCAN -> "Scan"
+    Routes.SUGGESTIONS -> "Suggestions"
+    Routes.DETAIL -> "Suggestion"
+    Routes.MATCH -> "Match"
+    Routes.TRACKER -> "Bets"
+    Routes.STATS -> "Stats"
+    Routes.SETTINGS -> "Settings"
+    else -> "Bet Analyst"
+}
+
+private fun NavHostController.goTab(route: String) {
+    navigate(route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
+/**
+ * Root UI: top bar (title, active tournament switcher, settings), bottom navigation with 4 tabs.
+ * [openSuggestionId] opens a suggestion (e.g. from a notification); [onSuggestionOpened] clears it.
+ */
+@Composable
+fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened: () -> Unit) {
+    val nav = rememberNavController()
+    val backStack by nav.currentBackStackEntryAsState()
+    val route = backStack?.destination?.route
+
+    val activeStore = remember(container) { ActiveTournamentStore.get(container) }
+    val activeId by activeStore.id.collectAsStateWithLifecycle()
+    val tournamentsFlow = remember(container) {
+        container.tracker.tournaments().catch { emit(emptyList()) }
+    }
+    val tournaments by tournamentsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val activeTournament = tournaments.firstOrNull { it.id == activeId }
+
+    // Wait until NavHost has set its graph (back stack non-empty) before navigating.
+    val graphReady = backStack != null
+    LaunchedEffect(openSuggestionId, graphReady) {
+        val id = openSuggestionId
+        if (id != null && graphReady) {
+            nav.navigate(Routes.detail(id)) { launchSingleTop = true }
+            onSuggestionOpened()
+        }
+    }
+
+    val showBack = route == Routes.DETAIL || route == Routes.MATCH || route == Routes.SETTINGS
+
+    val context = LocalContext.current
+    val slipVm: SlipViewModel = viewModel(factory = AppVmFactory(container) { SlipViewModel(it) })
+    val slipItems by BetSlipStore.items.collectAsStateWithLifecycle()
+    var slipOpen by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) { OnboardingStore.load(context) }
+    val onboardingDone by OnboardingStore.done.collectAsStateWithLifecycle()
+    val showOnboarding = onboardingDone == false
+
+    Box(Modifier.fillMaxSize()) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    TitleWithSwitcher(
+                        title = titleFor(route),
+                        active = activeTournament,
+                        tournaments = tournaments,
+                        onPick = { activeStore.set(it) },
+                    )
+                },
+                navigationIcon = {
+                    if (showBack) {
+                        IconButton(onClick = { nav.popBackStack() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    }
+                },
+                actions = {
+                    if (route != Routes.SETTINGS) {
+                        IconButton(onClick = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } }) {
+                            Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                        }
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            Column {
+            AnimatedVisibility(
+                visible = slipItems.isNotEmpty(),
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                SlipBar(slipItems, onOpen = { slipOpen = true })
+            }
+            NavigationBar {
+                TABS.forEach { tab ->
+                    val selected = route == tab.route ||
+                        (tab.route == Routes.SUGGESTIONS && (route == Routes.DETAIL || route == Routes.MATCH))
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = { nav.goTab(tab.route) },
+                        icon = { Icon(tab.icon, contentDescription = null) },
+                        label = { Text(tab.label, maxLines = 1) },
+                    )
+                }
+            }
+            }
+        },
+    ) { padding ->
+        NavHost(
+            navController = nav,
+            startDestination = Routes.TOURNAMENTS,
+            modifier = Modifier.padding(padding),
+        ) {
+            composable(Routes.TOURNAMENTS) {
+                TournamentsScreen(container)
+            }
+            composable(Routes.SCAN) {
+                ScanScreen(
+                    container = container,
+                    onOpenSuggestion = { id -> nav.navigate(Routes.detail(id)) },
+                    onOpenSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } },
+                )
+            }
+            composable(Routes.SUGGESTIONS) {
+                SuggestionsScreen(
+                    container = container,
+                    onOpen = { id -> nav.navigate(Routes.detail(id)) },
+                    onGoScan = { nav.goTab(Routes.SCAN) },
+                    onGoTournaments = { nav.goTab(Routes.TOURNAMENTS) },
+                )
+            }
+            composable(
+                Routes.DETAIL,
+                arguments = listOf(navArgument("id") { type = NavType.LongType }),
+            ) { entry ->
+                val id = entry.arguments?.getLong("id") ?: 0L
+                SuggestionDetailScreen(
+                    container = container,
+                    suggestionId = id,
+                    onOpenMatch = { fid -> nav.navigate(Routes.match(id, fid)) },
+                )
+            }
+            composable(
+                Routes.MATCH,
+                arguments = listOf(
+                    navArgument("sid") { type = NavType.LongType },
+                    navArgument("fid") { type = NavType.StringType },
+                ),
+            ) { entry ->
+                val sid = entry.arguments?.getLong("sid") ?: 0L
+                val fid = entry.arguments?.getString("fid") ?: ""
+                MatchDetailScreen(container, sid, fid)
+            }
+            composable(Routes.TRACKER) {
+                TrackerScreen(container, onGoTournaments = { nav.goTab(Routes.TOURNAMENTS) })
+            }
+            composable(Routes.STATS) {
+                StatsScreen(
+                    container = container,
+                    onGoTournaments = { nav.goTab(Routes.TOURNAMENTS) },
+                    onGoBets = { nav.goTab(Routes.TRACKER) },
+                )
+            }
+            composable(Routes.SETTINGS) {
+                SettingsScreen(container)
+            }
+        }
+    }
+
+    if (slipOpen) {
+        SlipSheet(
+            vm = slipVm,
+            onDismiss = { slipOpen = false },
+            onToast = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() },
+        )
+    }
+
+    if (showOnboarding) {
+        val doneSteps = remember(tournaments) {
+            buildSet {
+                val keys = try { container.settings.keys() } catch (e: Exception) { null }
+                if (keys != null && (!keys.footballData.isNullOrBlank() || !keys.apiFootball.isNullOrBlank())) {
+                    add(OnboardingTarget.SETTINGS)
+                }
+                if (tournaments.isNotEmpty()) add(OnboardingTarget.TOURNAMENTS)
+            }
+        }
+        OnboardingOverlay(doneSteps = doneSteps) { target ->
+            OnboardingStore.finish(context)
+            when (target) {
+                OnboardingTarget.SETTINGS -> nav.navigate(Routes.SETTINGS) { launchSingleTop = true }
+                OnboardingTarget.TOURNAMENTS -> nav.goTab(Routes.TOURNAMENTS)
+                OnboardingTarget.SCAN -> nav.goTab(Routes.SCAN)
+                null -> {}
+            }
+        }
+    }
+    }
+}
+
+@Composable
+private fun TitleWithSwitcher(
+    title: String,
+    active: Tournament?,
+    tournaments: List<Tournament>,
+    onPick: (Long) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Column(
+            modifier = if (tournaments.size > 1) Modifier.clickable { open = true } else Modifier,
+        ) {
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (active != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        active.name,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (tournaments.size > 1) {
+                        Icon(
+                            Icons.Filled.ArrowDropDown,
+                            contentDescription = "Switch tournament",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            tournaments.forEach { t ->
+                DropdownMenuItem(
+                    text = { Text(t.name) },
+                    onClick = {
+                        onPick(t.id)
+                        open = false
+                    },
+                    leadingIcon = if (t.id == active?.id) {
+                        { Icon(Icons.Filled.Check, contentDescription = null) }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+    }
+}

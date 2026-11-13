@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        App window theme (light). Gives the launch frame the same background as the Compose theme,
+        so light-mode users no longer see a dark flash. Referenced from the manifest as
+        android:theme="@style/Theme.BetAnalyst" (see NOTES_UI.md, Round 4 requests) and applied in
+        MainActivity.onCreate via setTheme as a fallback.
+    -->
+    <style name="Theme.BetAnalyst" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:colorBackground">@color/window_background</item>
+    </style>
+</resources>

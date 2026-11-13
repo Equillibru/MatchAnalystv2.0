@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window background behind Compose; matches ui/theme/Theme.kt background tokens. -->
+    <color name="window_background">#FFF6F8F6</color>
+    <color name="window_background_night">#FF0A0F0C</color>
+</resources>
