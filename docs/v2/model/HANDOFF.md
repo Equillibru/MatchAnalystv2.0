@@ -28,8 +28,8 @@ No existing engine, `tools/ml` or app file was changed.
 5. The report appears on the run's summary page; both files (`coverage_report.md`, `coverage_report.json`) are
    attached as the artifact `api-football-coverage-report`. Send the summary or the artifact to the project manager.
 
-A full run sends about 290 requests when everything resolves at the first attempt (maximum by design: 2 +
-22 × 12 + 4 = 270 plus up to 22 search fallbacks and 4 extra; the hard cap stops it at the limit in any case).
+A full run sends about 250 requests when every league id resolves at the first attempt (2 + 22 × 11 + 4 = 248)
+and at most 292 when every competition needs both fallbacks; the hard cap stops it at the limit in any case.
 
 ## What was verified, and how
 

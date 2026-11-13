@@ -16,7 +16,8 @@ What it does, per competition:
   7. international competitions only: one team record     GET teams?id=   (national flag, logo)
 Once per run: GET status (plan and daily quota) and GET odds/bets (list of pre-match bet types).
 
-Budget: at most 13 requests per competition + 2 = 288 for a full run in the normal case; a hard cap
+Budget: 11 requests per competition (13 with both fallbacks) + 4 team records + 2 = 248 for a normal
+full run and 292 at most; a hard cap
 (--limit, default 600) stops the run before the cap is passed. With a small cap (free key: --limit 100)
 every competition still gets steps 1-2 first (about 46 requests) and the deeper steps 3-7 are done for
 as many competitions as the remaining budget allows; the rest are reported as "not reached".
