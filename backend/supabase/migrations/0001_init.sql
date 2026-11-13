@@ -638,8 +638,11 @@ language plpgsql set search_path = '' as $$
 begin
   -- DELETE is allowed only while an account is being deleted (A3); the delete_account server
   -- function sets this flag for its own transaction with set_config(..., true).
-  if tg_op = 'DELETE' and coalesce(current_setting('betanalyst.account_deletion', true), '') = 'on' then
-    return old;
+  -- (UPDATE is let through under the same flag because deleting a profile sets references such as
+  -- corrections.actor_id to null.)
+  if coalesce(current_setting('betanalyst.account_deletion', true), '') = 'on' then
+    if tg_op = 'DELETE' then return old; end if;
+    if tg_op = 'UPDATE' then return new; end if;
   end if;
   raise exception '% is append-only: % is not allowed', tg_table_name, tg_op
     using errcode = 'restrict_violation';
@@ -996,5 +999,3 @@ create policy assistant_profiles_delete_own on public.assistant_profiles for del
 comment on policy assistant_profiles_delete_own on public.assistant_profiles is 'P5: reset = delete the row.';
 
 -- admins, api_spend_log, job_runs: row-level security on and no policy = no access from the app.
-comment on table public.admins is
-  'A4: who receives reports. Maintained by hand in the dashboard. Row-level security with no policy: no client access.';
