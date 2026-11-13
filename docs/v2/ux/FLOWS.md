@@ -1,0 +1,967 @@
+# Bet Analyst v2 — screen flows
+
+Owner: Product and UX agent. Phase 0 document. No app code is changed by this file.
+
+This document describes, step by step, what a user sees and does in Bet Analyst v2. It builds on
+the v1.3 screens that exist in the repository today. Requirement ids (A1, M2, B4 and so on) refer
+to `docs/v2/PRD.md`. Exact wording for messages is in `COPY.md`; pass/fail tests are in
+`ACCEPTANCE.md`; decisions the PRD does not settle are in `OPEN_QUESTIONS.md` and are referenced
+here as OQ-1, OQ-2 and so on. Where a flow depends on such a decision, the flow follows the
+recommended default and says so.
+
+## 0. Terms used in this document
+
+| Term | Meaning |
+| --- | --- |
+| Fixture | One scheduled football match. |
+| Market | A kind of bet on a fixture, for example "match result" or "both teams to score". |
+| Leg | One selection in one market of one fixture, for example "Arsenal to win". |
+| Builder | The screen where a user collects one or more legs into one bet. A bet with one leg is a single. |
+| Single-match builder | A bet whose legs all come from the same fixture. |
+| Multi-match builder | A bet whose legs come from two or more fixtures. |
+| Model probability | The chance the shared server model gives an outcome. It is the same for every user (M5). |
+| Implied probability | The chance implied by the bookmaker's odds, with the bookmaker's margin removed. |
+| Gap | Model probability minus implied probability, in percentage points. |
+| Break-even | The chance a pick needs to break even at its odds: 1 divided by the odds. |
+| Model-priced | The payout odds come from the model's probability less a margin (default 5%), not from a bookmaker (B5). |
+| Odds cap | The highest payout odds a tournament allows for one bet (default 500 to 1) (B6). |
+| Tournament | An invite-only competition between users, played with virtual money and rules fixed by its creator. |
+| Creator | The user who created a tournament. |
+| Member | A user who has joined a tournament. The creator is also a member. |
+| Balance | A member's virtual money in one tournament. It is kept on the server. |
+| Lock | The moment a bet can no longer be cancelled: the kickoff of its earliest leg, by server time (T4, OQ-5). |
+| Void | A leg or bet that is cancelled. A void bet returns its stake. A void leg is removed and the bet is re-priced without it. |
+| Feed | A list of bets that members of your tournaments have shared. |
+| Practice bet | A bet placed outside any tournament. It has no balance behind it (OQ-2). |
+| Assistant | The part of the app that orders picks, suggests stakes and words explanations for one user. It never changes a probability. |
+| v1.3 | The app as it is in this repository today: single user, all data on the phone. |
+
+## 1. Navigation map
+
+### 1.1 What v1.3 has today
+
+Verified in `ui/nav/AppRoot.kt`. v1.3 has a top bar (screen title, a switcher for the active
+tournament, a Settings icon, a back arrow on detail screens) and five bottom tabs:
+
+| v1.3 tab | Route | What it does today |
+| --- | --- | --- |
+| Tournaments | `tournaments` | List, create, edit and delete on-device tournaments. |
+| Scan | `scan` | Pick dates and competitions, load fixtures with the user's own provider keys, run an on-device scan. Also holds scheduled scans. |
+| Picks | `suggestions`, `suggestion/{id}`, `match/{sid}/{fid}` | List of scan results, a three-part suggestion detail, and the match detail screen. |
+| Bets | `tracker` | The bet log: add, edit, settle and delete bets by hand. |
+| Stats | `stats` | Profit, hit rate, bankroll chart, model accuracy charts. |
+
+A bet slip bar sits above the tabs when the slip has entries (`ui/slip/BetSlip.kt`). Settings is
+opened from the top bar. A three-card intro is shown on first run (`ui/onboarding/Onboarding.kt`).
+
+### 1.2 v2 tabs
+
+v2 keeps five bottom tabs and the top bar.
+
+| v2 tab | Replaces | Contents |
+| --- | --- | --- |
+| Matches | Scan and Picks | Fixtures list (M1) with two views: "All matches" and "For you" (the assistant's ordering, P2). Opens match detail. |
+| Tournaments | Tournaments (changed) | Tournaments you are a member of, create, join, and each tournament's home: leaderboard, your balance, rules, members, corrections log. |
+| Feed | new | Shared bets from members of your tournaments (S1). Each can be opened and, if allowed, copied (S3). |
+| Bets | Bets (changed) | Your own bets, per tournament or practice, read from the server. No manual settling. |
+| You | Stats (changed) | Your profile and lifetime record (A2), your patterns (P3), and entry points to assistant settings (P1) and "What I learned about you" (P5). |
+
+Top bar in v2:
+
+- Screen title, as today.
+- Active-tournament switcher, kept. It lists the tournaments you are a member of, plus "Practice
+  (no tournament)". The active choice decides which tournament the builder places into by default
+  and which bets the Bets tab shows first.
+- Settings icon, kept. Settings is rebuilt (section 1.5).
+- Back arrow on every screen that is not a tab root.
+
+The builder bar (the v1.3 slip bar) stays above the bottom tabs whenever the builder holds at
+least one leg, on every tab.
+
+### 1.3 Route map
+
+Routes are named here so that Mobile and Backend can refer to screens. Names are proposals.
+
+| Route | Screen | Status |
+| --- | --- | --- |
+| `welcome`, `signin`, `signin/check-email`, `signup/confirm`, `signup/profile` | First run and sign-in | New; replaces the v1.3 intro overlay |
+| `matches` | Fixtures list | New; replaces `scan` and `suggestions` |
+| `match/{fixtureId}` | Match detail | Changed from `match/{sid}/{fid}`: the suggestion id is dropped |
+| `builder` (bottom sheet) | Bet builder | Changed from the v1.3 slip sheet |
+| `tournaments` | Tournament list | Changed |
+| `tournament/new` | Create tournament | Changed from the v1.3 create dialog; now a full screen |
+| `tournament/join`, `tournament/join/{code}` | Join by code or link | New |
+| `tournament/{id}` | Tournament home (leaderboard, rules, members, corrections) | New |
+| `tournament/{id}/member/{userId}` | One member's bets in this tournament | New |
+| `feed` | Feed | New |
+| `bet/{betId}` | Bet detail (own or shared) | New; also the target of a share link |
+| `bets` | Your bets | Changed from `tracker` |
+| `you` | Profile, record, patterns | Changed from `stats` |
+| `user/{userId}` | Another user's profile | New |
+| `settings` and sub-screens | Settings | Changed |
+
+### 1.4 What happens to the Scan tab
+
+The v1.3 Scan tab exists because each phone fetched fixtures and ran the model itself with the
+user's own provider keys. In v2 the server fetches fixtures, odds and results and runs the model
+(PRD, Architecture). The Scan tab is therefore removed from phase 1 onward.
+
+| Part of v1.3 Scan (`ui/scan/ScanScreen.kt`, `ScanViewModel.kt`) | In v2 |
+| --- | --- |
+| Date range picker and quick chips (Today, Tomorrow, Weekend, Next 3, Next 7) | Kept. Moved to the Matches tab as the date filter. |
+| Competition chips | Kept. Moved to the Matches tab as the competition filter. The list becomes the 22 covered competitions. The "needs API-Football Pro" label is removed. |
+| Fixtures grouped by day, then by competition, with sticky day headers | Kept. This becomes the fixtures list. Each row gains odds and a fetch time (M1). |
+| Tick boxes, "Tick all", "Scan N" / "Scan all" button, live progress text, "Scans can take several minutes on free keys" | Removed. Nothing is scanned on the phone; predictions are already on the server. |
+| "AI news research" switch, research limits, cost per match, month's spend | Removed. The match analyst runs on the server under the owner's cap. |
+| Builder preferences (target odds per risk tier, max legs, corners/props switch) | Removed. The user builds bets in the builder; risk appetite and preferred markets move to assistant settings (P1). |
+| "Run in background" switch | Removed. |
+| Schedules tab (scheduled scans, alert threshold) | Removed. It depended on on-device scans and on notifications (OQ-18). |
+| Error card with "Open Settings" for a missing key | Removed. Replaced by a plain "Could not load matches" state with Retry. |
+
+The v1.3 Picks tab (the list of past scan results and the three-part suggestion detail in
+`ui/suggestions/`) is also removed. Its useful parts move: the per-pick explanation ("Why this
+pick", news lines, flag codes in plain words from `ui/suggestions/Explain.kt`) is reused on match
+detail; "For you" on the Matches tab takes over the job of suggesting picks.
+
+### 1.5 What happens to API-key settings
+
+v1.3 Settings (`ui/settings/SettingsScreen.kt`) holds four provider keys, the Claude model id, AI
+research limits, free-tier quotas and diagnostics. In v2 no provider key ships in or is entered
+into the app (PRD, Compliance). From phase 1:
+
+| Part of v1.3 Settings | In v2 |
+| --- | --- |
+| API key fields (Anthropic, football-data.org, API-Football, The Odds API), show/hide, "Get key" links | Removed. |
+| Claude model id | Removed. |
+| "AI research" card (enabled, matches per scan, searches per match, monthly budget, spend, Reset spend) | Removed. |
+| Free-tier quotas | Removed. |
+| "Run diagnostics" and the grouped diagnostics report | Replaced by a short "Service status" block: signed-in account, server reachable or not, time of the last fixtures update, app version. No provider names, quotas or keys. |
+| "Notifications for scheduled scans" switch | Removed (OQ-18). |
+| "Show the intro again" | Kept. It replays the new introduction cards (section 2.6), not sign-in. |
+| About text (virtual money, estimates) | Kept and extended with the simulation statement (`COPY.md` C1). |
+
+On the first start after upgrading from v1.3, keys stored on the phone are deleted from the
+encrypted store without asking, and the upgrade notice (section 2.7) says so.
+
+New Settings sections in v2:
+
+1. Account: email or Google account shown, Sign out, Delete account (section 16).
+2. Profile: display name, avatar (section 3).
+3. Assistant: the P1 settings and "What I learned about you" (section 14).
+4. Sharing and privacy: sharing on/off, copying on/off (section 10.6), Blocked users (section 15).
+5. Legal: Terms of use, Privacy notice, the simulation statement.
+6. Service status and About.
+
+### 1.6 When each tab appears
+
+The plan delivers v2 in phases. The tab bar changes with them.
+
+| Phase | Tabs shown | Notes |
+| --- | --- | --- |
+| 1 | Matches, Tournaments, Bets, You | Sign-in, profile, Matches and match detail are v2. Tournaments and Bets still show the v1.3 on-device data, imported once (OQ-17). Scan, Picks and key settings are already gone. |
+| 2 | Matches, Tournaments, Bets, You | Tournaments and Bets become server-backed. Bets are singles only. |
+| 3 | Matches, Tournaments, Feed, Bets, You | Builder, share, feed, copy. |
+| 4 | same | Assistant settings, "For you", patterns, written analysis, extra markets. |
+
+## 2. First run and sign-in (A1)
+
+Replaces: the v1.3 three-card intro (`ui/onboarding/Onboarding.kt`), whose cards say "Add your
+API keys", "Create your tournament" and "Run your first scan". The first and third no longer
+apply. New: everything in this section.
+
+No screen of the app other than those in this section can be reached without a signed-in account
+that has confirmed age and accepted the terms.
+
+### 2.1 Welcome
+
+1. The user opens the app and is not signed in.
+2. The Welcome screen shows the app name, one line saying what the app is, and the simulation
+   statement in full (`COPY.md` C1). The statement is on this screen, not behind a link.
+3. Two buttons: "Continue with Google" and "Continue with email".
+4. Links to Terms of use and Privacy notice open in-app reading screens.
+
+### 2.2 Sign in with email link
+
+1. The user taps "Continue with email" and types an email address.
+2. "Send link" is disabled until the text looks like an email address.
+3. On send, the "Check your email" screen shows the address used, "Open email app", "Send again"
+   (enabled after 60 seconds) and "Use a different address".
+4. The user opens the link in the email on the same phone. The app opens, signed in.
+5. If the link is expired, already used, or opened on a device without the app, the app (or the
+   fallback) shows the "link did not work" message with "Send a new link". A typed one-time code
+   as a fallback is recommended (OQ-6).
+6. The same flow serves new and returning users: there is no separate "register" form and no
+   password.
+
+### 2.3 Sign in with Google
+
+1. The user taps "Continue with Google". The Android account chooser appears.
+2. On success the app is signed in. On cancel the user is back on Welcome with no error. On
+   failure a one-line error appears with "Try again".
+
+### 2.4 Age confirmation and terms (new accounts only)
+
+Shown once, straight after the first successful sign-in of a new account, and again to any
+account that has not completed it.
+
+1. The screen repeats the simulation statement (`COPY.md` C1).
+2. Two separate, unticked checkboxes:
+   - age confirmation (`COPY.md` C2);
+   - acceptance of the Terms of use and Privacy notice, each a link.
+3. "Continue" is disabled until both are ticked.
+4. A user who will not tick both can only tap "Sign out". On sign-out a new account that never
+   completed this step is removed by the server.
+5. The server records the time and the version of the terms accepted. The app does not ask for a
+   date of birth (OQ-7).
+6. If the terms change later, the user sees this screen again at next start with only the terms
+   checkbox (OQ-25).
+
+### 2.5 First profile
+
+1. Display name field (3 to 20 characters, OQ-24), pre-filled from the Google name or the part of
+   the email before "@", and a grid of preset avatars with one preselected.
+2. "Done" saves and continues. This step cannot be skipped because a name and avatar are shown to
+   other members.
+
+### 2.6 Introduction cards
+
+Three cards, skippable, in the layout of the v1.3 intro (kept component, new content):
+
+1. "Matches": every covered fixture has the same probabilities for everyone.
+2. "Tournaments": create one or join with a code; balances are virtual and kept on the server.
+3. "Build and share": combine legs in the builder; share and copy bets.
+
+Each card has one action button (Open Matches, Open Tournaments, Done). "Skip" is always visible.
+If the app was opened from an invite link, the cards are skipped and the join screen opens
+(section 5.3).
+
+### 2.7 Upgrading from v1.3
+
+A user who installs v2 over v1.3 sees, after sign-in and before the introduction cards, a one-time
+notice: what moved to the server, that stored provider keys were deleted from the phone, that
+scheduled scans and their alerts no longer exist, and an offer to import v1.3 history (OQ-17).
+"Import" or "Not now"; "Not now" leaves an "Import v1.3 history" entry in Settings.
+
+### 2.8 Returning user
+
+A signed-in user who completed 2.4 and 2.5 goes straight to the last-used tab. If the session has
+expired, Welcome is shown and after sign-in the user returns to where they were.
+
+## 3. Profile and preset avatar (A2)
+
+New. v1.3 has no user profile. The You tab replaces the v1.3 Stats tab.
+
+### 3.1 Your profile (You tab)
+
+1. Header: avatar, display name, "Edit".
+2. Lifetime record card with exactly four figures: bets (count of settled bets), hit rate (won
+   divided by won plus lost; void bets excluded), return (total returned minus total staked,
+   divided by total staked), tournaments won (count of closed tournaments finished in rank 1).
+   Which bets count is OQ-2.
+3. Trophies: virtual prizes received (section 11.3).
+4. "My patterns" (section 14.4) and "Assistant settings" (section 14.1).
+5. With no settled bets the record card shows dashes and the empty-state text, never zeros that
+   look like a result.
+
+The v1.3 Stats content is treated as follows (`ui/stats/StatsScreen.kt`):
+
+| v1.3 Stats block | In v2 |
+| --- | --- |
+| Profit, ROI, hit rate, average odds, W-L, streaks | Kept inside "My patterns", per tournament and overall. |
+| Bankroll line with start and goal lines | Kept on the tournament home as "Your balance over time". The goal line is removed (OQ-10). |
+| By bet type | Kept inside "My patterns" as single, single-match builder, multi-match builder. |
+| Model accuracy (rolling won versus predicted, Brier scores, calibration, by market) | Removed from the phone: it was computed from on-device scan history, which no longer exists. Whether a server-fed version is shown is OQ-19. |
+
+### 3.2 Edit profile
+
+1. Tap "Edit". Change display name; pick a different preset avatar from the grid.
+2. There is no camera, gallery or file option anywhere (PRD non-goal: no photo uploads).
+3. "Save" applies the change everywhere the user is shown: leaderboards, feed, corrections log.
+
+### 3.3 Another user's profile
+
+Reached by tapping a name or avatar on a leaderboard, in the feed or on a bet.
+
+1. Shows avatar, display name, the same four lifetime figures, trophies, and tournaments shared
+   with the viewer.
+2. Overflow menu: "Block" and "Report" (section 15).
+3. It does not show the other user's email, assistant settings, patterns or note.
+
+## 4. Tournament creation (T1, T2)
+
+Changed: v1.3 creates tournaments in a dialog (`ui/tournaments/TournamentsScreen.kt`) and allows
+editing and deleting them later. v2 uses a full-screen form, sends it to the server, and allows no
+edit after creation.
+
+### 4.1 Entry
+
+Tournaments tab, "New" button (kept from v1.3), then a choice: "Create a tournament" or "Join with
+a code".
+
+### 4.2 The form
+
+One scrolling screen with the sections below, in this order. Every field in T2 is present. Each
+field shows its default, and a fixed note at the top says the rules cannot be changed after
+creation (`COPY.md` C12).
+
+| # | Field (T2) | Control | Default | Validation |
+| --- | --- | --- | --- | --- |
+| 1 | Name | Text, single line | empty | 3 to 40 characters |
+| 2 | Dates | Start date and end date pickers | start today, end 30 days later | Start not in the past; end after start; both shown with the time zone used (OQ-11) |
+| 3 | Competitions | Multi-select chips of the 22 covered competitions, grouped as in the PRD, with "Select all" | none | At least one |
+| 4 | Starting balance | Number | 100 | Above 0 (OQ-15) |
+| 5 | Allowed markets | Multi-select chips: match result, double chance, over/under goals, both teams to score; plus goalkeeper saves and offsides only if the server lists them as available | the four first-release markets | At least one |
+| 6 | Staking rule | Choice: "No rule" or "Minimum share of balance until a threshold". The second shows two numbers: minimum share (percent) and threshold (balance) | No rule | Share 1 to 100; threshold above 0 |
+| 7 | Odds cap | Number, "to 1" | 500 | 2 to 500 (upper bound to confirm, OQ-4) |
+| 8 | Virtual prizes per final rank | A list of rows, "1st", "2nd", ..., each a short text; "Add rank" adds a row | one empty row for 1st | 0 to 10 rows; each up to 40 characters (OQ-3) |
+
+Fields that exist in the v1.3 dialog but are not in T2 are removed: goal balance, minimum and
+maximum single odds, "stake % above threshold", "prefer double chance", "one bet at a time", and
+the free-text "other competitions" box (OQ-10). The v1.3 staking fields "Min stake %" and
+"Until $" map onto field 6.
+
+### 4.3 Review and create
+
+1. "Review" opens a summary of all eight fields in sentences, for example "Stake at least 50% of
+   your balance on every bet until your balance is above 100."
+2. The summary repeats that rules cannot be changed, and that this is virtual money.
+3. "Create tournament" sends the form. On success the tournament home opens with the invite card
+   on top (section 5.1) and this tournament becomes the active one.
+4. On a validation error from the server, the form reopens at the field named in the error. On a
+   network error nothing is created and the form keeps its contents.
+
+### 4.4 After creation
+
+- The rules appear read-only under "Rules" on the tournament home, to every member.
+- There is no Edit and no Delete for a tournament in v2 (T2 "at creation only"). The v1.3 "Edit
+  tournament" dialog and "Delete tournament" button are removed.
+
+## 5. Invite and join (T1)
+
+New. v1.3 tournaments are private to one phone.
+
+### 5.1 Invite (creator and members)
+
+1. The tournament home shows an Invite card: the code (short, upper-case letters and digits) and
+   two buttons, "Copy code" and "Share link".
+2. "Share link" opens the Android share sheet with a line of text and the link (`COPY.md` C13).
+   The app does not send invitations itself.
+3. Only the creator sees "New code", which makes the old code and link stop working for people who
+   have not joined yet.
+4. Whether members other than the creator may see the code is covered by OQ-23; the default is
+   that every member can share it.
+
+### 5.2 Join by code
+
+1. Tournaments tab, "New", "Join with a code". Type or paste the code. Letter case and spaces are
+   ignored.
+2. "Find" shows the tournament preview: name, creator's name and avatar, dates, number of members,
+   and the full rules (the same sentences as 4.3).
+3. "Join" adds the user as a member with the starting balance. The tournament home opens.
+4. Errors, each with its own message (`COPY.md` C14): code not found; tournament has ended; you
+   are already a member (opens the tournament); the creator has blocked you or you have blocked
+   the creator (shown as "code not found", OQ-13).
+
+### 5.3 Join by link
+
+1. Tapping an invite link opens the app at the preview in 5.2 step 2.
+2. If the user is not signed in, sign-in and sign-up (section 2) run first and the preview opens
+   afterwards; the invite is not lost.
+3. If the app is not installed, the link opens a plain page that shows the code and says the app
+   is installed directly by invitation. It has no store link (PRD: no public store release) and no
+   bookmaker content (OQ-30).
+
+### 5.4 Invite-only
+
+There is no list of public tournaments, no search by name and no way to see a tournament's
+leaderboard, members or bets without being a member.
+
+### 5.5 Leaving
+
+A member can leave from the tournament home overflow menu. Their row stays on the leaderboard
+marked "left", their pending bets still settle, and they cannot place new bets or rejoin (OQ-23).
+
+## 6. Fixtures list (M1, M5)
+
+Replaces the v1.3 Scan tab's Calendar view and the Picks list. Reuses the date filter, the
+competition filter and the day/competition grouping from `ui/scan/ScanScreen.kt`.
+
+### 6.1 Layout
+
+1. Filter row: date range (default today to today plus 2 days; quick chips kept), competitions
+   (default: the active tournament's competitions, or all 22 in Practice).
+2. View switch: "All matches" (kickoff order) and "For you" (assistant order, section 14.3). "For
+   you" appears in phase 4.
+3. Fixture rows grouped under sticky day headers, then competition.
+
+### 6.2 A fixture row
+
+Each row shows:
+
+- kickoff time in the phone's time zone, home team, away team;
+- the three match-result odds (home, draw, away) from the bookmaker, when the server has them;
+- the fetch time of those odds as a relative time ("odds 2 h ago"); tapping it shows the exact
+  time;
+- "No bookmaker odds" in place of the odds when there are none. The row is still tappable;
+- a small mark when the fixture's competition or all of its markets are not allowed in the active
+  tournament.
+
+Tapping an odds cell adds that leg to the builder (section 8). Tapping anywhere else opens match
+detail.
+
+### 6.3 States
+
+- Loading: skeleton rows.
+- Empty: "No matches in these dates" with the next date that has matches, as v1.3 does.
+- Offline or server error: the last cached list with a banner "Showing saved data from {time}";
+  odds cells are not tappable while offline, because a bet cannot be priced.
+- A fixture that has kicked off stays in the list until the end of its day, marked "Started", and
+  nothing on it can be added to the builder.
+
+### 6.4 Same for everyone (M5)
+
+Odds, fetch times and every probability on this list and on match detail come from the server and
+do not depend on who is signed in. "For you" changes the order of rows and adds an assistant note
+under a row; it never changes a number.
+
+## 7. Match detail (M2, M3, M4, M5)
+
+Kept and changed: `ui/match/MatchDetailScreen.kt`. v1.3 opens it from a scan result
+(`match/{sid}/{fid}`) and shows only the picks that scan produced. v2 opens it from any fixture
+and reads everything from the server.
+
+### 7.1 Sections, top to bottom
+
+| Section | v1.3 | v2 |
+| --- | --- | --- |
+| Scoreboard header: competition, teams, kickoff, expected goals, ratings, confidence badge, "How to read" | exists | Kept. Adds the odds fetch time and the time the forecast was made. |
+| Match result: model and market bars, biggest gap called out | exists | Kept. |
+| Markets table (M2) | partly (Over 2.5 and BTTS rows) | Changed. One block per market offered for this fixture: match result, double chance, over/under goals for each offered line, both teams to score, and count markets when offered. Every outcome row shows: model probability, bookmaker odds, implied probability, gap in points, and an "Add" button. Where there is no bookmaker price the row shows the model probability and "Model-priced {odds}" and leaves implied probability and gap empty. |
+| Break-even warning (M4) | exists as `BreakEvenLine` and in the pick cards | Kept with the v1.3 wording (`COPY.md` C4). Shown on every outcome row whose model probability is below 1 divided by its bookmaker odds. |
+| "What the model sees" (reasons) | exists | Kept, fed by the server: recent form and team ratings. |
+| Injuries and lineups (M3) | only as "News:" lines | New block. Lists unavailable players and confirmed lineups when the server has them; otherwise the line "No injury or lineup data for this match yet." Nothing is invented. |
+| Written analysis (M3) | "News and sources" from on-device research | Changed. One short written analysis per fixture, the same for all users, with the time it was written. When none exists yet: "No written analysis yet." with the reason when known (more than 48 hours to kickoff, or monthly limit reached). |
+| "Picks evaluated for this match" | exists | Removed. Its role is taken by the markets table, where every outcome can be added. |
+| Assistant note | none | New, phase 4. One or two sentences worded for this user, clearly labelled "Assistant", placed below the shared content. It never shows a probability different from the tables. |
+| Footer disclaimer | exists | Kept (`COPY.md` C3). |
+
+### 7.2 "How to read this" sheet
+
+Kept from v1.3 with its existing explanations of expected goals, model and market bars, value,
+break-even, confidence and fair price. Added entries: "Model-priced", "Implied probability" and
+"Gap". The v1.3 entry about the learning model's confidence is reworded to refer to the shared
+model.
+
+### 7.3 After kickoff
+
+Once a fixture has kicked off the "Add" buttons are disabled and a line says the match has
+started. Probabilities and odds remain as they were before kickoff, with their times. After full
+time the final score is shown when the server has it.
+
+## 8. Bet builder (B1 to B6, P4)
+
+Changed: the v1.3 bet slip (`ui/slip/BetSlip.kt`). In v1.3 each slip entry becomes its own bet,
+the user types odds and stake freely, and the bet is written to the phone's database. In v2 the
+slip becomes the builder: its legs form one bet, the server prices it, and the server places it.
+
+### 8.1 Adding legs
+
+1. The user taps an odds cell on the fixtures list or an "Add" button on match detail. The button
+   changes to "Added" (v1.3 "In slip" behaviour) and tapping again removes the leg.
+2. The builder bar above the tabs shows the number of legs, the payout odds and "Review" (kept
+   component, new content).
+3. Legs may come from one fixture (single-match builder) or several (multi-match builder). The
+   user does not choose a mode; the builder header says which it is. A multi-match builder may
+   hold more than one leg from the same fixture.
+4. The 21st leg is refused with the leg-limit message (`COPY.md` C7) and the builder is unchanged.
+5. The builder holds one bet at a time (OQ-27). It survives leaving the screen and restarting the
+   app (PRD Architecture: "unsent bet slip").
+
+### 8.2 The builder sheet
+
+Top to bottom:
+
+1. Header: "Single", "Single-match builder" or "Multi-match builder", leg count "n of 20", "Clear".
+2. Where to place: tournament picker (kept from the v1.3 slip), listing tournaments the user is a
+   member of that are open, plus "Practice (no tournament)". Under it: balance, and the staking
+   rule minimum when one applies.
+3. Leg list. Each leg shows fixture, kickoff, market and selection, the leg's model probability
+   (B2), its price, and a price source tag: "Bookmaker" or "Model-priced". A remove button on each.
+4. Totals block (B2): combined probability; payout odds; a line saying how the payout odds were
+   formed; the break-even warning when the combined probability is below 1 divided by the payout
+   odds (M4 wording).
+5. Stake field with the assistant's suggested stake as a tappable chip (phase 4) and "Returns
+   {amount} if it wins".
+6. "Explain this price" (P4, section 14.5).
+7. Primary button "Place bet in {tournament}" or "Save practice bet".
+8. Footer (`COPY.md` C3).
+
+Odds and stake are no longer free-text as in v1.3: odds are read-only, set by the server.
+
+### 8.3 Pricing rules as the user sees them (B3, B5)
+
+The app never multiplies leg probabilities itself. After every change the builder asks the server
+for a price and shows a short "Pricing..." state on the totals block; the place button is disabled
+until the price returns.
+
+| Builder contents | Combined probability shown | Payout odds shown | Tags |
+| --- | --- | --- | --- |
+| One leg with a bookmaker price | The leg's model probability | The bookmaker odds | "Bookmaker" |
+| One leg with no bookmaker price | The leg's model probability | Model price less the margin | "Model-priced" |
+| Several legs, each from a different fixture, all with bookmaker prices | From the server | Product of the bookmaker odds | every leg "Bookmaker" |
+| Several legs from different fixtures, some without a bookmaker price | From the server | Bookmaker odds for the legs that have them, model price less the margin for the others | per leg |
+| Two or more legs in the same fixture | From the joint model of that match; not the product of the leg probabilities | Model price less the margin for that fixture's legs as a group | the group is tagged "Model-priced" and shows one group price, not per-leg prices |
+| Multi-match builder that includes a same-fixture group | Each fixture priced as above, then combined by the server | As above, combined by the server | per leg or per group |
+
+When a same-fixture group is model-priced even though its legs individually have bookmaker prices,
+the builder says why (`COPY.md` C6): bookmaker prices for separate legs cannot simply be
+multiplied when the legs depend on each other. The treatment of same-fixture groups inside a
+multi-match builder is the reading of B5 this document assumes (OQ-26).
+
+### 8.4 Contradictory legs (B4)
+
+1. Legs contradict when they cannot all win, for example "Under 1.5 goals" with "Both teams to
+   score: yes", or "Home win" with "Draw or away".
+2. When the user adds a leg that contradicts one already in the builder, the server's pricing
+   reply says so. The new leg is not added. A message names both legs in words (`COPY.md` C5) and
+   offers "Replace" (swap the old leg for the new one) and "Keep current".
+3. The same market on the same fixture cannot be picked twice with different selections; choosing
+   a second selection is treated as this contradiction case.
+4. Legs that are not contradictory but where one makes another certain (for example "Over 2.5"
+   with "Over 1.5") are also refused, with the redundant-leg message (`COPY.md` C5b), because the
+   second leg adds nothing. The PRD does not ask for this; see OQ-28.
+5. A contradictory builder can never reach the place button.
+
+### 8.5 Odds cap (B6)
+
+1. The cap is the selected tournament's odds cap. Practice bets use the default 500.
+2. When the uncapped payout odds are above the cap, the totals block shows the capped figure as
+   the payout odds, the uncapped figure struck through beside it, and the cap message
+   (`COPY.md` C8). Returns are calculated from the capped odds.
+3. The bet can still be placed at the capped odds. This follows the PRD wording "capped"; the
+   alternative of refusing the bet is OQ-4.
+4. Changing the tournament in the picker re-applies that tournament's cap, allowed markets and
+   competitions (section 9.2).
+
+### 8.6 Other builder messages
+
+All in `COPY.md` C7: leg limit reached; a leg's fixture has kicked off (the leg is removed
+automatically with a notice); a price changed since it was added (old and new shown, the user must
+confirm, OQ-22); a market or competition is not allowed in the selected tournament; stake below
+the staking-rule minimum; stake above balance; pricing unavailable (offline or server error) with
+Retry. In every case the place button stays disabled until the problem is gone.
+
+## 9. Placing a bet in a tournament (T3, T4)
+
+Changed: v1.3 "Track N bets" writes pending bets to the phone and the user later marks them Won or
+Lost. v2 sends one bet to the server, which checks, prices, records and later settles it.
+
+### 9.1 Steps
+
+1. In the builder the user picks the tournament (default: the active one) and enters a stake.
+2. The stake field enforces what the phone can check at once: a number above 0, not above the
+   balance shown, and not below the staking-rule minimum. The minimum is shown as a sentence,
+   reusing the v1.3 slip's rule line, for example "Rule: stake at least 50.00 (50% of your balance)
+   until your balance is above 100."
+3. The user taps "Place bet in {tournament}". A confirmation sheet shows the legs, payout odds,
+   stake, possible return, the lock time ("You can cancel until {earliest kickoff}"), and when
+   others will see it ("Other members see this bet from kickoff").
+4. "Confirm" sends the bet. The button shows progress and cannot be tapped twice.
+5. The server replies with one of:
+   - Placed: the builder empties; a receipt shows bet id, odds recorded at placement (T4), stake
+     and new balance; "View bet" opens bet detail.
+   - Price changed: the sheet shows old and new odds and asks the user to confirm again or go back.
+   - Refused: the reason in plain words (kicked off, rule broken, balance too low, tournament
+     ended, not a member). The builder keeps its legs.
+6. If the phone gets no reply, the app does not assume either result. It shows "Checking..." and
+   asks the server whether the bet exists before letting the user try again, so one tap can never
+   place two bets.
+
+### 9.2 Tournament rules in the builder
+
+When a tournament is selected, legs that break its rules are marked and the place button is
+disabled until they are removed: competition not included, market not allowed, fixture kicks off
+outside the tournament's dates. One "Remove legs that are not allowed" action clears them all.
+
+### 9.3 Balance (T3)
+
+The balance shown anywhere in the app is the last value read from the server, with its time when
+it is older than a minute. There is no field, dialog or gesture in v2 that sets a balance. The
+v1.3 "Balance after (optional)" field and manual start-balance edits are removed.
+
+### 9.4 Before kickoff: cancel
+
+Until the lock (the kickoff of the earliest leg, by server time), bet detail shows "Cancel bet".
+Cancelling returns the stake and is recorded. There is no editing of a placed bet. After the lock
+the button is gone; if the user taps it at the last second and the server has already locked, the
+"this bet has locked" message is shown (OQ-5).
+
+### 9.5 The Bets tab
+
+Changed from `ui/tracker/TrackerScreen.kt`.
+
+| v1.3 Bets element | In v2 |
+| --- | --- |
+| Summary card (balance, W-L, hit rate versus predicted, balance chart) | Kept, read from the server. Goal progress removed. |
+| Bet list with status pills | Kept. Statuses: Open (before lock), Locked (after kickoff, not settled), Won, Lost, Void, Cancelled. A bet with a voided leg shows "Re-priced" with old and new odds. |
+| "Add bet" button and the add/edit bet dialog with manual legs | Removed. Bets come only from the builder. |
+| Quick "Won" / "Lost" / "More..." and the Undo banner | Removed. Settlement is automatic (T5). |
+| Settle dialog (Won, Lost, Void, Cashed out, payout, balance after) | Removed. "Cashed out" does not exist in v2 (PRD: no cash-out). |
+| Delete bet | Removed. A bet can only be cancelled before lock. |
+| "Lessons (60 days)" card | Removed with on-device learning. Replaced by "My patterns" (section 14.4). |
+
+A filter at the top switches between the active tournament, each other tournament, and Practice.
+
+### 9.6 Settlement as the user sees it (T5)
+
+1. After full time the server settles each leg from the results feed and then the bet. The bet
+   moves to Won or Lost and the balance changes; the user sees this the next time the app reads
+   from the server. There is no notification (PRD non-goal; OQ-18).
+2. A leg that still has no result data 48 hours after kickoff is voided. The bet is re-priced
+   without it and bet detail shows: which leg was voided and why, the odds before and after. If
+   every leg is voided the bet is Void and the stake is returned.
+3. While waiting, a locked bet shows "Waiting for the result" and, after a few hours, "Result data
+   is late. If none arrives by {time}, this leg will be voided."
+
+## 10. Share, feed and copy (S1 to S4)
+
+New. v1.3 has no sharing.
+
+### 10.1 Sharing a bet (S1)
+
+1. On bet detail, or on the placement receipt, the user taps "Share".
+2. A sheet offers two independent choices: "Post to feed" and "Share link". Before either, the
+   sheet states who will see the bet and when (`COPY.md` C9).
+3. "Post to feed" makes the bet appear in the Feed of the members of the sharer's tournaments
+   (scope in OQ-8). "Share link" opens the Android share sheet with a link to the bet.
+4. A shared bet shows a "Shared" mark on the sharer's bet detail, with "Stop sharing", which
+   removes it from the feed and makes the link stop working.
+5. If the user has turned sharing off (section 10.6) the Share button is replaced by a line that
+   says so, with a link to the setting.
+
+### 10.2 What is visible, and when (S2)
+
+"Kickoff" for a bet means the kickoff of its earliest leg, by server time.
+
+| Bet | Viewer | Before kickoff | From kickoff |
+| --- | --- | --- | --- |
+| Tournament bet, not shared | The owner | Everything | Everything |
+| Tournament bet, not shared | Another member of that tournament | Nothing. The member's bet list shows only "n open bets, hidden until kickoff". Legs, stake and odds are not sent to the phone. | Legs, odds, stake, status, on the member's bet list in that tournament (OQ-1). Not in the feed. |
+| Tournament bet, shared to feed or link | Another member / link holder | A placeholder card: sharer's name and avatar, the tournament name, and "Hidden until kickoff at {time}". No legs, odds or stake. | The full bet, in the feed and by link. |
+| Tournament bet | A user who is not a member of that tournament | Nothing, even with the link. | With the link only, if shared; never through a leaderboard or member list (OQ-9). |
+| Practice bet, not shared | Anyone else | Nothing | Nothing |
+| Practice bet, shared | Feed audience / link holder | The full bet at once | The full bet |
+| Any bet | A user the owner has blocked, or who has blocked the owner | Nothing | Nothing through feed, link or profile (OQ-13) |
+
+The hiding is enforced by the server: before kickoff the server does not send the hidden fields.
+The app does not receive them and then hide them.
+
+### 10.3 The Feed tab
+
+1. A list of cards, newest first. Each card: sharer's avatar and name, tournament name or
+   "Practice", time shared, legs (fixture, selection), payout odds, combined probability at
+   placement, stake as a share of the sharer's balance at placement for tournament bets (so
+   members can compare risk without comparing wallets), status (Open, Locked, Won, Lost, Void).
+2. A filter chip row: All, then one chip per tournament.
+3. Card actions: "Copy" (section 10.4) when allowed; overflow with "View profile", "Report",
+   "Block".
+4. There are no comments, reactions or messages (PRD non-goal).
+5. Placeholder cards (10.2) show a countdown to kickoff and no actions except the overflow.
+6. Empty state (`COPY.md` C11).
+
+### 10.4 Copy (S3)
+
+1. The user taps "Copy" on a feed card or on a shared bet's detail.
+2. If the builder already holds legs, the app asks: "Replace the legs in your builder?" with
+   Replace and Cancel.
+3. The legs are loaded into the copier's builder. The server prices them at current odds; the
+   original bet's odds are not carried over. The builder shows a line "Copied from {name}. Odds
+   are today's, not the original {odds}."
+4. Legs whose fixture has kicked off are dropped. A notice lists what was dropped ("2 of 5 legs
+   were dropped because their matches have started"). If every leg has kicked off, nothing is
+   loaded and the message says so; the Copy button is not shown at all on a bet whose legs have
+   all kicked off.
+5. The stake is not copied. The copier chooses tournament and stake as for any bet; the
+   tournament's rules apply (section 9.2).
+6. A bet placed from a copy shows "Copied from {name}" on its detail. The original owner sees a
+   count "Copied n times" on their bet, not who copied.
+7. Because a tournament bet is hidden until its first kickoff, at least one of its legs has
+   usually started by the time it can be copied; only the legs not yet started are loaded.
+
+### 10.5 Bet detail
+
+One screen for the owner and for viewers. Owner sees: legs with status, odds at placement,
+stake, return, tournament, placed time, lock time, share state, Cancel (before lock), Share, any
+re-pricing or correction history. A viewer sees the same without Cancel and Share, and with Copy
+when allowed.
+
+### 10.6 Turning copying or sharing off (S4)
+
+Settings, "Sharing and privacy", two switches, both on by default:
+
+1. "Let others copy my bets". Off: the Copy button disappears from all of the user's shared bets,
+   including ones already shared.
+2. "Sharing". Off: the Share button is removed from the user's bets, bets already shared leave the
+   feed, and their links stop working. The "copy" switch is shown disabled and off.
+
+What turning sharing off does not change is stated under the switch (`COPY.md` C10): members of a
+tournament can still see the user's bets in that tournament from kickoff, on the leaderboard's
+member view. This is the recommended reading of S2 with S4 (OQ-1).
+
+## 11. Leaderboard and prizes (T6)
+
+New. v1.3 shows only the user's own balance per tournament.
+
+### 11.1 Tournament home
+
+Sections: header (name, dates, state: Not started, Running, Ended - settling, Closed); your
+balance and "Your balance over time" chart; Invite card (while not closed); Leaderboard; Rules;
+Prizes; Members; Corrections log (section 12.3).
+
+### 11.2 Leaderboard
+
+1. One row per member: rank, avatar, display name, balance, return, hit rate, and the number of
+   open bets.
+2. Order: balance, highest first. Ties share a rank and are listed by return, then by name.
+3. Return is balance minus starting balance, divided by starting balance, shown as a signed
+   percentage. Hit rate is won bets divided by won plus lost bets; a member with no settled bets
+   shows a dash.
+4. The viewer's own row is highlighted and pinned at the bottom when off screen.
+5. Tapping a row opens that member's bets in this tournament, subject to section 10.2.
+6. The leaderboard reads from the server and shows "Updated {time}". Pull to refresh.
+7. Members who left or deleted their account stay listed, marked "left" or "Deleted user" (OQ-14).
+
+### 11.3 Prizes
+
+1. The Prizes section lists the creator's prize text for each rank, for example "1st - Golden
+   Boot". With no prizes set it says so.
+2. When the tournament closes (end date passed and every bet settled or voided, OQ-11), the server
+   credits prizes: the state changes to Closed, the final leaderboard is frozen, each prize row
+   shows the winner's name, and each winner gets the prize as a trophy on their profile. The
+   rank-1 member's "tournaments won" count rises by one.
+3. A prize is a title only. It has no balance value, cannot be transferred and cannot be exchanged
+   for anything (OQ-3).
+4. On a tie for a prize rank, every tied member receives that prize.
+5. The next time a member opens the app after closing, the tournament home shows a "Final result"
+   card with their rank and any prize. No notification is sent.
+
+## 12. Creator correction (T7)
+
+New. In v1.3 the user settles and re-settles their own bets by hand.
+
+### 12.1 Who and when
+
+Only the creator sees the action. It is available on any settled bet (Won or Lost) in their
+tournament, including their own, until the tournament is Closed (OQ-11, OQ-12).
+
+### 12.2 Steps
+
+1. The creator opens a member's settled bet from the leaderboard and chooses "Void this bet" from
+   the overflow menu.
+2. A sheet explains the effect in numbers before anything happens: "{name}'s bet will be voided.
+   The stake of {stake} is returned and the payout of {payout} is taken back. {name}'s balance
+   changes from {old} to {new}."
+3. A reason is required (10 to 200 characters).
+4. "Void bet" sends the correction. The server applies it; the app does not change any balance.
+5. The bet shows status Void with a "Corrected by creator" mark, the reason and the time.
+6. The only correction is to void. The creator cannot change a result from lost to won, edit odds
+   or stake, or set a balance (T7 says "void"; T3).
+7. A correction cannot be undone by the creator (OQ-12).
+
+### 12.3 Corrections log
+
+1. The tournament home has a "Corrections" section, visible to every member, newest first.
+2. Each entry: time, creator's name, whose bet, the bet's legs in short, the result before, the
+   balance change, and the reason. Tapping opens the bet.
+3. With none: "No corrections in this tournament."
+4. The affected member sees a banner on the tournament home the next time they open it: "The
+   creator voided one of your bets. See Corrections."
+5. Entries cannot be edited or removed by anyone in the app.
+
+## 13. Tournament list (Tournaments tab)
+
+Changed from `ui/tournaments/TournamentsScreen.kt`.
+
+| v1.3 element | In v2 |
+| --- | --- |
+| Tournament cards with balance, goal progress, rules summary, "Make active" | Kept without goal progress. Adds rank ("3rd of 8"), state and end date. |
+| "New" button opening the create dialog | Kept; opens the Create / Join choice. |
+| Tap a card to edit | Changed: opens the tournament home. |
+| Delete tournament | Removed. |
+| Empty state "No tournaments yet" | Kept with new text and two actions: Create, Join with a code (`COPY.md` C11). |
+
+Closed tournaments move under a "Finished" heading.
+
+## 14. Assistant (P1 to P5)
+
+New. It replaces three v1.3 things: the scan's builder preferences, the Bets tab's "Lessons" card
+and the per-phone learning described in `NOTES_ML.md`, none of which exist in v2.
+
+### 14.1 Assistant settings (P1)
+
+Settings, "Assistant" (also reachable from the You tab). One screen:
+
+| Setting (P1) | Control | Default |
+| --- | --- | --- |
+| Risk appetite | Three choices: Cautious, Balanced, Bold | Balanced |
+| Favourite leagues | Multi-select from the 22 covered competitions | none |
+| Favourite teams | Search-and-add list of teams from covered competitions | none |
+| Preferred markets | Multi-select from the markets the app offers | none |
+| Stake style | Three choices: Smallest the rules allow, Steady share of balance, Scaled to confidence | Smallest the rules allow |
+| Note to the assistant | Free text with a live counter "n / 500" | empty |
+
+1. The top of the screen carries the fixed line that settings change order, stake suggestions and
+   wording only, and never a probability (`COPY.md` C15).
+2. The note cannot exceed 500 characters: typing stops at 500 and pasting longer text is cut with
+   a notice.
+3. Changes save when the user leaves the field; a "Saved" tick confirms.
+4. A link "What I learned about you" opens section 14.6.
+
+### 14.2 What the assistant may and may not do (P2, M5)
+
+May: order fixtures and picks in "For you"; suggest a stake inside the tournament's rules; write
+the assistant note on match detail and the explanation in the builder in words fitted to the user.
+May not: show a probability, odds figure or gap that differs from the shared one; hide a
+break-even warning; hide a fixture from "All matches"; send notifications; urge the user to bet.
+
+### 14.3 "For you" view
+
+1. The same fixtures as "All matches" for the chosen dates and competitions, in the assistant's
+   order, with one line under each row saying why it is placed there in terms of the user's
+   settings ("One of your favourite teams", "Matches your preferred market: over/under").
+2. Each highlighted pick shows the shared model probability, odds and, when it applies, the
+   break-even warning exactly as on match detail.
+3. A fixed line at the top: "Same numbers as everyone. Only the order is personal."
+4. With no settings and no history the view says so and links to Assistant settings; it then shows
+   kickoff order.
+
+### 14.4 My patterns (P3)
+
+You tab, "My patterns". Three tables, each with a period filter (30 days, 90 days, all) and a
+tournament filter:
+
+1. Results by market: for each market, bets, won, lost, hit rate, staked, returned, net.
+2. Results by odds range: the same columns for ranges 1.01-1.50, 1.51-2.00, 2.01-3.00, 3.01-5.00,
+   5.01-10.00, above 10.
+3. Where you bet against the model: legs the user placed where the model probability was below
+   break-even at the odds taken; count, hit rate, net result; and the same figures for the legs
+   where it was at or above break-even, side by side.
+
+Rules for this screen: losses are shown as plainly as wins, in the same size and position, with
+net results signed and never rounded in the user's favour; a row with fewer than 10 settled bets
+carries "Too few bets to judge"; there is no praise, streak celebration or call to place a bet
+(PRD Compliance). The v1.3 lines "On a run of n wins" and "Be stricter" are not carried over.
+
+### 14.5 "Explain this price" (P4)
+
+1. In the builder, with at least one leg and a valid price, the user taps "Explain this price".
+2. A panel shows, from the same server reply as the totals block: each leg's probability, the
+   combined probability, the payout odds (the B2 numbers, unchanged), and a written explanation of
+   a few sentences: how same-match legs affect each other, which legs are bookmaker-priced and
+   which model-priced, the margin, the cap if it applied, and the break-even comparison.
+3. The explanation is worded for the user (short or detailed according to settings) but states no
+   number that is not in the tables above it.
+4. It works for any builder that can be priced, in a tournament or in Practice. For a builder that
+   cannot be priced (contradiction, offline), the button is disabled.
+5. Whether the text is written by a template or by a Claude API call is OQ-20.
+
+### 14.6 "What I learned about you" and reset (P5)
+
+Settings, "Assistant", "What I learned about you".
+
+1. A plain-words explanation of profiling at the top (`COPY.md` C16).
+2. "What you told me": the P1 settings, each with an Edit link.
+3. "What I worked out from your bets": a list of statements in sentences, each with the evidence
+   behind it, for example "You mostly bet on over/under goals (41 of your last 60 legs)." and "You
+   usually stake close to the minimum the rules allow." Only statements the assistant actually
+   uses are listed; if it uses something, it is listed.
+4. "What I do not use": email address, contacts, location, other users' data.
+5. "Reset what you learned" opens a confirmation that says exactly what is cleared and what is
+   not (`COPY.md` C17). Two choices: "Reset learned patterns" (keeps P1 settings) and "Reset
+   everything" (also clears settings and the note).
+6. After reset the "worked out" list is empty with the line "Nothing yet. I start again from bets
+   you place from now on.", and "For you" behaves as for a new user. Bets, balances and the
+   lifetime record are not changed by a reset (OQ-21).
+
+## 15. Block and report (A4)
+
+New.
+
+### 15.1 Where
+
+"Block" and "Report" are in the overflow menu on: another user's profile, a feed card, a shared
+bet's detail, a leaderboard row and a tournament preview (to report a tournament name or prize
+text).
+
+### 15.2 Report
+
+1. Choose a reason: Offensive name; Offensive tournament name or prize text; Harassment;
+   Promoting real-money gambling or a bookmaker; Something else.
+2. Optional details, up to 300 characters.
+3. "Send report". The confirmation says the report went to the admin, that the reported person is
+   not told who reported them, and offers "Also block {name}".
+4. The report carries what it is about (the user, and the bet or tournament when started from
+   one) so the admin can see the content without the reporter retyping it.
+5. The reporter is not shown an outcome in the app (OQ-29).
+
+### 15.3 Block
+
+1. Confirmation sheet states the effects (`COPY.md` C18), then "Block".
+2. Effects, in both directions between the two users: neither sees the other's feed posts, shared
+   bets or profile; share links from one do not open for the other; neither can join a tournament
+   the other creates from then on.
+3. If both are already members of the same tournament, both stay. Each still appears on the
+   leaderboard to the other with name, rank and balance, because the standings must be complete;
+   the bet list behind the row is closed to the other (OQ-13).
+4. The blocked person is not told.
+5. Settings, "Sharing and privacy", "Blocked users" lists them with "Unblock".
+
+## 16. Account deletion (A3)
+
+New.
+
+1. Settings, "Account", "Delete account".
+2. A screen lists what is deleted (profile, email, assistant settings and note, learned patterns,
+   feed posts and share links, practice bets) and what remains without the user's identity
+   (tournament bets and ledger entries, shown to other members as "Deleted user", because other
+   members' standings depend on them) (OQ-14).
+3. If the user is the creator of a tournament that is not closed, the screen says the tournament
+   carries on and settles automatically but nobody will be able to make corrections.
+4. The user types the word DELETE to enable the button, then taps "Delete my account". For email
+   accounts a fresh sign-in may be requested first.
+5. On success the app signs out, clears its local cache and unsent builder, and shows Welcome with
+   a one-line confirmation.
+6. Deletion needs no email to the admin and no step outside the app.
+7. Signing in again with the same email or Google account creates a new, empty account that goes
+   through section 2.4 again.
+
+## 17. Cross-cutting rules
+
+1. Every screen that shows a probability, odds or a balance carries the short footer
+   (`COPY.md` C3) or sits under a header that carries it.
+2. Time: kickoffs are shown in the phone's time zone; all locks and visibility changes use server
+   time. When the phone's clock differs from the server's by more than a minute, lock countdowns
+   are based on the server's time.
+3. Offline: cached fixtures, bets and leaderboards are shown with their age; nothing can be
+   priced, placed, cancelled, shared or corrected offline; the unsent builder is kept.
+4. Missing data is shown as missing, never invented (kept v1.3 principle).
+5. No screen contains a purchase, cash-out, real-world prize, bookmaker name used as a link,
+   bookmaker link or advertisement.
+6. No notification is sent by v2 (OQ-18).
+7. Money is shown in one neutral virtual unit throughout (OQ-16).
+
+## 18. Summary: v1.3 screens in v2
+
+| v1.3 screen (file) | Kept | Changed | Replaced or removed |
+| --- | --- | --- | --- |
+| App root and tabs (`ui/nav/AppRoot.kt`) | Top bar, tournament switcher, builder bar position | Tabs become Matches, Tournaments, Feed, Bets, You | |
+| Onboarding (`ui/onboarding/Onboarding.kt`) | Card layout | Card content | First-run sign-in flow is new and comes first |
+| Tournaments (`ui/tournaments/`) | List and cards | Create form (T2 fields), server-backed | Edit and delete removed; home, leaderboard, invite, join, corrections are new |
+| Scan (`ui/scan/`) | Date and competition filters, grouped fixture list | | Tab removed; scanning, schedules, AI research options, builder preferences removed; replaced by Matches |
+| Picks list and suggestion detail (`ui/suggestions/`) | Explanation helpers in `Explain.kt` | | Both screens removed; replaced by "For you" and match detail |
+| Match detail (`ui/match/MatchDetailScreen.kt`) | Header, bars, reasons, "How to read", break-even line | Opens from any fixture; full markets table; injuries, lineups, written analysis from server | "Picks evaluated" list removed |
+| Bet slip (`ui/slip/BetSlip.kt`) | Bar, sheet, tournament picker, rule-minimum line | One bet with legs; server price; no free-text odds | Becomes the builder |
+| Bets (`ui/tracker/`) | Summary and list | Read-only server data, new statuses | Add, edit, settle, quick Won/Lost, Undo, delete, Lessons removed |
+| Stats (`ui/stats/`) | Result figures, balance chart | Moved into You and tournament home | Model accuracy charts removed from the phone (OQ-19) |
+| Settings (`ui/settings/`) | About, "Show the intro again" | Rebuilt around account, profile, assistant, sharing, legal | Keys, model id, AI research, quotas, diagnostics, notifications switch removed |
+| New in v2 | | | Welcome and sign-in, age and terms, profile, other user's profile, join, tournament home, leaderboard, corrections log, feed, bet detail, share sheet, assistant settings, My patterns, What I learned about you, block, report, delete account |
