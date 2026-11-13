@@ -14,7 +14,7 @@
 #   platforms;android-34       <- compileSdk = 34 in app/build.gradle.kts
 #   build-tools;36.0.0         <- default SDK Build Tools of AGP 9.1.x (no buildToolsVersion is set)
 #
-# This file was written without being able to run it. Treat the first run as its test.
+# First run: 13 Nov 2026, run 43515475239, green (see docs/v2/mobile/HANDOFF.md).
 
 name: Android build
 
@@ -40,7 +40,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 21 (JetBrains Runtime, as gradle-daemon-jvm.properties asks)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: jetbrains
           java-version: '21'
