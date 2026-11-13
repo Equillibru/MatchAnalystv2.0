@@ -171,7 +171,8 @@ Line in the totals block when any part is model-priced:
 | Bet refused: locked while cancelling | `This bet has locked because its first match has started. It can no longer be cancelled.` |
 | Unknown outcome after a lost connection | `Checking whether your bet was placed…` then either `Your bet was placed.` or `Your bet was not placed. Nothing was taken from your balance.` |
 | Placed | `Bet placed in {tournament}. Odds {odds}, stake {stake}. Balance now {balance}.` |
-| Practice saved | `Practice bet saved. It does not use a balance.` |
+| Practice saved | `Practice bet saved. It uses no balance, settles by itself after the match, and is not counted in your record. Only you can see it unless you share it.` |
+| Builder picker entry and its help | `Practice (no tournament)` — `No balance is used. Only you see it unless you share it.` |
 | Builder replace on copy | `Replace the picks in your builder?` Buttons: `Replace` · `Cancel` |
 
 ## C8 — Odds cap (B6)
@@ -210,7 +211,8 @@ Share sheet, tournament bet after kickoff, or practice bet:
 
 Share sheet, "Post to feed" help:
 
-> Seen by members of the tournaments you are in.
+> A tournament bet is seen by members of that tournament. A practice bet is seen by members of
+> every tournament you are in.
 
 Share sheet, "Share link" help:
 
@@ -228,17 +230,54 @@ Link that cannot be shown (deleted, unshared, blocked, not allowed):
 
 > This bet is not available.
 
-Copied builder line:
+### Copying (S3)
+
+Copy button when every pick can be copied: `Copy`. When some matches have started:
+`Copy {n} of {m} picks`.
+
+Line on a hidden tournament bet (before kickoff):
+
+> You can copy this from kickoff, with the picks whose matches have not started by then.
+
+Sheet before copying a practice bet with picks left out:
+
+> {n} of {m} picks can be copied. The other {k} are in matches that have started, and a pick
+> cannot be copied after kickoff.
+
+Sheet before copying a tournament bet (always has picks left out):
+
+> {n} of {m} picks can be copied.
+>
+> A tournament bet stays hidden until its first match starts. By then that match is under way,
+> and a pick cannot be copied after kickoff. So a tournament bet always copies with fewer picks.
+
+Sheet buttons: `Copy {n} picks` · `Cancel`
+
+In place of the Copy button, practice bet, every match started:
+
+> This bet can't be copied. Every match in it has started.
+
+In place of the Copy button, tournament bet, every match started (including every tournament bet
+on a single match):
+
+> This bet can't be copied. Tournament bets only appear at kickoff, and every match in this one
+> has started.
+
+In place of the Copy button, owner has turned copying off:
+
+> {name} has turned copying off.
+
+Line in the copier's builder:
 
 > Copied from {name}. Odds are today's, not the original {odds}.
 
-Copy with dropped legs:
+Second line when picks were left out:
 
-> {n} of {m} picks were dropped because their matches have started.
+> {n} of {m} picks. The others had already started.
 
-Copy with nothing left:
+If the last match starts between seeing the button and tapping it:
 
-> Every match in this bet has started, so there is nothing to copy.
+> Every match in this bet has now started, so there is nothing to copy.
 
 ## C10 — Sharing and copying switches (S4)
 
@@ -276,7 +315,9 @@ Where the Share button would be, when sharing is off:
 | Feed, no posts | `No shared bets yet` | `When someone in your tournaments shares a bet, it appears here.` | |
 | Bets, none in this tournament | `No bets yet` | `Add picks from Matches to build a bet.` | `Open Matches` |
 | Builder, empty | | `The builder is empty. Tap a price on a match to add a pick.` | |
-| You, lifetime record with no settled bets | | `Your record appears after your first bet settles.` | |
+| You, lifetime record with no settled bets | | `Your record appears after your first tournament bet settles.` | |
+| You, lifetime record, fixed line | | `Tournament bets only. Practice bets are not counted.` | |
+| Bets, Practice filter, none | `No practice bets` | `A practice bet uses no balance and does not count toward your record. Choose Practice in the builder to save one.` | `Open Matches` |
 | My patterns, no settled bets | `No patterns yet` | `After your bets settle, this page shows your results by market and by odds, wins and losses alike.` | |
 | My patterns, row with fewer than 10 bets | | `Too few bets to judge.` | |
 | What I learned, nothing derived | | `Nothing yet. I only learn from bets you place.` | |
@@ -511,3 +552,15 @@ With a prize:
 | Delete account, confirm field | `Type DELETE to confirm.` |
 | Delete account, button | `Delete my account` |
 | After deletion | `Your account has been deleted.` |
+
+## C23 — Team badges and flags (M6)
+
+Badges carry no visible wording. The team's name is always written out beside the image.
+
+| Item | Wording |
+| --- | --- |
+| Screen-reader label of a badge, flag or placeholder | none: the image is marked decorative, and the team name next to it is what is read |
+| Screen-reader reading of a fixture row | `{home} against {away}, kickoff {time}` followed by the odds |
+| Missing or failed image | no message; the neutral placeholder is shown |
+
+There is no "image could not be loaded" text anywhere, and no setting for badges.

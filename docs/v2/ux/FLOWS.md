@@ -6,8 +6,10 @@ This document describes, step by step, what a user sees and does in Bet Analyst 
 the v1.3 screens that exist in the repository today. Requirement ids (A1, M2, B4 and so on) refer
 to `docs/v2/PRD.md`. Exact wording for messages is in `COPY.md`; pass/fail tests are in
 `ACCEPTANCE.md`; decisions the PRD does not settle are in `OPEN_QUESTIONS.md` and are referenced
-here as OQ-1, OQ-2 and so on. Where a flow depends on such a decision, the flow follows the
-recommended default and says so.
+here as OQ-4, OQ-5 and so on. Where a flow depends on such a decision, the flow follows the
+recommended default and says so. Three questions (formerly OQ-1, OQ-2 and OQ-3) were settled by
+the owner on 13 Nov and are now in the PRD's Decisions table; the flows state them as decided
+behaviour.
 
 ## 0. Terms used in this document
 
@@ -32,7 +34,8 @@ recommended default and says so.
 | Lock | The moment a bet can no longer be cancelled: the kickoff of its earliest leg, by server time (T4, OQ-5). |
 | Void | A leg or bet that is cancelled. A void bet returns its stake. A void leg is removed and the bet is re-priced without it. |
 | Feed | A list of bets that members of your tournaments have shared. |
-| Practice bet | A bet placed outside any tournament. It has no balance behind it (OQ-2). |
+| Practice bet | A bet placed outside any tournament. It has no balance behind it, is settled automatically, is private unless its owner shares it, and is not counted in the lifetime record (PRD Decisions). |
+| Badge | The image shown beside a team name: the club's official badge, or the country flag for a national team (M6, section 19). |
 | Assistant | The part of the app that orders picks, suggests stakes and words explanations for one user. It never changes a probability. |
 | v1.3 | The app as it is in this repository today: single user, all data on the phone. |
 
@@ -257,7 +260,8 @@ New. v1.3 has no user profile. The You tab replaces the v1.3 Stats tab.
 2. Lifetime record card with exactly four figures: bets (count of settled bets), hit rate (won
    divided by won plus lost; void bets excluded), return (total returned minus total staked,
    divided by total staked), tournaments won (count of closed tournaments finished in rank 1).
-   Which bets count is OQ-2.
+   Only tournament bets count. Practice bets are excluded from all four figures and the card
+   says so in one line ("Tournament bets only").
 3. Trophies: virtual prizes received (section 11.3).
 4. "My patterns" (section 14.4) and "Assistant settings" (section 14.1).
 5. With no settled bets the record card shows dashes and the empty-state text, never zeros that
@@ -313,7 +317,7 @@ creation (`COPY.md` C12).
 | 5 | Allowed markets | Multi-select chips: match result, double chance, over/under goals, both teams to score; plus goalkeeper saves and offsides only if the server lists them as available | the four first-release markets | At least one |
 | 6 | Staking rule | Choice: "No rule" or "Minimum share of balance until a threshold". The second shows two numbers: minimum share (percent) and threshold (balance) | No rule | Share 1 to 100; threshold above 0 |
 | 7 | Odds cap | Number, "to 1" | 500 | 2 to 500 (upper bound to confirm, OQ-4) |
-| 8 | Virtual prizes per final rank | A list of rows, "1st", "2nd", ..., each a short text; "Add rank" adds a row | one empty row for 1st | 0 to 10 rows; each up to 40 characters (OQ-3) |
+| 8 | Virtual prizes per final rank | A list of rows, "1st", "2nd", ..., each a short text; "Add rank" adds a row | one empty row for 1st | 0 to 10 rows; each up to 40 characters. A prize is a title only (section 11.3) |
 
 Fields that exist in the v1.3 dialog but are not in T2 are removed: goal balance, minimum and
 maximum single odds, "stake % above threshold", "prefer double chance", "one bet at a time", and
@@ -398,7 +402,8 @@ competition filter and the day/competition grouping from `ui/scan/ScanScreen.kt`
 
 Each row shows:
 
-- kickoff time in the phone's time zone, home team, away team;
+- kickoff time in the phone's time zone, home team, away team, each team name with its badge
+  immediately before it (M6, section 19);
 - the three match-result odds (home, draw, away) from the bookmaker, when the server has them;
 - the fetch time of those odds as a relative time ("odds 2 h ago"); tapping it shows the exact
   time;
@@ -434,7 +439,7 @@ and reads everything from the server.
 
 | Section | v1.3 | v2 |
 | --- | --- | --- |
-| Scoreboard header: competition, teams, kickoff, expected goals, ratings, confidence badge, "How to read" | exists | Kept. Adds the odds fetch time and the time the forecast was made. |
+| Scoreboard header: competition, teams, kickoff, expected goals, ratings, confidence badge, "How to read" | exists | Kept. Adds the odds fetch time and the time the forecast was made. Adds each team's badge above its name, the largest badge size in the app (M6, section 19). The form, injuries and lineups blocks below show the small badge beside each team heading. |
 | Match result: model and market bars, biggest gap called out | exists | Kept. |
 | Markets table (M2) | partly (Over 2.5 and BTTS rows) | Changed. One block per market offered for this fixture: match result, double chance, over/under goals for each offered line, both teams to score, and count markets when offered. Every outcome row shows: model probability, bookmaker odds, implied probability, gap in points, and an "Add" button. Where there is no bookmaker price the row shows the model probability and "Model-priced {odds}" and leaves implied probability and gap empty. |
 | Break-even warning (M4) | exists as `BreakEvenLine` and in the pick cards | Kept with the v1.3 wording (`COPY.md` C4). Shown on every outcome row whose model probability is below 1 divided by its bookmaker odds. |
@@ -485,7 +490,8 @@ Top to bottom:
 2. Where to place: tournament picker (kept from the v1.3 slip), listing tournaments the user is a
    member of that are open, plus "Practice (no tournament)". Under it: balance, and the staking
    rule minimum when one applies.
-3. Leg list. Each leg shows fixture, kickoff, market and selection, the leg's model probability
+3. Leg list. Each leg shows fixture (both team names, each with its small badge, section 19),
+   kickoff, market and selection, the leg's model probability
    (B2), its price, and a price source tag: "Bookmaker" or "Model-priced". A remove button on each.
 4. Totals block (B2): combined probability; payout odds; a line saying how the payout odds were
    formed; the break-even warning when the combined probability is below 1 divided by the payout
@@ -603,7 +609,7 @@ Changed from `ui/tracker/TrackerScreen.kt`.
 | v1.3 Bets element | In v2 |
 | --- | --- |
 | Summary card (balance, W-L, hit rate versus predicted, balance chart) | Kept, read from the server. Goal progress removed. |
-| Bet list with status pills | Kept. Statuses: Open (before lock), Locked (after kickoff, not settled), Won, Lost, Void, Cancelled. A bet with a voided leg shows "Re-priced" with old and new odds. |
+| Bet list with status pills | Kept. Each leg line shows both team names with their small badges (M6, section 19). Statuses: Open (before lock), Locked (after kickoff, not settled), Won, Lost, Void, Cancelled. A bet with a voided leg shows "Re-priced" with old and new odds. |
 | "Add bet" button and the add/edit bet dialog with manual legs | Removed. Bets come only from the builder. |
 | Quick "Won" / "Lost" / "More..." and the Undo banner | Removed. Settlement is automatic (T5). |
 | Settle dialog (Won, Lost, Void, Cashed out, payout, balance after) | Removed. "Cashed out" does not exist in v2 (PRD: no cash-out). |
@@ -646,7 +652,7 @@ New. v1.3 has no sharing.
 | Bet | Viewer | Before kickoff | From kickoff |
 | --- | --- | --- | --- |
 | Tournament bet, not shared | The owner | Everything | Everything |
-| Tournament bet, not shared | Another member of that tournament | Nothing. The member's bet list shows only "n open bets, hidden until kickoff". Legs, stake and odds are not sent to the phone. | Legs, odds, stake, status, on the member's bet list in that tournament (OQ-1). Not in the feed. |
+| Tournament bet, not shared | Another member of that tournament | Nothing. The member's bet list shows only "n open bets, hidden until kickoff". Legs, stake and odds are not sent to the phone. | Legs, odds, stake, status, on the member's bet list in that tournament. This is so whatever the owner's sharing setting is (PRD Decisions). Not in the feed. |
 | Tournament bet, shared to feed or link | Another member / link holder | A placeholder card: sharer's name and avatar, the tournament name, and "Hidden until kickoff at {time}". No legs, odds or stake. | The full bet, in the feed and by link. |
 | Tournament bet | A user who is not a member of that tournament | Nothing, even with the link. | With the link only, if shared; never through a leaderboard or member list (OQ-9). |
 | Practice bet, not shared | Anyone else | Nothing | Nothing |
@@ -659,7 +665,7 @@ The app does not receive them and then hide them.
 ### 10.3 The Feed tab
 
 1. A list of cards, newest first. Each card: sharer's avatar and name, tournament name or
-   "Practice", time shared, legs (fixture, selection), payout odds, combined probability at
+   "Practice", time shared, legs (fixture with both teams' small badges, section 19; selection), payout odds, combined probability at
    placement, stake as a share of the sharer's balance at placement for tournament bets (so
    members can compare risk without comparing wallets), status (Open, Locked, Won, Lost, Void).
 2. A filter chip row: All, then one chip per tournament.
@@ -671,26 +677,48 @@ The app does not receive them and then hide them.
 
 ### 10.4 Copy (S3)
 
-1. The user taps "Copy" on a feed card or on a shared bet's detail.
-2. If the builder already holds legs, the app asks: "Replace the legs in your builder?" with
+Copying mainly serves practice bets. A tournament bet stays hidden until its first match kicks
+off, and a copy never includes a pick whose match has started, so a tournament bet always copies
+with fewer picks than the original, and a tournament bet with one match cannot be copied at all.
+The owner accepted this limit on 13 Nov (PRD Decisions, "Copying tournament bets"). The app must
+say this to the user in plain words at the moment it matters, never leave a missing button
+unexplained, and never suggest something went wrong.
+
+What each shared bet shows in place of, or beside, the Copy button:
+
+| Shared bet | What the viewer sees |
+| --- | --- |
+| Practice bet, no match started | "Copy". |
+| Practice bet, some matches started | "Copy {n} of {m} picks", with the line that started matches are left out. |
+| Tournament bet before its first kickoff (placeholder card) | No Copy button. The line "You can copy this from kickoff, with the picks whose matches have not started by then." |
+| Tournament bet from kickoff, some picks not started | "Copy {n} of {m} picks", with the explanation of why a tournament bet copies with fewer picks (`COPY.md` C9). |
+| Any bet whose every match has started | No Copy button. In its place the line that it cannot be copied and why; for a tournament bet the line also says that tournament bets only appear at kickoff (`COPY.md` C9). |
+| Owner has turned copying off | No Copy button and the line "{name} has turned copying off." |
+
+Steps:
+
+1. The user taps "Copy" or "Copy {n} of {m} picks" on a feed card or on a shared bet's detail.
+2. If picks will be left out, a sheet says so before anything is loaded: how many picks will be
+   copied, which are left out, and why. For a tournament bet the reason is given in full: the bet
+   was hidden until its first match started, and picks from matches that have started cannot be
+   copied. Buttons: "Copy {n} picks" and "Cancel".
+3. If the builder already holds legs, the app asks: "Replace the picks in your builder?" with
    Replace and Cancel.
-3. The legs are loaded into the copier's builder. The server prices them at current odds; the
-   original bet's odds are not carried over. The builder shows a line "Copied from {name}. Odds
-   are today's, not the original {odds}."
-4. Legs whose fixture has kicked off are dropped. A notice lists what was dropped ("2 of 5 legs
-   were dropped because their matches have started"). If every leg has kicked off, nothing is
-   loaded and the message says so; the Copy button is not shown at all on a bet whose legs have
-   all kicked off.
-5. The stake is not copied. The copier chooses tournament and stake as for any bet; the
+4. The remaining legs are loaded into the copier's builder. The server prices them at current
+   odds; the original bet's odds are not carried over. The builder shows a line "Copied from
+   {name}. Odds are today's, not the original {odds}." and, when picks were left out, "{n} of {m}
+   picks. The others had already started."
+5. If the last remaining match kicks off between showing the button and the tap, nothing is
+   loaded and the "cannot be copied" message is shown.
+6. The stake is not copied. The copier chooses tournament and stake as for any bet; the
    tournament's rules apply (section 9.2).
-6. A bet placed from a copy shows "Copied from {name}" on its detail. The original owner sees a
+7. A bet placed from a copy shows "Copied from {name}" on its detail. The original owner sees a
    count "Copied n times" on their bet, not who copied.
-7. Because a tournament bet is hidden until its first kickoff, at least one of its legs has
-   usually started by the time it can be copied; only the legs not yet started are loaded.
 
 ### 10.5 Bet detail
 
-One screen for the owner and for viewers. Owner sees: legs with status, odds at placement,
+One screen for the owner and for viewers. Each leg shows both team names with their badges
+(M6, section 19); this applies equally when the screen is opened from a share link. Owner sees: legs with status, odds at placement,
 stake, return, tournament, placed time, lock time, share state, Cancel (before lock), Share, any
 re-pricing or correction history. A viewer sees the same without Cancel and Share, and with Copy
 when allowed.
@@ -706,7 +734,7 @@ Settings, "Sharing and privacy", two switches, both on by default:
 
 What turning sharing off does not change is stated under the switch (`COPY.md` C10): members of a
 tournament can still see the user's bets in that tournament from kickoff, on the leaderboard's
-member view. This is the recommended reading of S2 with S4 (OQ-1).
+member view. This is the owner's decision of 13 Nov (PRD Decisions, "Sharing switch").
 
 ## 11. Leaderboard and prizes (T6)
 
@@ -727,7 +755,9 @@ Prizes; Members; Corrections log (section 12.3).
    percentage. Hit rate is won bets divided by won plus lost bets; a member with no settled bets
    shows a dash.
 4. The viewer's own row is highlighted and pinned at the bottom when off screen.
-5. Tapping a row opens that member's bets in this tournament, subject to section 10.2.
+5. Tapping a row opens that member's bets in this tournament, subject to section 10.2. The
+   leaderboard rows themselves show people (avatars), not teams, so they carry no badges; the
+   member's bet list behind a row shows badges on every leg as the Bets tab does (section 19).
 6. The leaderboard reads from the server and shows "Updated {time}". Pull to refresh.
 7. Members who left or deleted their account stay listed, marked "left" or "Deleted user" (OQ-14).
 
@@ -739,8 +769,9 @@ Prizes; Members; Corrections log (section 12.3).
    credits prizes: the state changes to Closed, the final leaderboard is frozen, each prize row
    shows the winner's name, and each winner gets the prize as a trophy on their profile. The
    rank-1 member's "tournaments won" count rises by one.
-3. A prize is a title only. It has no balance value, cannot be transferred and cannot be exchanged
-   for anything (OQ-3).
+3. A prize is a title typed by the creator for a final rank. It is shown as a trophy on the
+   winner's profile. It has no balance value, cannot be transferred and cannot be exchanged for
+   anything (PRD Decisions, "Virtual prizes").
 4. On a tie for a prize rank, every tied member receives that prize.
 5. The next time a member opens the app after closing, the tournament home shows a "Final result"
    card with their rank and any prize. No notification is sent.
@@ -805,7 +836,7 @@ Settings, "Assistant" (also reachable from the You tab). One screen:
 | --- | --- | --- |
 | Risk appetite | Three choices: Cautious, Balanced, Bold | Balanced |
 | Favourite leagues | Multi-select from the 22 covered competitions | none |
-| Favourite teams | Search-and-add list of teams from covered competitions | none |
+| Favourite teams | Search-and-add list of teams from covered competitions. Each search result and each chosen team shows its small badge before its name (M6, section 19) | none |
 | Preferred markets | Multi-select from the markets the app offers | none |
 | Stake style | Three choices: Smallest the rules allow, Steady share of balance, Scaled to confidence | Smallest the rules allow |
 | Note to the assistant | Free text with a live counter "n / 500" | empty |
@@ -945,6 +976,8 @@ New.
 3. Offline: cached fixtures, bets and leaderboards are shown with their age; nothing can be
    priced, placed, cancelled, shared or corrected offline; the unsent builder is kept.
 4. Missing data is shown as missing, never invented (kept v1.3 principle).
+8. A team name is never shown without its badge or the placeholder, and a badge is never shown
+   without the team name in text (M6, section 19).
 5. No screen contains a purchase, cash-out, real-world prize, bookmaker name used as a link,
    bookmaker link or advertisement.
 6. No notification is sent by v2 (OQ-18).
@@ -964,4 +997,81 @@ New.
 | Bets (`ui/tracker/`) | Summary and list | Read-only server data, new statuses | Add, edit, settle, quick Won/Lost, Undo, delete, Lessons removed |
 | Stats (`ui/stats/`) | Result figures, balance chart | Moved into You and tournament home | Model accuracy charts removed from the phone (OQ-19) |
 | Settings (`ui/settings/`) | About, "Show the intro again" | Rebuilt around account, profile, assistant, sharing, legal | Keys, model id, AI research, quotas, diagnostics, notifications switch removed |
+| Team badges and flags (M6) | | | New on every surface that shows a match or team; v1.3 shows team names as text only |
 | New in v2 | | | Welcome and sign-in, age and terms, profile, other user's profile, join, tournament home, leaderboard, corrections log, feed, bet detail, share sheet, assistant settings, My patterns, What I learned about you, block, report, delete account |
+
+## 19. Team badges and country flags (M6)
+
+New. v1.3 shows teams as text only: no file under `ui/` loads a team image, and the PRD records
+that team images are "not yet in v1.3 data".
+
+Unverified: whether the data feed supplies these images for all 22 competitions, in what format
+and size, and on what terms, is not yet confirmed (PRD Decisions, "Team images"; OQ-32). This
+section says what the app shows; it assumes no source. The placeholder rules below mean every
+screen is complete even if the feed supplies no image at all.
+
+### 19.1 What is shown
+
+1. Every team name on every surface in 19.3 is accompanied by one image: the club's official
+   badge for a club, the country's flag for a national team in an international competition
+   (Nations League, World Cup qualifiers, Africa Cup of Nations and its qualifiers).
+2. Which of the two applies is told to the app by the server for each team. The app does not
+   guess from the team's name or the competition.
+3. The image is shown as supplied: whole, not cropped, not tinted, not recoloured for the theme,
+   scaled to fit inside a fixed square box with its proportions kept and centred. Flags, which are
+   wider than tall, fit the box's width and are centred vertically.
+4. The same team shows the same image everywhere and for every user.
+
+### 19.2 Placeholder, loading, offline, accessibility
+
+1. Placeholder: a plain shield outline in the theme's muted text colour, with no letters, colours
+   or initials, the same shape for clubs and national teams and the same in light and dark
+   themes. It is drawn by the app and needs no download.
+2. The placeholder is shown when the server has no image for the team, when the image fails to
+   load, and while an image is loading.
+3. Loading: the box has its final size from the first frame, so nothing moves when the image
+   arrives. The placeholder is shown at once and the image replaces it with a short fade. There
+   is no spinner and no shimmer on badges.
+4. Caching: an image is downloaded once and kept on the phone; later screens and later sessions
+   show it from the phone without the network. How long before it is checked again is OQ-32.
+5. Offline: a cached image is shown exactly as when online. A team with no cached image shows the
+   placeholder. No error text, icon or Retry is ever shown for a badge; a missing badge never
+   blocks or delays anything else on the screen. When the connection returns, missing badges
+   load the next time the screen is shown.
+6. One team in a fixture may show its badge while the other shows the placeholder; they are
+   treated independently.
+7. Accessible text: the team's name is always present as text next to the image, on every
+   surface, at every size. The image itself is marked as decorative for screen readers so the
+   name is read once, not twice ("Arsenal", not "Arsenal badge, Arsenal"). No surface shows a
+   badge alone, uses a badge as the only way to tell home from away, or shortens a name to make
+   room for a badge. If the name must be truncated on a narrow row, the full name is still what
+   the screen reader reads.
+8. A badge is not a button. Tapping it does what tapping the row or the team name does.
+9. Badges are never used in notifications, adverts or share-sheet text; an invite or share link
+   sends text only.
+
+### 19.3 Size and placement on each surface
+
+Sizes are given in density-independent pixels (dp), Android's screen-independent unit. Three
+sizes are used: small 20 dp, medium 24 dp, large 48 dp. The gap between a badge and its name is
+8 dp (6 dp at the small size).
+
+| Surface | Size | Placement |
+| --- | --- | --- |
+| Fixtures list row, "All matches" and "For you" (section 6) | Medium | Home team on the first line, away team on the second; each badge at the start of its line, immediately before the team name, vertically centred on the text. Odds cells stay at the end of the row. |
+| Match detail, scoreboard header (section 7) | Large | Home badge centred above the home name on the left half, away badge above the away name on the right half, expected goals between them as today. |
+| Match detail, lower blocks: form, injuries and lineups, model-versus-market bars | Small | Before each team heading or team label. Outcome rows such as "Home win" or "Over 2.5" carry no badge. |
+| Builder bar above the tabs (section 8.1) | None | The bar shows a count and odds, no team names, so no badges. |
+| Builder sheet, leg list, and the placement confirmation sheet (sections 8.2, 9.1) | Small | On the fixture line of each leg: home badge, home name, "v", away badge, away name. In a same-match group the fixture line and its badges appear once, as the group heading. |
+| "Explain this price" panel (section 14.5) | Small | As in the builder's leg list. |
+| Bets tab list, and a member's bet list opened from the leaderboard (sections 9.5, 11.2) | Small | On each leg's fixture line, as in the builder. A bet with more than three legs shows three and "+ n more"; the hidden legs show their badges when the bet is opened. |
+| Bet detail, own or shared, including from a share link (section 10.5) | Medium | On each leg's fixture line. The final score, when shown, sits between the two names. |
+| Feed card (section 10.3) | Small | On each leg's fixture line, as in the Bets list. A "hidden until kickoff" placeholder card shows no teams and therefore no badges. |
+| Copy sheet listing picks that will be copied or left out (section 10.4) | Small | Before each team name. |
+| Leaderboard rows, tournament list, tournament home header (sections 11, 13) | None | These show people and tournaments, not teams. Competitions are shown as text; M6 does not ask for competition logos. |
+| Tournament rules and join preview (sections 4, 5) | None | Competitions only, as text. |
+| Assistant settings, favourite teams: search results and chosen teams (section 14.1) | Small | Before the team name in each search result and inside each chosen-team chip. |
+| "For you" reason lines and assistant notes that name a team | None | Running text; the team is named in words. The row the note belongs to already shows the badges. |
+| My patterns tables (section 14.4) | None | Rows are markets and odds ranges, not teams. |
+| Corrections log entry (section 12.3) | None | One line of text; opening the bet shows badges. |
+| v1.3 archive of imported bets (OQ-17) | Small where the imported leg can be matched to a known team | Otherwise the placeholder. |

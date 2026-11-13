@@ -12,6 +12,9 @@ Conventions used below:
 - "User A", "User B", "User C" are three separate signed-in test accounts on separate phones.
 - "Server time" is the time reported by the backend, not the phone's clock.
 - "Kickoff of a bet" is the kickoff of its earliest leg.
+- Three questions were settled by the owner on 13 Nov and are in the PRD's Decisions table: the
+  sharing switch, practice bets, and virtual prizes. Criteria that rest on them carry no
+  "depends" tag; they are decided behaviour.
 - A criterion marked **[depends OQ-n]** tests the recommended default for an open question in
   `OPEN_QUESTIONS.md`. If the owner decides otherwise the criterion must be rewritten, not skipped.
 - Criteria that need the server or database to be inspected say "server check"; everything else
@@ -65,6 +68,9 @@ Conventions used below:
 - **A2.5** Given a test account whose settled tournament bets are: 6 won, 3 lost, 1 void, total
   staked on non-void bets 900, total returned on non-void bets 1,080, when the You tab is opened,
   then it shows bets 10, hit rate 67% (6 of 9), return +20%.
+- **A2.8** Given the account of A2.5 then settles 5 practice bets (3 won, 2 lost), when the You tab
+  is opened, then the four lifetime figures are unchanged, and the card states that it counts
+  tournament bets only.
 - **A2.6** Given User A finished rank 1 in one closed tournament and rank 2 in another, then User
   A's profile shows tournaments won 1.
 - **A2.7** Given User B opens User A's profile, then it shows A's name, avatar and the four
@@ -198,6 +204,57 @@ Conventions used below:
   same fixture, then no probability or odds figure has changed.
 - **M5.4** Given "For you" and "All matches" for the same dates and competitions, then both list
   the same fixtures with the same numbers; only the order and the assistant's note lines differ.
+
+### M6 — Club badge or country flag wherever a match or team is shown; cached; neutral placeholder
+
+Whether the data feed supplies these images is not yet confirmed (OQ-32). M6.1 to M6.4 need a
+test environment in which the server holds an image for at least one club and one national team;
+M6.5 onward can be tested whatever the feed supplies.
+
+- **M6.1** Given a club fixture whose two teams both have an image on the server, when it is shown
+  in the fixtures list, then each team name has its club badge immediately before it, at the same
+  size on both lines, and both names are also shown as text.
+- **M6.2** Given a Nations League, World Cup qualifier or Africa Cup of Nations fixture whose two
+  teams both have an image on the server, when it is shown in the fixtures list, then each team
+  name has its country flag before it, whole and not cropped.
+- **M6.3** Given the fixture of M6.1, when the tester visits in turn: match detail header; match
+  detail form and injuries blocks; a builder leg for it; the placement confirmation sheet; the
+  placed bet on the Bets tab; its bet detail; the same bet on another member's feed card; the
+  same bet opened from a share link; the same bet in a member's bet list opened from the
+  leaderboard; and the "Explain this price" panel, then on every one both teams show the same
+  badges as in the fixtures list, next to their names.
+- **M6.4** Given Settings, Assistant, favourite teams, when the user searches for a team that has
+  an image, then the search result shows the badge before the name, and after it is added the
+  chosen-team chip shows it too.
+- **M6.5** Given a team for which the server holds no image, then every surface of M6.3 and M6.4
+  shows the neutral placeholder (a plain shield outline with no letters or colours) in the
+  badge's position at the badge's size, and the team name in text.
+- **M6.6** Given a fixture where one team has an image and the other has none, then the first
+  shows its badge and the second the placeholder, on every surface.
+- **M6.7** Given a slow connection and a fixtures list opened for the first time, then each badge
+  position shows the placeholder first and the image afterwards, no spinner appears on a badge,
+  and no text or row moves or changes size when an image arrives.
+- **M6.8** Given the fixtures list and one match detail were opened online, when the phone is put
+  in aeroplane mode and the app is force-closed and reopened, then the same badges are shown on
+  those screens from the phone's cache.
+- **M6.9** Given the phone is offline and a team whose image was never loaded is shown, then the
+  placeholder is shown, no error message, error icon or Retry appears for the image, and the rest
+  of the screen behaves as it does for a team with an image.
+- **M6.10** Given a screen showing 20 fixtures has been opened once, when it is opened again
+  online, then (network check) no badge image is downloaded again within the cache period.
+- **M6.11** Given a screen reader is on and focus moves to a fixture row, then each team's name is
+  read exactly once, and the row is fully understandable with images switched off.
+- **M6.12** Given every surface of M6.3 and M6.4 at the largest system font size and on the
+  narrowest supported screen, then no badge appears without its team name in text beside or below
+  it, and home and away can be told apart without the images.
+- **M6.13** Given Users A and B view the same fixture, then both see the same image for each team.
+- **M6.14** Given a badge is shown in light theme and in dark theme, then it is the same image in
+  both, not tinted, recoloured or cropped, with its proportions kept.
+- **M6.15** Given the leaderboard, the tournament list, the tournament rules, My patterns and a
+  "hidden until kickoff" placeholder card, then none shows a team badge, and none shows a
+  competition logo.
+- **M6.16** Given an image address that returns an error or a broken file, then the placeholder is
+  shown and the app does not crash or show a broken-image mark.
 
 ## Bet builder
 
@@ -420,7 +477,6 @@ Conventions used below:
 - **T6.6** Given a tournament created with prizes "1st: Golden Boot" and "2nd: Silver Boot", when
   it closes, then the rank-1 member's profile shows a trophy "Golden Boot" with the tournament
   name, the rank-2 member's shows "Silver Boot", and the Prizes section names both winners.
-  **[depends OQ-3]**
 - **T6.7** Given the tournament of T6.6 has closed, then the rank-1 member's "tournaments won"
   has risen by exactly 1 and other members' counts are unchanged.
 - **T6.8** Given a prize is credited, then no balance in any tournament changes because of it, and
@@ -483,9 +539,14 @@ Conventions used below:
   after kickoff, the full bet.
 - **S2.5** Given User A places a tournament bet and does not share it, when B opens A's row on
   the leaderboard before kickoff, then B sees only that A has open bets hidden until kickoff;
-  after kickoff B sees the bet there. **[depends OQ-1]**
+  after kickoff B sees the bet there, whether A's "Sharing" switch is on or off.
 - **S2.6** Given User A saves a practice bet (no tournament) on a fixture that has not kicked off
   and posts it to the feed, then B sees the full bet at once.
+- **S2.9** Given a user with "Practice (no tournament)" selected, when they save a bet with stake
+  10, then no balance anywhere changes, the bet appears under the Practice filter on Bets, and
+  after full time it is settled Won or Lost automatically with no user action.
+- **S2.10** Given User A saves a practice bet and does not share it, then no other user can see
+  it through the feed, A's profile, any leaderboard or a guessed link.
 - **S2.7** Given B's phone clock is set two hours ahead, then B still sees only the placeholder
   for a tournament bet until kickoff by server time.
 - **S2.8** Given A's own tournament bet before kickoff, then A sees it in full on Bets and bet
@@ -498,12 +559,27 @@ Conventions used below:
 - **S3.2** Given the bet of S3.1 was placed at payout odds 6.00 and the bookmaker odds have since
   moved so that the current price is 5.40, then B's builder shows 5.40 and a line saying the odds
   are current, not the original.
-- **S3.3** Given a shared bet with five legs of which two fixtures have kicked off, when B taps
-  "Copy", then B's builder holds the three remaining legs and a notice says two legs were dropped
-  because their matches have started.
-- **S3.4** Given a shared bet all of whose legs have kicked off, then no Copy button is shown; if
-  the last leg kicks off while the card is open and B taps Copy, then nothing is loaded and a
-  message says every match has started.
+- **S3.3** Given a shared practice bet with five legs of which two fixtures have kicked off, then
+  the button reads "Copy 3 of 5 picks"; when B taps it, then a sheet names the two picks left out
+  and says their matches have started, and after B confirms, B's builder holds the three
+  remaining legs.
+- **S3.4** Given a shared bet all of whose legs have kicked off, then no Copy button is shown and
+  in its place a line says the bet cannot be copied because every match has started; if the last
+  leg kicks off while the card is open and B taps Copy, then nothing is loaded and the same
+  message is shown.
+- **S3.8** Given User A's shared tournament bet with three legs on three different days, when B
+  views it after the first kickoff, then the button reads "Copy 2 of 3 picks", and the sheet
+  shown on tapping it states both reasons in words: tournament bets are hidden until their first
+  match starts, and picks from started matches cannot be copied (C9).
+- **S3.9** Given User A's shared tournament bet whose legs are all in one fixture (a single or a
+  single-match builder), when B views it at any time, then B is never offered Copy: before
+  kickoff the card says it can be copied from kickoff with picks not yet started, and from
+  kickoff it says it cannot be copied and explains that tournament bets only appear at kickoff.
+- **S3.10** Given a "hidden until kickoff" placeholder card, then it has no Copy button and shows
+  the line saying when and how much of it can be copied.
+- **S3.11** Given any shared bet without a Copy button, then a line of text on the card gives the
+  reason (matches started, tournament bet shown at kickoff, or the owner turned copying off); no
+  card lacks both the button and a reason.
 - **S3.5** Given B's builder already holds legs, when B taps "Copy", then B is asked whether to
   replace them, and "Cancel" leaves B's builder unchanged.
 - **S3.6** Given B copies a bet, then A's stake is not carried into B's builder, and nothing is
@@ -524,7 +600,6 @@ Conventions used below:
   themselves; A must share again.
 - **S4.6** Given "Sharing" is off, then the text under the switch states that tournament members
   can still see A's tournament bets from kickoff (C10), and B can do so as in S2.5.
-  **[depends OQ-1]**
 - **S4.7** Given a new account, then both switches are on.
 
 ## Assistant and settings

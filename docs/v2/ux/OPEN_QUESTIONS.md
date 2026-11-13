@@ -14,55 +14,55 @@ Priority: **High** means the answer changes the database or server design and is
 Backend and Mobile agree their contract. **Medium** is needed before the phase that builds it.
 **Low** can be decided during the build.
 
-## The three to decide first
+## Settled 13 Nov
 
-### OQ-1 (High) — Does "sharing off" (S4) hide a user's tournament bets from fellow members after kickoff?
+The owner decided these on 13 Nov 2026. They are now in the Decisions table of `docs/v2/PRD.md`
+and are stated as decided behaviour in `FLOWS.md`, `ACCEPTANCE.md` and `COPY.md`. Their numbers
+are retired and not reused.
 
-S2 says tournament bets "become visible to others at kickoff". S1 says a user "shares" a bet to a
-feed. S4 says a user can turn off "sharing altogether". These can be read two ways: (a) every
-tournament bet is visible to that tournament's members from kickoff whatever the user's settings,
-and "sharing" is the extra step of posting to the feed or making a link; or (b) nothing is ever
-visible unless the user shares it, and S2 only delays shared bets.
+| Was | Question | Decision |
+| --- | --- | --- |
+| OQ-1 | Does turning sharing off (S4) hide a user's tournament bets from fellow members after kickoff? | No. Turning sharing off stops feed posts and links only. Tournament members always see each other's tournament bets from kickoff. |
+| OQ-2 | What is a bet "outside tournaments" (S2)? | A practice bet: no balance, settled automatically, private unless shared, excluded from the lifetime record. |
+| OQ-3 | What is a "virtual prize" (T2, T6)? | A title typed by the creator per final rank, shown as a trophy on the winner's profile, with no balance value. |
+| (finding under OQ-5) | Tournament bets appear at kickoff (S2) and copies drop kicked-off legs (S3), so a tournament bet always copies with fewer legs and a one-match tournament bet cannot be copied. | Accepted for now as a known limit: copying mainly serves practice bets. The app explains the reason to the user wherever Copy is reduced or absent (`FLOWS.md` 10.4, `COPY.md` C9). |
 
-**Recommended default: (a).** Members can open each other's bets in the same tournament from
-kickoff, from the leaderboard. The S4 switch stops feed posts and links only, and the app says so
-under the switch.
+Still open inside the settled items, and listed below under their own numbers: who sees a shared
+practice bet in the feed (OQ-8); the length and number of prize titles, which follow the
+recommended 40 characters and 10 ranks until someone objects; whether practice bets have any
+limit on stake size, where the recommendation is none because nothing depends on it.
 
-Reason: a tournament where balances move but the bets behind them can be hidden cannot be checked
-by its members, and T7 (corrections visible to all) assumes members can see the bet that was
-corrected. The cost is that S4 is weaker than its wording suggests, which is why the owner should
-confirm.
+## The ones to decide next
 
-### OQ-2 (High) — What is a bet "outside tournaments"?
+The questions marked High below now block the Backend-Mobile contract: OQ-4, OQ-5, OQ-11, OQ-14,
+OQ-26. OQ-32 (team images) blocks M6.
 
-S2 mentions "bets outside tournaments", and the Decisions table says "other bets" are visible at
-once, but no requirement says how such a bet is placed, what it is staked from, or whether it
-settles. T3 puts every balance in a tournament.
+### OQ-32 (High) — Team badges and flags: does the feed supply them, and in what form? (new, M6)
 
-**Recommended default:** a "practice bet": built and priced exactly like any other bet, saved to
-the server with a stake figure but no balance behind it, settled automatically, private unless
-shared. Practice bets appear in "My patterns" under their own filter and are **not** counted in
-the lifetime record (A2) or any leaderboard.
+M6 says images "come from the data feed". The PRD's Decisions table says the phase 0 data check
+is to confirm that the feed supplies them, and that the right to show official badges must be
+checked before any public release. Product and UX has not verified any of this and has assumed
+no source. Open points, for Model and Data, Backend and the owner:
 
-Reason: it gives S2's second sentence a meaning without inventing a wallet. Keeping practice bets
-out of the lifetime record stops anyone inflating a public record with unlimited free stakes.
-Alternative: drop bets outside tournaments from v2 and read S2 as covering tournament bets only;
-this is simpler and should be chosen if the owner did not intend practice bets.
+1. Does the feed supply an image for every club and national team in the 22 competitions, and
+   are national teams supplied as flags or as federation crests? M6 asks for the country flag.
+2. Format and size: `FLOWS.md` section 19 draws badges at 20, 24 and 48 dp, which needs a source
+   of roughly 150 pixels or more to stay sharp. Whether the supplied images are large enough, and
+   whether they have transparent backgrounds, is unknown.
+3. Delivery: whether the phone fetches images from the provider's address or from the project's
+   own backend, and whether either counts against a request quota or the free tier's storage and
+   bandwidth. The app must not hold a provider key, so an image address that needs a key cannot
+   be used from the phone.
+4. Cache period before an image is checked again.
+5. Badges with dark artwork may be hard to see on the dark theme.
+6. Rights: flagged in the PRD for a public release; not a blocker for the friends release.
 
-### OQ-3 (High) — What exactly is a "virtual prize"?
-
-T2 has "virtual prizes per final rank" and T6 says they are "credited" at close. The PRD forbids
-prizes with real-world value but does not say what a prize is or where it is credited.
-
-**Recommended default:** a prize is a short title typed by the creator for a rank (up to 40
-characters, up to 10 ranks), shown after close as a trophy on the winner's profile with the
-tournament's name. It carries no balance, cannot be transferred, and counts for nothing else.
-"Tournaments won" (A2) counts rank-1 finishes whether or not a prize was set.
-
-Reason: tournament balances end when the tournament closes, so there is nothing to credit a
-number to; a title is visible, costs nothing and cannot be mistaken for value. Because it is free
-text written by a user it must be reportable (A4), which the flows include. Alternative: a fixed
-set of preset trophies (no free text, no moderation risk).
+**Recommended defaults:** show what the feed supplies and the placeholder otherwise; if the feed
+gives a federation crest instead of a flag for national teams, show it rather than nothing and
+tell the owner; the server passes an image address per team and says whether it is a badge or a
+flag; cache for 30 days; show images unaltered with no backing plate, and revisit point 5 on the
+owner's phone. Reason: these keep M6 working with whatever the data check finds, since the
+placeholder already covers every gap, and avoid building anything before the source is known.
 
 ## Accounts
 
@@ -218,9 +218,10 @@ is possible beforehand, and one moment for lock and visibility is easy to explai
 bet is final when placed, and "lock" only means no bets after kickoff; this is simpler for the
 ledger and should be chosen if the owner did not intend cancellation.
 
-Consequence to note: because a tournament bet is hidden until its earliest kickoff, a copy (S3)
-of it will always have lost at least the earliest leg, and a copied single will be empty. Copy is
-therefore mainly useful for practice bets and for multi-match bets spread over several days.
+Consequence, accepted by the owner on 13 Nov (see "Settled 13 Nov"): because a tournament bet is
+hidden until its earliest kickoff, a copy (S3) of it always loses at least the earliest leg, and a
+one-match tournament bet cannot be copied. If the lock moment were changed by this question, that
+accepted limit would change with it.
 
 ### OQ-10 (Medium) — v1.3 tournament rules that T2 does not list
 
@@ -283,9 +284,10 @@ Between phase 1 and phase 2 the Tournaments and Bets tabs would show this archiv
 
 ### OQ-8 (Medium) — Who sees a feed post
 
-S1 says "a feed seen by their tournament members". **Recommended default:** a tournament bet
-posted to the feed is seen by members of that tournament only; a practice bet posted to the feed
-is seen by members of every tournament the sharer is in. One Feed tab shows all of it with a
+S1 says "a feed seen by their tournament members". Practice bets are now decided (private unless
+shared), which makes the second half of this question live. **Recommended default:** a tournament
+bet posted to the feed is seen by members of that tournament only; a practice bet posted to the
+feed is seen by members of every tournament the sharer is in. One Feed tab shows all of it with a
 filter per tournament. Reason: a tournament bet's stake and balance only mean something inside
 that tournament.
 
