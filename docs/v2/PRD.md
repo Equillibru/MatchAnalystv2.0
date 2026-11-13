@@ -1,0 +1,144 @@
+# Bet Analyst v2 — PRD (repository copy)
+
+Approved by the owner on 13 Nov 2026. The living version is the owner's Claude doc
+"Bet Analyst v2 — PRD and implementation plan"; this copy is what agents work from.
+If the two disagree, stop and ask the project manager.
+
+## What v2 is
+
+v1.3 (this repository's baseline) is a single-user, on-device Android app with user-entered
+provider keys. v2 turns it into a small multi-user service: shared predictions,
+invite-only virtual-money tournaments, a bet builder, and shareable bets.
+
+## Goals
+
+- One shared set of calibrated probabilities, with reasoning, for every covered fixture.
+- A bet builder with a correct combined probability, including correlated legs in one match.
+- Invite-only virtual-money tournaments with balances kept on the server.
+- Sharing and copying of bets between users.
+- An assistant that adapts what it shows to each user without changing probabilities.
+- Running cost of 20–30 euros a month for tens of users.
+
+## Non-goals
+
+- No real money, no prizes with real-world value, no links or ads for bookmakers.
+- No promise to beat the bookmaker (target: match the market, be well calibrated).
+- No iOS, no public store release in this version; nothing may block either later.
+- No photo uploads, comments, chat, live in-play betting or push notifications.
+
+## Decisions
+
+| Topic | Decision |
+| --- | --- |
+| Audience | Friends first (direct install), built so it can go public |
+| Platform | Android only; stay on Kotlin and Compose; keep v1.3 code base |
+| Backend | Managed backend on a free tier (Supabase assumed); no servers to run |
+| Learning | One shared server model; per-phone learning is retired |
+| Personalisation | Changes ordering, stake suggestions and wording only; never probabilities |
+| Markets, first release | Match result, double chance, over/under goals, both teams to score |
+| Extra markets | Goalkeeper saves and offsides if phase 0 confirms data. Throw-ins and free kicks are skipped unless the paid feed or a free source carries them |
+| Builder pricing | Bookmaker odds for multi-match legs that have them; model price less a 5% margin for same-match combinations and model-only markets |
+| Builder size | Up to 20 legs in total; combined odds capped per tournament, default 500 to 1 |
+| Tournaments | Any user creates; invite-only; virtual prizes; all rules set by the creator at creation |
+| Bet visibility | Tournament bets visible to others at kickoff; other bets at once; copies take current odds |
+| Avatars | Preset avatars only |
+| Budget | About 26 euros a month: API-Football Pro (about $19) + 8 euro cap on Claude API; everything else free tier |
+| Settlement | Automatic; a leg with no result data after 48 hours is voided and the bet re-priced |
+
+## Coverage (22 competitions)
+
+- Top leagues (14): England, France, Germany, Italy, Spain, Portugal, Belgium, Netherlands,
+  Romania, Turkey, Greece, Denmark, Sweden, Norway
+- English Championship
+- Champions League, Europa League, Conference League
+- Nations League, World Cup qualifiers, Africa Cup of Nations, Africa Cup of Nations qualifiers
+
+## Requirements
+
+### Accounts and profiles
+- **A1.** Sign in with email link or Google. Age confirmation (18+) and acceptance of terms at sign-up.
+- **A2.** Profile: display name, preset avatar, lifetime record (bets, hit rate, return, tournaments won).
+- **A3.** A user can delete their account and data from inside the app.
+- **A4.** A user can block and report another user. Reports reach the admin.
+
+### Matches and predictions
+- **M1.** List upcoming fixtures for covered competitions with bookmaker odds and fetch time.
+- **M2.** Match detail shows model probability, bookmaker implied probability and the gap, per market.
+- **M3.** Match detail shows reasoning: form, ratings, injuries and lineups where available, and a short written analysis.
+- **M4.** A pick below break-even keeps the v1.3 "Below break-even" warning.
+- **M5.** Every probability shown is the same for every user.
+
+### Bet builder
+- **B1.** Single-match builder (several legs in one match) or multi-match builder, up to 20 legs in total.
+- **B2.** Show each leg's probability, the combined probability and the payout odds.
+- **B3.** Legs in the same match are priced from one joint model of the match, not by multiplying leg probabilities.
+- **B4.** Contradictory legs are rejected with a plain message.
+- **B5.** Payout odds: bookmaker odds for multi-match legs that have them; model price less a margin (default 5%) otherwise.
+- **B6.** Combined odds are capped per tournament (default 500 to 1).
+
+### Tournaments
+- **T1.** Any user creates a tournament and invites others by code or link. Invite-only.
+- **T2.** Creator sets at creation only: name, dates, competitions, starting balance, allowed markets, staking rule (none, or a minimum share of balance until a threshold), odds cap, virtual prizes per final rank.
+- **T3.** Balances, bets and settlement live on the server. The app cannot change a balance directly.
+- **T4.** A bet records the odds at placement and locks at kickoff by server time.
+- **T5.** Settlement is automatic from the results feed. A leg with no result data after 48 hours is voided and the bet re-priced without it.
+- **T6.** Leaderboard by balance, with return and hit rate. Prizes credited when the tournament closes.
+- **T7.** The creator can void a wrongly settled bet. Every correction is logged and visible to all members.
+
+### Sharing and copying
+- **S1.** A user shares any bet to a feed seen by their tournament members, or by link.
+- **S2.** Tournament bets become visible to others at kickoff. Bets outside tournaments are visible at once.
+- **S3.** "Copy" loads the same legs into the copier's builder at current odds. Legs that have kicked off are dropped.
+- **S4.** A user can turn off copying of their bets, or sharing altogether.
+
+### Assistant and settings
+- **P1.** Settings: risk appetite, favourite leagues and teams, preferred markets, stake style, free-text note up to 500 characters.
+- **P2.** The assistant uses settings and the user's betting history to order picks, suggest stakes within tournament rules, and word explanations.
+- **P3.** The assistant shows each user their own patterns: results by market, by odds range, and where they bet against the model.
+- **P4.** A user can ask the assistant to price any builder (B2 plus a written explanation).
+- **P5.** A user can see and reset what the assistant has learned about them.
+
+## Prediction system
+
+| Part | Job | Learning |
+| --- | --- | --- |
+| Shared model | Scoreline probability table per match; every goal market and builder is read from it | Weekly retrain on finished matches; model-versus-market blend weight refitted on settled results |
+| Match analyst (Claude API) | Reads injuries, lineups, form, team news close to kickoff; writes the reasoning | Its adjustment is a logged shadow forecast; it changes shown probabilities only after it beats the base model |
+| Personal assistant | Orders picks, suggests stakes, explains, reports the user's patterns | From settings and history; never changes a probability |
+
+- Count markets (saves, offsides, later corners and cards): simple per-team count model from rolling
+  match statistics; model-priced with the margin; offered only in leagues with reliable statistics.
+- Match analyst: one analysis per fixture, stored and served to all; research only for fixtures in an
+  active tournament or opened by a user, within 48 hours of kickoff, under the monthly cap.
+- Scoring: every forecast stored before kickoff with closing odds; weekly report of log loss and
+  calibration for model, market, blend and shadow forecast, per competition.
+
+## Architecture
+
+- Android app: screens, local read cache, unsent bet slip. Holds no provider keys; cannot change a balance.
+- Backend (managed, free tier): accounts and per-user access rules; database (fixtures, forecasts,
+  bets, append-only ledger); server functions (place bet, price builder, settle, scheduled fetches).
+- Model jobs: run from this repository on a schedule; weekly retrain, daily forecasts, scoring reports.
+- Providers, called server-side only: API-Football (fixtures, results, statistics, injuries, odds),
+  Claude API (match analysis, capped), The Odds API free tier (cross-check).
+
+## Compliance and safety
+
+- No purchases, cash-out, real-world prizes, bookmaker links or ads.
+- Adults only; clear statement that this is a simulation with virtual money.
+- User content (names, shared bets): terms of use, in-app report and block.
+- Personal data: store the minimum, explain profiling plainly, allow reset (P5) and deletion (A3).
+- No provider key ships in the app.
+- Bets are priced, locked and settled on the server.
+- No notifications that urge betting; the pattern report shows losses as plainly as wins.
+
+## Success measures
+
+| Measure | Target |
+| --- | --- |
+| Blend log loss on club matches with odds | At or below the bookmaker's over a rolling 500 matches |
+| Calibration | Within 3 points in each probability band |
+| Settlement | 99% of bets settled within 3 hours of full time, no manual balance edits |
+| Builder maths | Server prices match the reference implementation to 1e-6 on golden cases |
+| Consistency | Two accounts see identical probabilities for the same fixture |
+| Cost | 30 euros a month or less |
