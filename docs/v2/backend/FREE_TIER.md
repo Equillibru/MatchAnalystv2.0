@@ -59,9 +59,12 @@ Assuming about 300 fixtures a week across 22 competitions and one stored odds ro
 per fixture per price change, 20 changes per fixture come to about 6 MB a week, around 300 MB a
 year, which would not last two seasons. Hence two rules in the design: store a snapshot only when
 prices change, and prune intermediate snapshots of finished fixtures, keeping the first, the
-closing one and any that a bet leg points at. Forecasts with a scoreline table (about 2–3 KB
-each, a few per fixture) add roughly 50–100 MB a year and need the same pruning of superseded
-runs. These numbers should be replaced by measurements after the first month.
+closing one and any that a bet leg points at. Forecasts are the larger risk: a scoreline table is
+about 2–3 KB, and a daily run for three kinds over the week before kickoff would be around
+20 rows per fixture, some 15–20 MB a week, which would fill the database within a season. So
+superseded forecast runs must be pruned too, keeping per fixture and kind the last one before
+kickoff and any that a bet leg points at (the schema's "immutable" rule forbids edits, not
+deletion by the server); that brings forecasts to roughly 100 MB a year. These numbers should be replaced by measurements after the first month.
 
 **5. Edge function limits — fine for user calls, need care in fetch jobs.** A month of every
 scheduled job in `API_CONTRACT.md` is about 15,000 invocations (estimate), far under 500,000.
