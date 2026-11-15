@@ -1,0 +1,1001 @@
+-- Bet Analyst v2 — initial schema (DRAFT for review, phase 0; not deployed anywhere).
+-- Target: Supabase Postgres (15+). Requirement ids (A1..P5) refer to docs/v2/PRD.md.
+-- Explanation and reasoning: docs/v2/backend/SCHEMA.md. Server functions: docs/v2/backend/API_CONTRACT.md.
+--
+-- Access model in one paragraph:
+--   * The app talks to the database as the Postgres role `authenticated` (never `anon`).
+--   * Row-level security is on for every table. A table with no policy is unreachable by the app.
+--   * The app may write directly only to: its own profile, its own switches, its own assistant
+--     settings, its own blocks, and new reports. Everything that touches money, bets, tournaments,
+--     shares or settlement is written by server functions running as `service_role`
+--     (which bypasses row-level security) — requirement T3.
+--   * Privileges are revoked from the client roles first and then granted one by one, so that a
+--     missing policy is never the only line of defence.
+
+create schema if not exists private;
+comment on schema private is
+  'Helper functions used by access policies and triggers. Not exposed through the HTTP API.';
+
+-- ---------------------------------------------------------------------------------------------
+-- Enumerated types
+-- ---------------------------------------------------------------------------------------------
+create type public.market_type as enum
+  ('match_result', 'double_chance', 'total_goals', 'btts', 'goalkeeper_saves', 'offsides');
+create type public.fixture_status as enum
+  ('scheduled', 'live', 'finished', 'postponed', 'cancelled', 'abandoned');
+create type public.forecast_kind as enum ('model', 'market', 'blend', 'shadow');
+create type public.tournament_status as enum ('open', 'closed');
+create type public.staking_rule as enum ('none', 'min_share_until_threshold');
+create type public.member_role as enum ('creator', 'member');
+create type public.bet_status as enum ('pending', 'won', 'lost', 'void', 'cashed_out');
+create type public.bet_origin as enum ('app', 'v1_import');
+create type public.leg_result as enum ('pending', 'won', 'lost', 'void');
+create type public.pricing_source as enum ('bookmaker', 'model');
+create type public.ledger_entry_type as enum
+  ('starting_balance', 'stake', 'payout', 'reversal', 'import_adjustment');
+create type public.settlement_trigger as enum ('auto', 'auto_void_48h', 'correction', 'import');
+create type public.correction_action as enum ('void_bet', 'resettle');
+create type public.share_audience as enum ('feed', 'link');
+create type public.report_reason as enum ('offensive_name', 'offensive_content', 'cheating', 'other');
+create type public.report_status as enum ('open', 'resolved', 'dismissed');
+create type public.risk_appetite as enum ('cautious', 'balanced', 'bold');
+create type public.stake_style as enum ('flat', 'proportional', 'confidence');
+
+-- ---------------------------------------------------------------------------------------------
+-- Configuration
+-- ---------------------------------------------------------------------------------------------
+create table public.app_config (
+  id                      boolean primary key default true check (id),
+  model_margin            numeric(5,4)  not null default 0.05   check (model_margin >= 0 and model_margin < 1),
+  max_legs                smallint      not null default 20     check (max_legs between 1 and 20),
+  default_odds_cap        numeric(12,4) not null default 500    check (default_odds_cap > 1),
+  void_after_hours        smallint      not null default 48     check (void_after_hours > 0),
+  claude_monthly_cap_eur  numeric(8,2)  not null default 8.00   check (claude_monthly_cap_eur >= 0),
+  terms_version           text          not null default '1',
+  updated_at              timestamptz   not null default now()
+);
+comment on table public.app_config is
+  'Single row of server-wide settings: model margin (B5), leg limit (B1), default odds cap (B6), '
+  'void delay (T5), Claude API monthly cap (budget decision), current terms version (A1).';
+insert into public.app_config default values;
+
+-- ---------------------------------------------------------------------------------------------
+-- Accounts and profiles (A1, A2, A4, S4)
+-- ---------------------------------------------------------------------------------------------
+create table public.profiles (
+  id            uuid primary key references auth.users (id) on delete cascade,
+  display_name  text not null check (char_length(btrim(display_name)) between 2 and 24),
+  avatar_id     smallint not null default 1 check (avatar_id between 1 and 64),
+  created_at    timestamptz not null default now()
+);
+comment on table public.profiles is
+  'A2: the part of a profile other people may see — display name and preset avatar id (no uploads). '
+  'A3: deleted with the account (cascade from auth.users). The lifetime record is computed, not stored.';
+
+create table public.profile_settings (
+  user_id            uuid primary key references public.profiles (id) on delete cascade,
+  age_confirmed_at   timestamptz,
+  terms_accepted_at  timestamptz,
+  terms_version      text,
+  sharing_enabled    boolean not null default true,
+  copying_enabled    boolean not null default true,
+  updated_at         timestamptz not null default now()
+);
+comment on table public.profile_settings is
+  'A1: age (18+) and terms confirmation timestamps, set by the server function accept_terms using server time. '
+  'S4: sharing switch (feed posts and links only; it never hides tournament bets from fellow members) and copy switch. '
+  'Private to the owner.';
+
+create table public.admins (
+  user_id     uuid primary key references public.profiles (id) on delete cascade,
+  created_at  timestamptz not null default now()
+);
+comment on table public.admins is
+  'A4: who receives reports. Maintained by hand in the dashboard; no client access at all.';
+
+create table public.blocks (
+  blocker_id  uuid not null references public.profiles (id) on delete cascade,
+  blocked_id  uuid not null references public.profiles (id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  primary key (blocker_id, blocked_id),
+  check (blocker_id <> blocked_id)
+);
+comment on table public.blocks is
+  'A4: user blocks. A block in either direction hides each side''s shared bets from the other.';
+create index blocks_blocked_idx on public.blocks (blocked_id);
+
+-- ---------------------------------------------------------------------------------------------
+-- Football reference data (M1, M6)
+-- ---------------------------------------------------------------------------------------------
+create table public.competitions (
+  id               integer generated always as identity primary key,
+  api_football_id  integer unique,
+  name             text not null,
+  country          text,
+  is_international boolean not null default false,
+  image_url        text,
+  has_count_stats  boolean not null default false,
+  is_active        boolean not null default true
+);
+comment on table public.competitions is
+  'M1: the covered competitions (22 at launch). has_count_stats marks leagues where saves/offsides '
+  'statistics are reliable enough to offer count markets (prediction system section).';
+
+create table public.teams (
+  id               integer generated always as identity primary key,
+  api_football_id  integer unique,
+  name             text not null,
+  short_name       text,
+  country          text,
+  is_national      boolean not null default false,
+  image_url        text,
+  image_checked_at timestamptz
+);
+comment on table public.teams is
+  'M1, M6: teams. image_url is the club badge or country flag from the data feed; null means the '
+  'app shows the neutral placeholder.';
+
+create table public.fixtures (
+  id                 bigint generated always as identity primary key,
+  api_football_id    bigint unique,
+  odds_api_id        text,
+  competition_id     integer not null references public.competitions (id),
+  season             text,
+  stage              text,
+  home_team_id       integer not null references public.teams (id),
+  away_team_id       integer not null references public.teams (id),
+  kickoff_at         timestamptz not null,
+  status             public.fixture_status not null default 'scheduled',
+  home_goals         smallint check (home_goals >= 0),
+  away_goals         smallint check (away_goals >= 0),
+  match_stats        jsonb,
+  finished_at        timestamptz,
+  result_fetched_at  timestamptz,
+  updated_at         timestamptz not null default now(),
+  check (home_team_id <> away_team_id)
+);
+comment on table public.fixtures is
+  'M1: fixtures of covered competitions. kickoff_at is the single source for the kickoff lock (T4) and '
+  'bet visibility (S2), always compared with the database clock. T5: home_goals/away_goals are the '
+  '90-minute result used for settlement; match_stats carries per-team counts (saves, offsides) for count markets.';
+create index fixtures_kickoff_idx on public.fixtures (kickoff_at);
+create index fixtures_competition_kickoff_idx on public.fixtures (competition_id, kickoff_at);
+create index fixtures_unsettled_idx on public.fixtures (status, kickoff_at) where status <> 'finished';
+
+create table public.odds_snapshots (
+  id            bigint generated always as identity primary key,
+  fixture_id    bigint not null references public.fixtures (id) on delete cascade,
+  source        text not null check (source in ('api_football', 'the_odds_api')),
+  bookmaker     text not null,
+  prices        jsonb not null,
+  prices_hash   text not null,
+  fetched_at    timestamptz not null default now(),
+  last_seen_at  timestamptz not null default now(),
+  is_closing    boolean not null default false
+);
+comment on table public.odds_snapshots is
+  'M1: bookmaker odds with fetch time and source. One row per fixture, source and bookmaker each time the '
+  'prices change (prices_hash); an unchanged fetch only moves last_seen_at, which keeps the table small '
+  'on the free tier. T4: a bet leg priced from the bookmaker points at the snapshot used.';
+create index odds_snapshots_fixture_idx on public.odds_snapshots (fixture_id, fetched_at desc);
+
+create table public.forecasts (
+  id                      bigint generated always as identity primary key,
+  fixture_id              bigint not null references public.fixtures (id) on delete cascade,
+  kind                    public.forecast_kind not null,
+  model_version           text not null,
+  scoreline_table         jsonb,
+  market_probabilities    jsonb not null,
+  created_at              timestamptz not null default now(),
+  closing_odds            jsonb,
+  closing_odds_snapshot_id bigint references public.odds_snapshots (id) on delete set null,
+  closing_recorded_at     timestamptz,
+  check (kind = 'market' or scoreline_table is not null)
+);
+comment on table public.forecasts is
+  'M2, M5, B3: one forecast per fixture, kind and run — scoreline probability table plus per-market '
+  'probabilities, identical for every user. Prediction system "Scoring": a row can only be inserted before '
+  'kickoff (trigger) and is immutable afterwards except that closing odds are attached once. '
+  'kind = shadow is the match analyst''s logged adjustment and is never shown to clients.';
+create index forecasts_fixture_idx on public.forecasts (fixture_id, kind, created_at desc);
+
+create table public.match_analyses (
+  id              bigint generated always as identity primary key,
+  fixture_id      bigint not null unique references public.fixtures (id) on delete cascade,
+  summary         text not null,
+  details         jsonb not null default '{}'::jsonb,
+  sources         jsonb not null default '[]'::jsonb,
+  claude_model    text not null,
+  shadow_forecast_id bigint references public.forecasts (id) on delete set null,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now()
+);
+comment on table public.match_analyses is
+  'M3: one written analysis per fixture (form, ratings, injuries, lineups, short text), stored once and '
+  'served to all users.';
+
+create table public.api_spend_log (
+  id             bigint generated always as identity primary key,
+  provider       text not null check (provider in ('anthropic', 'api_football', 'the_odds_api')),
+  purpose        text not null,
+  fixture_id     bigint references public.fixtures (id) on delete set null,
+  user_id        uuid references public.profiles (id) on delete set null,
+  input_tokens   integer,
+  output_tokens  integer,
+  requests       integer not null default 1,
+  cost_eur       numeric(10,5) not null default 0 check (cost_eur >= 0),
+  created_at     timestamptz not null default now()
+);
+comment on table public.api_spend_log is
+  'Budget decision (8 euro monthly cap on the Claude API): every paid or metered provider call is logged; '
+  'the analyst and assistant functions sum the current month before calling Claude (M3, P4). Server only.';
+create index api_spend_log_month_idx on public.api_spend_log (provider, created_at);
+
+create table public.job_runs (
+  id           bigint generated always as identity primary key,
+  job          text not null,
+  started_at   timestamptz not null default now(),
+  finished_at  timestamptz,
+  ok           boolean,
+  detail       jsonb
+);
+comment on table public.job_runs is
+  'Operational log of scheduled jobs (fetch, settle, close, export) for the settlement success measure. Server only.';
+create index job_runs_job_idx on public.job_runs (job, started_at desc);
+
+-- ---------------------------------------------------------------------------------------------
+-- Tournaments (T1, T2, T6)
+-- ---------------------------------------------------------------------------------------------
+create table public.tournaments (
+  id                uuid primary key default gen_random_uuid(),
+  creator_id        uuid references public.profiles (id) on delete set null,
+  name              text not null check (char_length(btrim(name)) between 3 and 40),
+  starts_at         timestamptz not null,
+  ends_at           timestamptz not null,
+  starting_balance  numeric(14,2) not null check (starting_balance > 0),
+  allowed_markets   public.market_type[] not null check (cardinality(allowed_markets) >= 1),
+  staking_rule      public.staking_rule not null default 'none',
+  min_stake_share   numeric(5,4) check (min_stake_share > 0 and min_stake_share <= 1),
+  stake_threshold   numeric(14,2) check (stake_threshold > 0),
+  odds_cap          numeric(12,4) not null default 500 check (odds_cap > 1),
+  status            public.tournament_status not null default 'open',
+  is_import         boolean not null default false,
+  created_at        timestamptz not null default now(),
+  closed_at         timestamptz,
+  check (ends_at > starts_at),
+  check ((staking_rule = 'none' and min_stake_share is null and stake_threshold is null)
+      or (staking_rule = 'min_share_until_threshold' and min_stake_share is not null and stake_threshold is not null))
+);
+comment on table public.tournaments is
+  'T1, T2: a tournament and every creator-set rule as data — name, dates, starting balance, allowed markets, '
+  'staking rule (none, or a minimum share of balance until a threshold), odds cap (B6). Competitions and '
+  'prizes are in child tables. Rules are frozen after creation by a trigger; only status/closed_at change (T6).';
+
+create table public.tournament_competitions (
+  tournament_id   uuid not null references public.tournaments (id) on delete cascade,
+  competition_id  integer not null references public.competitions (id),
+  primary key (tournament_id, competition_id)
+);
+comment on table public.tournament_competitions is 'T2: the competitions a tournament allows bets on.';
+
+create table public.tournament_prizes (
+  tournament_id  uuid not null references public.tournaments (id) on delete cascade,
+  final_rank     smallint not null check (final_rank between 1 and 20),
+  title          text not null check (char_length(btrim(title)) between 1 and 40),
+  primary key (tournament_id, final_rank)
+);
+comment on table public.tournament_prizes is
+  'T2: virtual prizes — a title typed by the creator per final rank. A prize has no balance value.';
+
+create table public.invites (
+  id             uuid primary key default gen_random_uuid(),
+  tournament_id  uuid not null references public.tournaments (id) on delete cascade,
+  code           text not null unique check (code ~ '^[A-HJ-NP-Z2-9]{8}$'),
+  created_by     uuid references public.profiles (id) on delete set null,
+  created_at     timestamptz not null default now(),
+  expires_at     timestamptz,
+  max_uses       integer check (max_uses > 0),
+  use_count      integer not null default 0,
+  revoked_at     timestamptz
+);
+comment on table public.invites is
+  'T1: invite codes (also carried in the invite link). Only the creator sees them; joining goes through '
+  'the join_tournament server function, so a code cannot be guessed by listing rows.';
+create index invites_tournament_idx on public.invites (tournament_id);
+
+create table public.tournament_members (
+  tournament_id  uuid not null references public.tournaments (id) on delete cascade,
+  user_id        uuid not null references public.profiles (id) on delete cascade,
+  role           public.member_role not null default 'member',
+  invite_id      uuid references public.invites (id) on delete set null,
+  joined_at      timestamptz not null default now(),
+  final_rank     smallint,
+  final_balance  numeric(14,2),
+  primary key (tournament_id, user_id)
+);
+comment on table public.tournament_members is
+  'T1: membership. Membership is what every tournament access rule tests. T6: final_rank and final_balance '
+  'are frozen by the close job. The row is also the per-member lock that place_bet takes before checking the balance.';
+create index tournament_members_user_idx on public.tournament_members (user_id);
+
+-- ---------------------------------------------------------------------------------------------
+-- Bets (B1–B6, T3, T4, S2) — tournament bets and practice bets share these tables
+-- ---------------------------------------------------------------------------------------------
+create table public.bets (
+  id                    uuid primary key default gen_random_uuid(),
+  user_id               uuid not null references public.profiles (id) on delete cascade,
+  tournament_id         uuid references public.tournaments (id) on delete cascade,
+  client_request_id     uuid not null,
+  origin                public.bet_origin not null default 'app',
+  description           text not null default '',
+  stake                 numeric(14,2) check (stake > 0),
+  combined_probability  double precision check (combined_probability > 0 and combined_probability <= 1),
+  uncapped_odds         numeric(14,4) check (uncapped_odds >= 1),
+  odds_at_placement     numeric(12,4) not null check (odds_at_placement >= 1),
+  odds_capped           boolean not null default false,
+  pricing_detail        jsonb not null default '{}'::jsonb,
+  status                public.bet_status not null default 'pending',
+  settled_odds          numeric(12,4),
+  payout                numeric(14,2) check (payout >= 0),
+  placed_at             timestamptz not null default now(),
+  settled_at            timestamptz,
+  copied_from_bet_id    uuid references public.bets (id) on delete set null,
+  legacy                jsonb,
+  unique (user_id, client_request_id),
+  check (tournament_id is null or stake is not null)
+);
+comment on table public.bets is
+  'T3, T4: a bet with the odds recorded at placement (and the uncapped price when the B6 cap bit). '
+  'tournament_id null = practice bet: no balance, no ledger rows, settled automatically, private unless shared, '
+  'excluded from the lifetime record (owner decision 13 Nov). S2: other members cannot read a tournament bet '
+  'until its first leg has kicked off by the database clock. client_request_id makes placement idempotent. '
+  'origin = v1_import and legacy hold the owner''s imported v1.3 history. Written only by server functions.';
+create index bets_user_idx on public.bets (user_id, placed_at desc);
+create index bets_tournament_idx on public.bets (tournament_id, placed_at desc);
+create index bets_pending_idx on public.bets (status) where status = 'pending';
+
+create table public.bet_legs (
+  id                         bigint generated always as identity primary key,
+  bet_id                     uuid not null references public.bets (id) on delete cascade,
+  leg_no                     smallint not null check (leg_no between 1 and 20),
+  fixture_id                 bigint references public.fixtures (id),
+  legacy_fixture_ref         text,
+  fixture_label              text not null,
+  kickoff_at_placement       timestamptz not null,
+  market                     public.market_type not null,
+  selection                  text not null,
+  line                       numeric(4,1),
+  team_side                  text check (team_side in ('home', 'away')),
+  price_group                smallint not null,
+  pricing_source             public.pricing_source not null,
+  margin_applied             numeric(5,4) not null default 0 check (margin_applied >= 0 and margin_applied < 1),
+  probability_at_placement   double precision check (probability_at_placement > 0 and probability_at_placement <= 1),
+  odds_at_placement          numeric(12,4) check (odds_at_placement >= 1),
+  forecast_id                bigint references public.forecasts (id) on delete set null,
+  odds_snapshot_id           bigint references public.odds_snapshots (id) on delete set null,
+  result                     public.leg_result not null default 'pending',
+  result_at                  timestamptz,
+  void_reason                text,
+  unique (bet_id, leg_no),
+  check (fixture_id is not null or legacy_fixture_ref is not null),
+  check (case market
+           when 'match_result'  then selection in ('1', 'X', '2') and line is null and team_side is null
+           when 'double_chance' then selection in ('1X', '12', 'X2') and line is null and team_side is null
+           when 'btts'          then selection in ('yes', 'no') and line is null and team_side is null
+           when 'total_goals'   then selection in ('over', 'under') and line is not null and team_side is null
+           else                      selection in ('over', 'under') and line is not null
+         end)
+);
+comment on table public.bet_legs is
+  'B1–B5, T4: the legs of a bet (at most 20). Each leg records its pricing source (bookmaker or model), the '
+  'margin applied, the probability and odds at placement, and the forecast or odds snapshot it was priced from. '
+  'Legs of one fixture share a price_group and are priced jointly from that fixture''s scoreline table (B3); '
+  'the group price is in bets.pricing_detail. T5: result and void_reason are filled by settlement.';
+create index bet_legs_fixture_idx on public.bet_legs (fixture_id) where result = 'pending';
+
+create table public.settlements (
+  id             bigint generated always as identity primary key,
+  bet_id         uuid not null references public.bets (id) on delete cascade,
+  version        smallint not null check (version >= 1),
+  trigger        public.settlement_trigger not null,
+  outcome        public.bet_status not null check (outcome <> 'pending'),
+  final_odds     numeric(12,4) not null check (final_odds >= 1),
+  payout         numeric(14,2) not null check (payout >= 0),
+  leg_results    jsonb not null,
+  reprice_detail jsonb,
+  settled_at     timestamptz not null default now(),
+  unique (bet_id, version)
+);
+comment on table public.settlements is
+  'T5: one row per settlement of a bet; append-only. Version 1 is the automatic settlement; a correction (T7) '
+  'adds a higher version instead of changing a row. The unique (bet_id, version) key is what makes the settle '
+  'job safe to run twice. reprice_detail records how the odds were recomputed when a leg was voided.';
+
+create table public.corrections (
+  id                      bigint generated always as identity primary key,
+  tournament_id           uuid not null references public.tournaments (id) on delete cascade,
+  bet_id                  uuid not null references public.bets (id) on delete cascade,
+  actor_id                uuid references public.profiles (id) on delete set null,
+  action                  public.correction_action not null,
+  reason                  text not null check (char_length(btrim(reason)) between 3 and 280),
+  previous_settlement_id  bigint references public.settlements (id) on delete set null,
+  new_settlement_id       bigint references public.settlements (id) on delete set null,
+  balance_change          numeric(14,2) not null default 0,
+  created_at              timestamptz not null default now()
+);
+comment on table public.corrections is
+  'T7: the corrections log — who voided or re-settled which bet, why, and the balance effect. Append-only and '
+  'readable by every member of the tournament.';
+create index corrections_tournament_idx on public.corrections (tournament_id, created_at desc);
+
+create table public.ledger_entries (
+  id               bigint generated always as identity primary key,
+  tournament_id    uuid not null references public.tournaments (id) on delete cascade,
+  user_id          uuid not null references public.profiles (id) on delete cascade,
+  entry_type       public.ledger_entry_type not null,
+  amount           numeric(14,2) not null,
+  bet_id           uuid references public.bets (id) on delete cascade,
+  settlement_id    bigint references public.settlements (id) on delete cascade,
+  correction_id    bigint references public.corrections (id) on delete cascade,
+  idempotency_key  text not null unique,
+  created_at       timestamptz not null default now(),
+  foreign key (tournament_id, user_id) references public.tournament_members (tournament_id, user_id) on delete cascade,
+  check (case entry_type
+           when 'starting_balance' then amount > 0 and bet_id is null
+           when 'stake'            then amount < 0 and bet_id is not null
+           when 'payout'           then amount >= 0 and bet_id is not null and settlement_id is not null
+           when 'reversal'         then bet_id is not null and correction_id is not null
+           else true
+         end)
+);
+comment on table public.ledger_entries is
+  'T3: the append-only ledger. A balance is never stored; it is the sum of a member''s entries in a tournament. '
+  'Clients have no write privilege and no write policy; a trigger refuses UPDATE and TRUNCATE for every role, and '
+  'DELETE except as part of account deletion (A3). idempotency_key (for example stake:<bet id>, '
+  'payout:<settlement id>) makes every server write repeatable without double counting (T5). '
+  'Practice bets never produce ledger rows.';
+create index ledger_member_idx on public.ledger_entries (tournament_id, user_id);
+create index ledger_bet_idx on public.ledger_entries (bet_id);
+
+create table public.trophies (
+  id             bigint generated always as identity primary key,
+  tournament_id  uuid not null references public.tournaments (id) on delete cascade,
+  user_id        uuid not null references public.profiles (id) on delete cascade,
+  final_rank     smallint not null,
+  title          text not null,
+  tournament_name text not null,
+  awarded_at     timestamptz not null default now(),
+  unique (tournament_id, user_id)
+);
+comment on table public.trophies is
+  'T6 as decided on 13 Nov: closing a tournament awards the creator''s prize title for each final rank as a '
+  'trophy on the winner''s profile (A2 "tournaments won"). No balance is credited. The unique key makes the '
+  'close job repeatable.';
+create index trophies_user_idx on public.trophies (user_id);
+
+-- ---------------------------------------------------------------------------------------------
+-- Sharing, feed, reports (S1–S4, A4)
+-- ---------------------------------------------------------------------------------------------
+create table public.shares (
+  id          uuid primary key default gen_random_uuid(),
+  bet_id      uuid not null references public.bets (id) on delete cascade,
+  user_id     uuid not null references public.profiles (id) on delete cascade,
+  audience    public.share_audience not null,
+  link_token  text unique check (link_token is null or char_length(link_token) >= 22),
+  created_at  timestamptz not null default now(),
+  revoked_at  timestamptz,
+  unique (bet_id, audience),
+  check ((audience = 'link') = (link_token is not null))
+);
+comment on table public.shares is
+  'S1: a bet shared to the feed (seen by people who are in a tournament with the sharer) or by link. '
+  'S2: a shared tournament bet still stays hidden until kickoff. S4: turning sharing off revokes the rows '
+  '(trigger) and blocks new ones. A4: blocked users never see each other''s shares. The feed is this table '
+  'read through its access policy.';
+create index shares_user_idx on public.shares (user_id, created_at desc);
+
+create table public.reports (
+  id                bigint generated always as identity primary key,
+  reporter_id       uuid references public.profiles (id) on delete set null,
+  reported_user_id  uuid references public.profiles (id) on delete set null,
+  share_id          uuid references public.shares (id) on delete set null,
+  tournament_id     uuid references public.tournaments (id) on delete set null,
+  reason            public.report_reason not null,
+  note              text check (char_length(note) <= 500),
+  content_snapshot  jsonb,
+  status            public.report_status not null default 'open',
+  created_at        timestamptz not null default now(),
+  resolved_at       timestamptz,
+  resolved_by       uuid references public.profiles (id) on delete set null,
+  admin_note        text
+);
+comment on table public.reports is
+  'A4: reports of a user, a shared bet or a tournament name. Written through the report_user server function '
+  '(which stores a snapshot of the reported content); read by the admin in the dashboard. A reporter can read '
+  'back only the fact and status of their own reports.';
+create index reports_open_idx on public.reports (status, created_at) where status = 'open';
+
+-- ---------------------------------------------------------------------------------------------
+-- Assistant (P1, P2, P5)
+-- ---------------------------------------------------------------------------------------------
+create table public.assistant_settings (
+  user_id                   uuid primary key references public.profiles (id) on delete cascade,
+  risk_appetite             public.risk_appetite not null default 'balanced',
+  favourite_competition_ids integer[] not null default '{}' check (cardinality(favourite_competition_ids) <= 22),
+  favourite_team_ids        integer[] not null default '{}' check (cardinality(favourite_team_ids) <= 30),
+  preferred_markets         public.market_type[] not null default '{}',
+  stake_style               public.stake_style not null default 'flat',
+  note                      text not null default '' check (char_length(note) <= 500),
+  updated_at                timestamptz not null default now()
+);
+comment on table public.assistant_settings is
+  'P1: risk appetite, favourite leagues and teams, preferred markets, stake style and a free-text note of at '
+  'most 500 characters. Read and written only by the owner; used for ordering and wording, never probabilities (M5).';
+
+create table public.assistant_profiles (
+  user_id     uuid primary key references public.profiles (id) on delete cascade,
+  learned     jsonb not null default '{}'::jsonb,
+  built_from_bets integer not null default 0,
+  updated_at  timestamptz not null default now()
+);
+comment on table public.assistant_profiles is
+  'P2, P5: what the assistant has learned about a user (patterns by market, odds range, against-the-model bets). '
+  'The owner can read it and reset it by deleting the row; only the server writes it.';
+
+-- ---------------------------------------------------------------------------------------------
+-- Helper functions for access rules (SECURITY DEFINER: they read tables without re-entering the
+-- policies that call them, which would otherwise recurse; each takes no trust from its caller
+-- beyond auth.uid()).
+-- ---------------------------------------------------------------------------------------------
+create function private.is_member(p_tournament_id uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.tournament_members m
+                 where m.tournament_id = p_tournament_id and m.user_id = (select auth.uid()));
+$$;
+comment on function private.is_member(uuid) is 'T1: is the caller a member of this tournament?';
+
+create function private.is_creator(p_tournament_id uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.tournaments t
+                 where t.id = p_tournament_id and t.creator_id = (select auth.uid()));
+$$;
+comment on function private.is_creator(uuid) is 'T1, T7: is the caller the creator of this tournament?';
+
+create function private.shares_tournament_with(p_user_id uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.tournament_members mine
+                 join public.tournament_members theirs using (tournament_id)
+                 where mine.user_id = (select auth.uid()) and theirs.user_id = p_user_id);
+$$;
+comment on function private.shares_tournament_with(uuid) is
+  'S1: is the caller in at least one tournament with this user (the feed audience)?';
+
+create function private.is_blocked_between(p_a uuid, p_b uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.blocks b
+                 where (b.blocker_id = p_a and b.blocked_id = p_b)
+                    or (b.blocker_id = p_b and b.blocked_id = p_a));
+$$;
+comment on function private.is_blocked_between(uuid, uuid) is 'A4: has either user blocked the other?';
+
+create function private.bet_revealed(p_bet_id uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.bet_legs l
+                 left join public.fixtures f on f.id = l.fixture_id
+                 where l.bet_id = p_bet_id
+                   and coalesce(f.kickoff_at, l.kickoff_at_placement) <= now());
+$$;
+comment on function private.bet_revealed(uuid) is
+  'S2: has the first leg of this bet kicked off, by the database clock? Uses the fixture''s current kickoff '
+  'time, so a postponed match stays hidden.';
+
+create function private.can_see_bet(p_bet_id uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.bets b
+    where b.id = p_bet_id
+      and (
+        -- the owner always sees their own bet
+        b.user_id = (select auth.uid())
+        -- S2 + decision 13 Nov: fellow members see a tournament bet from kickoff, whatever the sharing switch says
+        or (b.tournament_id is not null
+            and private.is_member(b.tournament_id)
+            and private.bet_revealed(b.id))
+        -- S1/S4/A4: a feed share, to people in a tournament with the sharer, not blocked either way,
+        -- sharing still on, and (for a tournament bet) only from kickoff
+        or (exists (select 1 from public.shares s
+                    join public.profile_settings ps on ps.user_id = s.user_id
+                    where s.bet_id = b.id and s.audience = 'feed'
+                      and s.revoked_at is null and ps.sharing_enabled)
+            and private.shares_tournament_with(b.user_id)
+            and not private.is_blocked_between(b.user_id, (select auth.uid()))
+            and (b.tournament_id is null or private.bet_revealed(b.id)))
+      ));
+$$;
+comment on function private.can_see_bet(uuid) is
+  'S1, S2, S4, A4: the one place that decides whether the caller may read a bet, its legs and its settlements.';
+
+-- ---------------------------------------------------------------------------------------------
+-- Triggers
+-- ---------------------------------------------------------------------------------------------
+create function private.handle_new_user() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.profiles (id, display_name)
+  values (new.id, 'Player ' || upper(substr(replace(new.id::text, '-', ''), 1, 5)));
+  insert into public.profile_settings (user_id) values (new.id);
+  insert into public.assistant_settings (user_id) values (new.id);
+  return new;
+end;
+$$;
+comment on function private.handle_new_user() is
+  'A1, A2: creates the profile, switches and assistant settings when an account is created.';
+create trigger on_auth_user_created after insert on auth.users
+  for each row execute function private.handle_new_user();
+
+create function private.forbid_change() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  -- DELETE is allowed only while an account is being deleted (A3); the delete_account server
+  -- function sets this flag for its own transaction with set_config(..., true).
+  -- (UPDATE is let through under the same flag because deleting a profile sets references such as
+  -- corrections.actor_id to null.)
+  if coalesce(current_setting('betanalyst.account_deletion', true), '') = 'on' then
+    if tg_op = 'DELETE' then return old; end if;
+    if tg_op = 'UPDATE' then return new; end if;
+  end if;
+  raise exception '% is append-only: % is not allowed', tg_table_name, tg_op
+    using errcode = 'restrict_violation';
+end;
+$$;
+comment on function private.forbid_change() is
+  'T3, T5, T7: keeps the ledger, settlements and corrections append-only for every role, including the server.';
+
+create trigger ledger_entries_append_only before update or delete on public.ledger_entries
+  for each row execute function private.forbid_change();
+create trigger ledger_entries_no_truncate before truncate on public.ledger_entries
+  for each statement execute function private.forbid_change();
+create trigger settlements_append_only before update or delete on public.settlements
+  for each row execute function private.forbid_change();
+create trigger corrections_append_only before update or delete on public.corrections
+  for each row execute function private.forbid_change();
+
+create function private.freeze_tournament_rules() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if (new.name, new.starts_at, new.ends_at, new.starting_balance, new.allowed_markets, new.staking_rule,
+      new.min_stake_share, new.stake_threshold, new.odds_cap, new.is_import)
+     is distinct from
+     (old.name, old.starts_at, old.ends_at, old.starting_balance, old.allowed_markets, old.staking_rule,
+      old.min_stake_share, old.stake_threshold, old.odds_cap, old.is_import) then
+    raise exception 'tournament rules are fixed at creation' using errcode = 'restrict_violation';
+  end if;
+  return new;
+end;
+$$;
+comment on function private.freeze_tournament_rules() is 'T2: rules are set at creation only.';
+create trigger tournaments_freeze_rules before update on public.tournaments
+  for each row execute function private.freeze_tournament_rules();
+
+create function private.freeze_tournament_children() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  -- Rows are written in the same transaction that creates the tournament; afterwards they are fixed.
+  -- Cascading deletes (tournament removed) are let through.
+  if tg_op = 'DELETE' then
+    if not exists (select 1 from public.tournaments t where t.id = old.tournament_id) then
+      return old;
+    end if;
+  elsif tg_op = 'INSERT' then
+    if exists (select 1 from public.tournaments t
+               where t.id = new.tournament_id and t.created_at = now()) then
+      return new;
+    end if;
+  end if;
+  raise exception 'tournament rules are fixed at creation' using errcode = 'restrict_violation';
+end;
+$$;
+comment on function private.freeze_tournament_children() is
+  'T2: competitions and prizes can only be written in the transaction that creates the tournament.';
+create trigger tournament_competitions_freeze before insert or update or delete on public.tournament_competitions
+  for each row execute function private.freeze_tournament_children();
+create trigger tournament_prizes_freeze before insert or update or delete on public.tournament_prizes
+  for each row execute function private.freeze_tournament_children();
+
+create function private.guard_forecast() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if tg_op = 'INSERT' then
+    if exists (select 1 from public.fixtures f where f.id = new.fixture_id and f.kickoff_at <= now()) then
+      raise exception 'a forecast must be stored before kickoff' using errcode = 'check_violation';
+    end if;
+    new.created_at := now();
+    return new;
+  end if;
+  if (new.fixture_id, new.kind, new.model_version, new.scoreline_table, new.market_probabilities, new.created_at)
+     is distinct from
+     (old.fixture_id, old.kind, old.model_version, old.scoreline_table, old.market_probabilities, old.created_at)
+     or old.closing_recorded_at is not null then
+    raise exception 'a forecast is immutable; closing odds can be attached once' using errcode = 'restrict_violation';
+  end if;
+  return new;
+end;
+$$;
+comment on function private.guard_forecast() is
+  'Prediction system "Scoring": forecasts are stored before kickoff by server time and never rewritten.';
+create trigger forecasts_guard before insert or update on public.forecasts
+  for each row execute function private.guard_forecast();
+
+create function private.on_profile_settings_update() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  new.updated_at := now();
+  if old.sharing_enabled and not new.sharing_enabled then
+    update public.shares set revoked_at = now() where user_id = new.user_id and revoked_at is null;
+  end if;
+  return new;
+end;
+$$;
+comment on function private.on_profile_settings_update() is
+  'S4: turning sharing off withdraws existing feed posts and links at once.';
+create trigger profile_settings_update before update on public.profile_settings
+  for each row execute function private.on_profile_settings_update();
+
+-- ---------------------------------------------------------------------------------------------
+-- Derived data: balances and leaderboard (T3, T6)
+-- ---------------------------------------------------------------------------------------------
+create view public.my_balances with (security_invoker = true) as
+  select l.tournament_id, l.user_id, sum(l.amount)::numeric(14,2) as balance
+  from public.ledger_entries l
+  group by l.tournament_id, l.user_id;
+comment on view public.my_balances is
+  'T3: the caller''s balance per tournament, derived from the ledger. Runs with the caller''s rights, so the '
+  'ledger policy limits it to the caller''s own rows.';
+
+create view public.current_forecasts with (security_invoker = true) as
+  select distinct on (f.fixture_id, f.kind) f.*
+  from public.forecasts f
+  order by f.fixture_id, f.kind, f.created_at desc;
+comment on view public.current_forecasts is
+  'M2, M5: the latest forecast per fixture and kind — the same rows for every user.';
+
+create function public.get_leaderboard(p_tournament_id uuid)
+returns table (
+  rank           bigint,
+  user_id        uuid,
+  display_name   text,
+  avatar_id      smallint,
+  balance        numeric,
+  settled_bets   bigint,
+  won_bets       bigint,
+  hit_rate       double precision,
+  staked         numeric,
+  returned       numeric,
+  return_pct     double precision
+)
+language sql stable security definer set search_path = '' as $$
+  with allowed as (select private.is_member(p_tournament_id) as ok),
+  bal as (
+    select l.user_id, sum(l.amount) as balance
+    from public.ledger_entries l where l.tournament_id = p_tournament_id group by l.user_id
+  ),
+  st as (
+    select b.user_id,
+           count(*) filter (where b.status in ('won', 'lost', 'cashed_out')) as settled_bets,
+           count(*) filter (where b.status = 'won') as won_bets,
+           coalesce(sum(b.stake)  filter (where b.status in ('won', 'lost', 'cashed_out')), 0) as staked,
+           coalesce(sum(b.payout) filter (where b.status in ('won', 'lost', 'cashed_out')), 0) as returned
+    from public.bets b where b.tournament_id = p_tournament_id group by b.user_id
+  )
+  select rank() over (order by coalesce(bal.balance, 0) desc),
+         m.user_id, p.display_name, p.avatar_id,
+         coalesce(bal.balance, 0)::numeric(14,2),
+         coalesce(st.settled_bets, 0), coalesce(st.won_bets, 0),
+         case when coalesce(st.settled_bets, 0) > 0 then st.won_bets::double precision / st.settled_bets end,
+         coalesce(st.staked, 0)::numeric(14,2), coalesce(st.returned, 0)::numeric(14,2),
+         case when coalesce(st.staked, 0) > 0 then ((st.returned - st.staked) / st.staked)::double precision end
+  from public.tournament_members m
+  join public.profiles p on p.id = m.user_id
+  left join bal on bal.user_id = m.user_id
+  left join st on st.user_id = m.user_id
+  cross join allowed
+  where m.tournament_id = p_tournament_id and allowed.ok
+  order by 1, p.display_name;
+$$;
+comment on function public.get_leaderboard(uuid) is
+  'T6: leaderboard by balance with hit rate and return, for members only (returns no rows to anyone else). '
+  'It exposes each member''s balance but never the ledger rows or unrevealed bets behind it.';
+
+-- ---------------------------------------------------------------------------------------------
+-- Privileges: start from nothing, then grant the minimum
+-- ---------------------------------------------------------------------------------------------
+revoke all on all tables in schema public from anon, authenticated;
+revoke all on all sequences in schema public from anon, authenticated;
+revoke all on all functions in schema public from public, anon, authenticated;
+revoke all on all functions in schema private from public, anon, authenticated;
+revoke all on schema private from public, anon;
+alter default privileges in schema public revoke all on tables from anon, authenticated;
+alter default privileges in schema public revoke all on functions from public, anon, authenticated;
+
+grant usage on schema private to authenticated;
+grant execute on function
+  private.is_member(uuid), private.is_creator(uuid), private.shares_tournament_with(uuid),
+  private.is_blocked_between(uuid, uuid), private.bet_revealed(uuid), private.can_see_bet(uuid)
+  to authenticated;
+grant execute on function public.get_leaderboard(uuid) to authenticated;
+
+-- read-only for the app
+grant select on
+  public.app_config, public.competitions, public.teams, public.fixtures, public.odds_snapshots,
+  public.forecasts, public.current_forecasts, public.match_analyses,
+  public.tournaments, public.tournament_competitions, public.tournament_prizes, public.tournament_members,
+  public.invites, public.bets, public.bet_legs, public.settlements, public.corrections,
+  public.ledger_entries, public.my_balances, public.trophies, public.shares, public.reports
+  to authenticated;
+-- the few direct writes
+grant select on public.profiles, public.profile_settings, public.blocks,
+  public.assistant_settings, public.assistant_profiles to authenticated;
+grant update (display_name, avatar_id) on public.profiles to authenticated;
+grant update (sharing_enabled, copying_enabled) on public.profile_settings to authenticated;
+grant insert (blocker_id, blocked_id), delete on public.blocks to authenticated;
+grant update (risk_appetite, favourite_competition_ids, favourite_team_ids, preferred_markets, stake_style, note)
+  on public.assistant_settings to authenticated;
+grant delete on public.assistant_profiles to authenticated;
+-- admins, api_spend_log, job_runs: nothing for the app.
+
+-- ---------------------------------------------------------------------------------------------
+-- Row-level security
+-- ---------------------------------------------------------------------------------------------
+alter table public.app_config              enable row level security;
+alter table public.profiles                enable row level security;
+alter table public.profile_settings        enable row level security;
+alter table public.admins                  enable row level security;
+alter table public.blocks                  enable row level security;
+alter table public.competitions            enable row level security;
+alter table public.teams                   enable row level security;
+alter table public.fixtures                enable row level security;
+alter table public.odds_snapshots          enable row level security;
+alter table public.forecasts               enable row level security;
+alter table public.match_analyses          enable row level security;
+alter table public.api_spend_log           enable row level security;
+alter table public.job_runs                enable row level security;
+alter table public.tournaments             enable row level security;
+alter table public.tournament_competitions enable row level security;
+alter table public.tournament_prizes       enable row level security;
+alter table public.invites                 enable row level security;
+alter table public.tournament_members      enable row level security;
+alter table public.bets                    enable row level security;
+alter table public.bet_legs                enable row level security;
+alter table public.settlements             enable row level security;
+alter table public.corrections             enable row level security;
+alter table public.ledger_entries          enable row level security;
+alter table public.trophies                enable row level security;
+alter table public.shares                  enable row level security;
+alter table public.reports                 enable row level security;
+alter table public.assistant_settings      enable row level security;
+alter table public.assistant_profiles      enable row level security;
+
+-- Shared reference data: any signed-in user may read; nobody writes from the app.
+create policy app_config_read on public.app_config for select to authenticated using (true);
+comment on policy app_config_read on public.app_config is 'B1, B5, B6: the app shows the limits the server enforces.';
+create policy competitions_read on public.competitions for select to authenticated using (true);
+comment on policy competitions_read on public.competitions is 'M1: every signed-in user sees the same competitions.';
+create policy teams_read on public.teams for select to authenticated using (true);
+comment on policy teams_read on public.teams is 'M1, M6: every signed-in user sees the same teams and images.';
+create policy fixtures_read on public.fixtures for select to authenticated using (true);
+comment on policy fixtures_read on public.fixtures is 'M1: every signed-in user sees the same fixtures.';
+create policy odds_snapshots_read on public.odds_snapshots for select to authenticated using (true);
+comment on policy odds_snapshots_read on public.odds_snapshots is 'M1, M2: bookmaker odds and fetch time, same for all.';
+create policy forecasts_read on public.forecasts for select to authenticated using (kind <> 'shadow');
+comment on policy forecasts_read on public.forecasts is
+  'M2, M5: identical probabilities for every user; the shadow forecast is not shown until it is promoted.';
+create policy match_analyses_read on public.match_analyses for select to authenticated using (true);
+comment on policy match_analyses_read on public.match_analyses is 'M3: one stored analysis served to all.';
+
+-- Profiles
+create policy profiles_read on public.profiles for select to authenticated
+  using (id = (select auth.uid()) or private.shares_tournament_with(id));
+comment on policy profiles_read on public.profiles is
+  'A2: a user reads their own profile and the name and avatar of people they share a tournament with. '
+  '(Names behind share links are returned by the server function that resolves the link.)';
+create policy profiles_update_own on public.profiles for update to authenticated
+  using (id = (select auth.uid())) with check (id = (select auth.uid()));
+comment on policy profiles_update_own on public.profiles is
+  'A2: a user edits only their own display name and avatar (column grant limits the columns).';
+
+create policy profile_settings_read_own on public.profile_settings for select to authenticated
+  using (user_id = (select auth.uid()));
+comment on policy profile_settings_read_own on public.profile_settings is
+  'A1, S4: confirmation timestamps and switches are visible to their owner only.';
+create policy profile_settings_update_own on public.profile_settings for update to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+comment on policy profile_settings_update_own on public.profile_settings is
+  'S4: a user flips only their own sharing and copy switches (column grant); the A1 timestamps are server-set.';
+
+create policy blocks_read_own on public.blocks for select to authenticated
+  using (blocker_id = (select auth.uid()));
+comment on policy blocks_read_own on public.blocks is 'A4: a user sees whom they blocked, never who blocked them.';
+create policy blocks_insert_own on public.blocks for insert to authenticated
+  with check (blocker_id = (select auth.uid()));
+comment on policy blocks_insert_own on public.blocks is 'A4: a user can block on their own behalf only.';
+create policy blocks_delete_own on public.blocks for delete to authenticated
+  using (blocker_id = (select auth.uid()));
+comment on policy blocks_delete_own on public.blocks is 'A4: a user can lift their own blocks.';
+
+-- Tournaments: non-members see nothing.
+create policy tournaments_read_members on public.tournaments for select to authenticated
+  using (private.is_member(id));
+comment on policy tournaments_read_members on public.tournaments is
+  'T1: invite-only — a tournament and its rules are visible to members only.';
+create policy tournament_competitions_read_members on public.tournament_competitions for select to authenticated
+  using (private.is_member(tournament_id));
+comment on policy tournament_competitions_read_members on public.tournament_competitions is 'T1, T2: members only.';
+create policy tournament_prizes_read_members on public.tournament_prizes for select to authenticated
+  using (private.is_member(tournament_id));
+comment on policy tournament_prizes_read_members on public.tournament_prizes is 'T1, T2: members only.';
+create policy tournament_members_read_members on public.tournament_members for select to authenticated
+  using (private.is_member(tournament_id));
+comment on policy tournament_members_read_members on public.tournament_members is
+  'T1, T6: the member list is visible to members only.';
+create policy invites_read_creator on public.invites for select to authenticated
+  using (private.is_creator(tournament_id));
+comment on policy invites_read_creator on public.invites is
+  'T1: only the creator lists invite codes; others redeem a code through join_tournament.';
+
+-- Bets
+create policy bets_read on public.bets for select to authenticated
+  using (user_id = (select auth.uid()) or private.can_see_bet(id));
+comment on policy bets_read on public.bets is
+  'S2: the owner always; fellow tournament members only from kickoff by server time; S1/S4/A4: feed shares to '
+  'people in a tournament with the sharer, unless blocked or sharing is off. No write policy exists: T3, T4.';
+create policy bet_legs_read on public.bet_legs for select to authenticated
+  using (private.can_see_bet(bet_id));
+comment on policy bet_legs_read on public.bet_legs is 'S2: legs follow exactly the visibility of their bet.';
+create policy settlements_read on public.settlements for select to authenticated
+  using (private.can_see_bet(bet_id));
+comment on policy settlements_read on public.settlements is 'T5, S2: settlements follow the visibility of their bet.';
+create policy corrections_read_members on public.corrections for select to authenticated
+  using (private.is_member(tournament_id));
+comment on policy corrections_read_members on public.corrections is
+  'T7: every correction is visible to all members of the tournament.';
+
+create policy ledger_read_own on public.ledger_entries for select to authenticated
+  using (user_id = (select auth.uid()));
+comment on policy ledger_read_own on public.ledger_entries is
+  'T3: a user reads their own ledger rows only (others'' stakes would leak hidden bets, S2); balances of other '
+  'members come from get_leaderboard. There is deliberately no INSERT, UPDATE or DELETE policy.';
+
+create policy trophies_read on public.trophies for select to authenticated
+  using (user_id = (select auth.uid()) or private.shares_tournament_with(user_id));
+comment on policy trophies_read on public.trophies is
+  'A2, T6: trophies show on the winner''s profile to the same people who can see that profile.';
+
+-- Shares and reports
+create policy shares_read on public.shares for select to authenticated
+  using (user_id = (select auth.uid())
+         or (audience = 'feed' and revoked_at is null and private.can_see_bet(bet_id)
+             and not private.is_blocked_between(user_id, (select auth.uid()))));
+comment on policy shares_read on public.shares is
+  'S1, S2, S4, A4: the feed — a share appears only when the bet behind it is visible to the reader and neither '
+  'side has blocked the other. Link shares are resolved by the server function, never listed.';
+create policy reports_read_own on public.reports for select to authenticated
+  using (reporter_id = (select auth.uid()));
+comment on policy reports_read_own on public.reports is
+  'A4: a reporter sees their own reports; the admin reads all of them outside the app.';
+
+-- Assistant
+create policy assistant_settings_read_own on public.assistant_settings for select to authenticated
+  using (user_id = (select auth.uid()));
+comment on policy assistant_settings_read_own on public.assistant_settings is 'P1: settings are private to their owner.';
+create policy assistant_settings_update_own on public.assistant_settings for update to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+comment on policy assistant_settings_update_own on public.assistant_settings is 'P1: only the owner edits them.';
+create policy assistant_profiles_read_own on public.assistant_profiles for select to authenticated
+  using (user_id = (select auth.uid()));
+comment on policy assistant_profiles_read_own on public.assistant_profiles is
+  'P5: a user can see what the assistant has learned about them — and nobody else can.';
+create policy assistant_profiles_delete_own on public.assistant_profiles for delete to authenticated
+  using (user_id = (select auth.uid()));
+comment on policy assistant_profiles_delete_own on public.assistant_profiles is 'P5: reset = delete the row.';
+
+-- admins, api_spend_log, job_runs: row-level security on and no policy = no access from the app.
