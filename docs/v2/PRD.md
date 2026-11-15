@@ -46,6 +46,8 @@ invite-only virtual-money tournaments, a bet builder, and shareable bets.
 | Bets outside tournaments | Practice bets: no balance, settled automatically, private unless shared, excluded from the lifetime record |
 | Virtual prizes | A title typed by the creator per final rank, shown as a trophy on the winner's profile; no balance value |
 | Copying tournament bets | Known limit, accepted for now: tournament bets appear at kickoff and copies drop kicked-off legs, so copying mainly serves practice bets |
+| Signing | Automated builds are signed with one fixed key so they install over the previous build |
+| Decisions of 15 Nov | Google sign-in only; cancel before kickoff allowed; per-leg reveal; hidden bets show a count only; deleted accounts are anonymised in tournaments |
 | Team images | Club badge or country flag shown with every match (M6). Not yet in v1.3 data; phase 0 data check confirms the feed supplies them. Rights to show official badges must be checked before any public release |
 | Budget | About 26 euros a month: API-Football Pro (about $19) + 8 euro cap on Claude API; everything else free tier |
 | Settlement | Automatic; a leg with no result data after 48 hours is voided and the bet re-priced |
@@ -61,9 +63,9 @@ invite-only virtual-money tournaments, a bet builder, and shareable bets.
 ## Requirements
 
 ### Accounts and profiles
-- **A1.** Sign in with email link or Google. Age confirmation (18+) and acceptance of terms at sign-up.
+- **A1.** Sign in with Google. Age confirmation (18+) and acceptance of terms at sign-up. (Email-link sign-in dropped 15 Nov: the backend free tier cannot send it.)
 - **A2.** Profile: display name, preset avatar, lifetime record (bets, hit rate, return, tournaments won).
-- **A3.** A user can delete their account and data from inside the app.
+- **A3.** A user can delete their account and data from inside the app. Their bets in tournaments are kept but anonymised ("Deleted user") so other members' leaderboards and history stay intact.
 - **A4.** A user can block and report another user. Reports reach the admin.
 
 ### Matches and predictions
@@ -86,14 +88,14 @@ invite-only virtual-money tournaments, a bet builder, and shareable bets.
 - **T1.** Any user creates a tournament and invites others by code or link. Invite-only.
 - **T2.** Creator sets at creation only: name, dates, competitions, starting balance, allowed markets, staking rule (none, or a minimum share of balance until a threshold), odds cap, virtual prizes per final rank.
 - **T3.** Balances, bets and settlement live on the server. The app cannot change a balance directly.
-- **T4.** A bet records the odds at placement and locks at kickoff by server time.
+- **T4.** A bet records the odds at placement and locks at kickoff by server time. Until the first leg kicks off the owner can cancel it and the stake is returned.
 - **T5.** Settlement is automatic from the results feed. A leg with no result data after 48 hours is voided and the bet re-priced without it.
 - **T6.** Leaderboard by balance, with return and hit rate. Prizes credited when the tournament closes.
 - **T7.** The creator can void a wrongly settled bet. Every correction is logged and visible to all members.
 
 ### Sharing and copying
 - **S1.** A user shares any bet to a feed seen by their tournament members, or by link.
-- **S2.** Tournament bets become visible to others at kickoff. Bets outside tournaments are visible at once.
+- **S2.** Tournament bets become visible to others leg by leg, each leg at its own kickoff. Before that, others see only that a bet exists (a count), never its legs or stake; the leaderboard must not reveal a hidden stake. Practice bets are private unless shared.
 - **S3.** "Copy" loads the same legs into the copier's builder at current odds. Legs that have kicked off are dropped.
 - **S4.** A user can turn off copying of their bets, or sharing altogether.
 

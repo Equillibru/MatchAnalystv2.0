@@ -39,3 +39,13 @@ No phase starts until the previous gate is passed on the owner's phone.
   what was done, what was verified and how, what is unverified, open questions.
 - Scope changes go to the owner. If a requirement cannot be met inside the budget, stop and report.
 - Do not invent facts about providers, prices or coverage. Mark anything unverified as unverified.
+
+## Project manager backlog
+
+- [ ] Phase 0 gate: owner adds `API_FOOTBALL_KEY` and runs the data check; PM reads the report.
+- [ ] Owner adds the signing keystore secret; Mobile wires signing into the build and workflow.
+- [ ] Backend fixes before phase 2 (REVIEW_P0.md B-1, B-2, B-3) and the 15 Nov decisions in PRD.md.
+- [ ] Bring UX, Backend and QA documents in line with the 15 Nov decisions.
+- [ ] Requested by the owner on 15 Nov: at the next usage-limit reset, write a comprehensive handover
+      document (`docs/v2/HANDOVER.md`) so another AI agent can pick the work up where it stopped.
+- [ ] Phase 1 runs with at most two agents at a time (usage limits).
