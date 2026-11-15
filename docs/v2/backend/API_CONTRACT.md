@@ -405,7 +405,7 @@ Errors: `404 NOT_FOUND` (tournament the caller is not in).
 Copy places nothing. The app loads `legs` into the builder; the user then calls `place_bet` with
 `copied_from_bet_id` = `source_bet_id`. "Nothing to copy" is a normal 200 result, not an error.
 Errors: `404 NOT_FOUND` (bet not visible to the caller), `409 COPY_DISABLED` (owner's copy switch
-is off), `409 CONTRADICTORY_LEGS` cannot occur (the source bet was valid).
+is off).
 Known limit accepted by the owner: tournament bets appear at kickoff, so their copies usually have
 dropped legs; copying mainly serves practice bets.
 
