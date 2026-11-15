@@ -9,7 +9,7 @@ Branch `v2/p0-backend-schema`. Draft for review; nothing is deployed and no Supa
 | `backend/supabase/migrations/0001_init.sql` | First schema: 28 tables, 2 views, 31 row-level security policies, helper functions, triggers, grants. Every table and policy carries a comment with its requirement id. |
 | `backend/supabase/tests/00_local_supabase_stub.sql` | Local testing only: stand-ins for the Supabase roles, `auth.users` and `auth.uid()`. |
 | `backend/supabase/tests/01_rls_smoke.sql` | 68 checks of the access rules and guards, run locally. |
-| `docs/v2/backend/API_CONTRACT.md` | Reads, direct writes, 15 server functions with request, response and error shapes, and the scheduled jobs. |
+| `docs/v2/backend/API_CONTRACT.md` | Reads, direct writes, 17 server functions with request, response and error shapes, and the scheduled jobs. |
 | `docs/v2/backend/SCHEMA.md` | Schema explained, reasoning for the access rules, balance derivation, idempotent settlement, v1.3 import mapping. |
 | `docs/v2/backend/FREE_TIER.md` | Supabase free-tier limits with source URLs and what they mean for the plan. |
 
