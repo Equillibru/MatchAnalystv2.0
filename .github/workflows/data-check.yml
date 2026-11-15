@@ -24,6 +24,9 @@ concurrency:
 
 jobs:
   coverage:
+    # Only main may run with the provider key (QA review M-1): a run started from
+    # another branch would execute that branch's code with the secret.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
