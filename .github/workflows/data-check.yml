@@ -1,0 +1,71 @@
+# Bet Analyst v2, phase 0: API-Football coverage check for the 22 PRD competitions.
+# Manual trigger only. Needs the repository secret API_FOOTBALL_KEY (Settings > Secrets and variables > Actions).
+# The key is passed to the script as an environment variable and is never printed.
+name: Data check (API-Football coverage)
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_limit:
+        description: "Maximum API requests for this run (Pro key: 600; free key: 100 or less)"
+        required: true
+        default: "600"
+      only:
+        description: "Optional: competition keys, comma-separated (e.g. ROU1,ENG1). Empty = all 22"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-check
+  cancel-in-progress: false
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Offline tests (no key, no network)
+        run: python3 -B tools/datacheck/test_check_coverage.py
+
+      - name: Run the coverage check
+        env:
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+          REQUEST_LIMIT: ${{ inputs.request_limit }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          if [ -z "$API_FOOTBALL_KEY" ]; then
+            echo "::error::The repository secret API_FOOTBALL_KEY is not set."
+            exit 1
+          fi
+          case "$REQUEST_LIMIT" in
+            ''|*[!0-9]*) echo "::error::request_limit must be a whole number."; exit 1 ;;
+          esac
+          python3 -B tools/datacheck/check_coverage.py --limit "$REQUEST_LIMIT" --only "$ONLY" --out-dir datacheck-out
+
+      - name: Publish the report to the job summary
+        if: always()
+        run: |
+          if [ -f datacheck-out/coverage_report.md ]; then
+            cat datacheck-out/coverage_report.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No report was produced." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the report files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-football-coverage-report
+          path: |
+            datacheck-out/coverage_report.md
+            datacheck-out/coverage_report.json
+          if-no-files-found: warn
