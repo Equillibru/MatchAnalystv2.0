@@ -86,7 +86,9 @@ select t.refused('tournament rules frozen (T2)', $$update public.tournaments set
 select t.refused('prizes frozen after creation (T2)', $$update public.tournament_prizes set title = 'x'$$);
 select t.refused('corrections append-only (T7)', $$update public.corrections set reason = 'changed'$$);
 select t.refused('forecast after kickoff refused', $$insert into public.forecasts (fixture_id, kind, model_version, scoreline_table, market_probabilities) values (2, 'model', 'v', '{}', '{}')$$);
-insert into public.forecasts (fixture_id, kind, model_version, scoreline_table, market_probabilities) values (1, 'model', 'v', '{}', '{}'), (1, 'shadow', 'v', '{}', '{}');
+create function t.grid() returns jsonb language sql as $$ select jsonb_build_object('max_goals', 10, 'unit', 0.000000001, 'tail_mass', 0,
+  'n', (select jsonb_agg(case when i = 0 then (select jsonb_agg(case when j = 0 then 1000000000 else 0 end) from generate_series(0, 10) j) else (select jsonb_agg(0) from generate_series(0, 10)) end) from generate_series(0, 10) i)) $$;
+insert into public.forecasts (fixture_id, kind, model_version, scoreline_table, market_probabilities) values (1, 'model', 'v', t.grid(), private.grid_markets(t.grid())), (1, 'shadow', 'v', t.grid(), private.grid_markets(t.grid()));
 select t.refused('forecast immutable', $$update public.forecasts set market_probabilities = '{"a":1}'$$);
 do $$ begin
   begin

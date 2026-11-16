@@ -1,3 +1,55 @@
+# Backend — handoff (phase 1, round 2)
+
+Branch `v2/p1-backend-r2`. Round 2 follows the round 1 text below (kept for the rules and open questions).
+
+## Round 2 (16 Nov): QA findings and Model change requests
+
+Migration edited in place (nothing deployed). Now 29 tables, 2 views, 32 policies, 0 tables without RLS or comment,
+0 functions without a comment. New tests: `03_review_r1.sql` (34 checks) and `04_model_crs.sql` (58 checks);
+`01` (86) and `02` (73) still pass; one check in `02` changed on purpose (see F-1).
+
+**Fixed (each has a test in `03`)**: F-1 tournament bets readable by members of that tournament only (the `02` check
+that said a feed audience member sees one leg now expects nothing). F-2 latch `fixtures.started_at` by trigger
+(old state started, or live/finished/abandoned; never cleared). F-3 `cancel_bet` refuses closed or past `ends_at`
+(`TOURNAMENT_CLOSED`). F-4 `erase_user` revokes invites of the user and of tournaments they created. F-5 cancel uses
+`clock_timestamp()` after the lock (`private.bet_started_now`). F-6 corrections need `can_see_bet`. F-7 spend log
+user id, sign-up time, invite `created_by`, reports about their shares. F-9 placeholder name. F-10 repeat refund null.
+F-13 refund trigger. F-14 deferred constraint trigger (checked at commit; the tests use `set constraints all immediate`).
+
+**Not done**: F-8 (stable id of a deleted user; owner question, accepted for now), F-11 (row ids: the API
+contract should not return `id` columns; no function returns them today, but `bet_legs` and `ledger_entries` are
+selectable tables with `id`), F-12 (voided leg before kickoff is revealed: accepted). The `private` helpers
+`bet_visibility(id)` remain executable by clients (oracle for an id holder): keep the schema unexposed.
+
+**Change requests**
+
+| CR | Done as | Note |
+| --- | --- | --- |
+| 1 | `private.grid_valid` called by the `forecasts` insert trigger | a trigger, not a CHECK: a CHECK would need service_role to execute `private` functions |
+| 2 | `private.grid_markets`, `jsonb_close`; rows must carry all keys and match within 1e-9 | **Conflict:** `market` rows have no grid and no BTTS or double chance in the pilot, so they need only `match_result` or `total_goals`. `shadow` rows are validated like `model` |
+| 3 | seven columns, `forecasts_rerun_key` unique index `nulls not distinct` (needs PostgreSQL 15+, which Supabase has) | also added: lambda > 0, rho in (-1,1), weight 0..1, `model_only` needs weight 0, `market_only` needs weight 1 (my addition) |
+| 4 | `model_params`, append-only, readable by clients, required keys checked | not seeded: the job inserts version 1. `margin` duplicates `app_config.model_margin`: which wins? |
+| 5 | columns and unique indexes as listed | `competitions.api_football_id` was already nullable |
+| 6 | provider `football_data`, `credits`, `credits_remaining` | |
+| 7 | `source = 'derived'`, `bookmaker = 'market'`, new column `basis` (pinnacle or median), `public.odds_are_fresh` | **Conflict:** CR says freshness from `fetched_at`; I used `last_seen_at`, because an unchanged fetch only moves `last_seen_at` and the price is still current. Say if you want `fetched_at` |
+| 8, 9 | documents only | |
+
+**On-device model (owner decision, 16 Nov)**: nothing the v1.3 on-device model needs was removed (the learned
+assistant profile table and v1.3 import tables are as before). `forecast_kind` has an optional `on_device` value:
+no grid needed, validated only if present, visible to clients under its own kind. Nothing writes it; if the app ever
+uploads one it needs a server function. The Model design's D1 and D7 (retire the on-device model, discard its data)
+conflict with the owner's decision and should be re-read by the Model agent; the backend does not depend on either.
+
+**Ran / only read**: ran all four suites on local PostgreSQL 16 with the Supabase stub (counts above). Only read:
+the QA review, the Model design. Not run: Supabase itself, real JWTs, two sessions racing (F-5 was tested by sleeping
+inside one transaction, 50 ms), a real clock crossing a kickoff, the TypeScript pricing copy (does not exist).
+
+**Open items**: place_bet/settle/close/join server functions still missing; `join_tournament` must also refuse codes
+of a tournament whose creator is deleted (F-4 second half); the Model agent should confirm rho for `market_only`,
+margin ownership, and that the job writes `blend` for every fixture with a grid.
+
+---
+
 # Backend — handoff (phase 1, first task)
 
 Branch `v2/p1-backend-fixes`, from `main` at `4c487b4`. Draft for review; nothing is deployed and

@@ -2,6 +2,22 @@
 
 Status: draft for review by the Mobile, Model and QA agents. Nothing here is deployed.
 
+**Changed on 16 Nov, round 2** (QA F-1..F-14, Model CR-1..CR-9)
+
+- `forecasts.scoreline_table` is now `{ "max_goals": 10, "unit": 1e-9, "n": [[11 integers] x 11], "tail_mass": … }`:
+  `n[h][a]` = exactly h home, a away goals (0 to 10), no overflow cell, the 121 integers sum to 1,000,000,000.
+  The database refuses any other shape. `market_probabilities` for `model`, `blend`, `shadow` rows must carry
+  `match_result`, `double_chance`, `btts`, `total_goals` lines 0.5..4.5 and match the grid within 1e-9. `market` rows have
+  no grid. Forecast rows carry `lambda_home`, `lambda_away`, `rho`, `blend_weight`, `basis`, `odds_snapshot_id`, `params_version`.
+- A `blend` row exists whenever a grid exists (`basis`: `blend`, `model_only`, `market_only`); bets reference it.
+- `odds_snapshots` has a derived series `bookmaker = 'market'` (`source = 'derived'`, `basis` pinnacle or median).
+  `public.odds_are_fresh(fixture_id)` is false when that row was last seen more than `freshness_hours` ago
+  (default 36): `place_bet` must refuse single bets then (D4, D5). It reads `last_seen_at`, not `fetched_at` (see HANDOFF).
+- `cancel_bet` error `TOURNAMENT_CLOSED`; a repeated call returns `refunded: null`.
+- Jobs: `job_fetch_odds` follows PILOT_DATA_PLAN 2.2 (governed, about 3 calls per sport per match week, not 30 minutes);
+  `job_fetch_results` runs hourly and exits unless a kickoff is within 4 hours.
+- The `on_device` forecast kind (v1.3 on-device model, kept by the owner) is allowed, optional, never written by the server.
+
 **Changed on 16 Nov** (owner decisions of 15 Nov; review findings B-1, B-2, B-3)
 
 - Sign-in is Google only (A1). No function or job sends email.
@@ -210,9 +226,11 @@ The app may `select` from these; row-level security decides the rows. Embedding
 ```
 
 `forecasts.market_probabilities` uses the same keys with probabilities instead of odds.
-`forecasts.scoreline_table` is `{ "max_goals": 10, "p": [[…],[…]] }` where `p[h][a]` is the
-probability of home `h`, away `a` goals, the last index meaning "that many or more", all cells
-summing to 1. **This shape is a proposal to be agreed with the Model agent, who produces it.**
+`forecasts.scoreline_table` is `{ "max_goals": 10, "unit": 1e-9, "n": [[…] x 11], "tail_mass": 1.1e-6 }` where
+`n[h][a]` is the probability, in units of 1e-9, of exactly `h` home and `a` away goals (0 to 10, no overflow
+cell); the integers sum to exactly 1,000,000,000 (agreed with the Model agent, CR-1). Pricing a builder: sum the
+cells that satisfy every leg of a fixture, divide by 1e9, multiply across fixtures; zero is a contradiction.
+The database function `private.grid_markets(grid)` returns the market probabilities a grid implies.
 
 Two reads are database functions.
 
@@ -642,9 +660,9 @@ for which scheduler) with a secret header, and refuse any other caller. Each run
 | Job | Proposed schedule | What it does |
 | --- | --- | --- |
 | `job_fetch_fixtures` | Daily, early morning UTC | For each active competition: upsert teams (name, `image_url`, M6), and fixtures for the next 14 days, keyed by the provider's fixture id. A changed kickoff time updates `kickoff_at`. |
-| `job_fetch_odds` | Every 3 hours; every 30 minutes for fixtures inside 24 hours of kickoff | Fetch odds for upcoming fixtures. Insert an `odds_snapshots` row only when prices changed; otherwise move `last_seen_at`. The last snapshot seen before kickoff is marked `is_closing` and copied to the fixture's forecasts as closing odds. |
-| `job_fetch_results` | Every 10 minutes | For fixtures past kickoff and not finished: update `status`, goals, `match_stats`. |
-| `job_settle` | Every 10 minutes, after results | See below (T5). |
+| `job_fetch_odds` | Every 3 hours, but spends credits only when the plan in `PILOT_DATA_PLAN` 2.2 says a call is due (CR-8; 30-minute odds would need about 20 times the free credits) | Fetch odds for upcoming fixtures. Insert an `odds_snapshots` row only when prices changed; otherwise move `last_seen_at`. The last snapshot seen before kickoff is marked `is_closing` and copied to the fixture's forecasts as closing odds. |
+| `job_fetch_results` | Hourly; exits without calls unless a kickoff is within 4 hours (CR-8) | For fixtures past kickoff and not finished: update `status`, goals, `match_stats`. |
+| `job_settle` | Hourly, after results (cadence follows results) | See below (T5). |
 | `job_close_tournaments` | Hourly | See below (T6). |
 | `job_export_ledger` | Nightly | Export `ledger_entries`, `bets`, `bet_legs`, `settlements`, `corrections`, `tournaments`, `tournament_members`, `trophies` to a dated file outside the database (see `FREE_TIER.md`, backups). |
 | Model jobs (owned by the Model agent) | Daily / weekly, from this repository | Insert `forecasts` rows before kickoff; weekly retrain and scoring report. Writes with the service key held as a repository secret. |

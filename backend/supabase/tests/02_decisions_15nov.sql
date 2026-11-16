@@ -195,7 +195,7 @@ select t.is('at the first kickoff: the stake of that bet, and only that one, com
 select t.is('at the first kickoff: A has 2 open bets left', $$select open_bets from public.get_leaderboard(t.tn(1)) where user_id = t.u('a')$$, '2');
 select t.is('at the first kickoff: the feed share is listed', $$select count(*) from public.shares where bet_id = t.b(1)$$, '1');
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
-select t.is('feed audience C: same rule, one leg and no bet row', $$select (select count(*) from public.bet_legs where bet_id = t.b(1)) || ':' || (select count(*) from public.bets where id = t.b(1)) || ':' || (select count(*) from public.get_visible_bets(null, array[t.b(1)]))$$, '1:0:1');
+select t.is('feed audience C (not in tournament 1): nothing, since review F-1 a feed share does not carry tournament bets', $$select (select count(*) from public.bet_legs where bet_id = t.b(1)) || ':' || (select count(*) from public.bets where id = t.b(1)) || ':' || (select count(*) from public.get_visible_bets(null, array[t.b(1)]))$$, '0:0:0');
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
 select t.is('outsider D: nothing at all', $$select (select count(*) from public.bet_legs) + (select count(*) from public.bets) + (select count(*) from public.get_visible_bets()) + (select count(*) from public.get_leaderboard(t.tn(1)))$$, '0');
 
