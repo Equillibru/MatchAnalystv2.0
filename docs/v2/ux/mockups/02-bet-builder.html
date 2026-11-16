@@ -1,0 +1,35 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mockup 2: Bet builder</title><style>
+:root{--bg:#0A0F0C;--s1:#111814;--s2:#141C17;--s3:#1A231D;--s4:#212B24;--tx:#E6EDE8;--mut:#A3B1A8;--ol:#4B5A50;--olv:#2C3630;--g:#22C55E;--gc:#14532D;--ogc:#DCFCE7;--am:#FBBF24;--blue:#3B82F6;--err:#F87171}
+*{box-sizing:border-box}body{margin:0;background:#050806;color:var(--tx);font:16px/1.4 Roboto,system-ui,sans-serif;display:flex;justify-content:center;padding:24px 8px}
+.phone{width:390px;max-width:100%;background:var(--bg);border-radius:28px;border:1px solid var(--olv);overflow:hidden;display:flex;flex-direction:column;min-height:780px}
+.top{padding:14px 16px 8px;display:flex;align-items:center;gap:10px}.top h1{font:700 22px 'Roboto Condensed',Roboto,sans-serif;margin:0;flex:1}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border-radius:20px;background:var(--gc);color:var(--ogc);font-size:14px;font-weight:600;border:0}
+.av{width:40px;height:40px;border-radius:50%;background:var(--s4);display:grid;place-items:center;font-weight:700;color:var(--g)}
+.body{flex:1;padding:4px 16px 16px;overflow:auto;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--s3);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.mut{color:var(--mut);font-size:14px}.sm{font-size:14px}.b{font-weight:700}
+.badge{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:800;flex:none;border:2px solid var(--olv)}
+.teams{display:flex;align-items:center;gap:10px}.teams .n{font-weight:600;font-size:17px}
+.flags{display:flex;gap:6px;flex-wrap:wrap}.flag{font-size:13px;padding:4px 10px;border-radius:12px;background:var(--s4);color:var(--mut)}
+.lab{font-weight:700;font-size:14px}.expl{font-size:13px;color:var(--mut)}
+.row3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.cell{background:var(--s2);border-radius:12px;padding:8px;text-align:center;min-height:48px}
+.cell .p{font:700 20px 'Roboto Condensed',Roboto,sans-serif}.cell .t{font-size:13px;color:var(--mut)}
+.bar{height:8px;border-radius:4px;background:var(--olv);display:flex;overflow:hidden}.bar i{display:block;height:100%}
+.btn{min-height:48px;border-radius:24px;border:0;font-weight:700;font-size:16px;padding:0 20px;background:var(--g);color:#052E16;width:100%}
+.btn.o{background:transparent;border:1px solid var(--ol);color:var(--g)}.btn.sm{width:auto;min-height:44px}
+.nav{display:flex;background:var(--s2);border-top:1px solid var(--olv);padding:6px 0}.nav div{flex:1;text-align:center;font-size:12px;padding:6px 0;color:var(--mut);min-height:48px}
+.nav .on{color:var(--g);font-weight:700}.nav b{display:block;font-size:20px}
+.note{font-size:13px;color:var(--mut);border-left:3px solid var(--ol);padding-left:10px}
+.seg{display:flex;background:var(--s2);border-radius:24px;padding:4px}.seg div{flex:1;text-align:center;padding:10px 0;border-radius:20px;font-size:14px;color:var(--mut);min-height:44px}.seg .on{background:var(--gc);color:var(--ogc);font-weight:700}
+.anno{max-width:390px;margin:12px auto 0;font-size:13px;color:var(--mut)}a{color:var(--g)}
+</style></head><body><div><div class="phone"><div class="top"><h1>Bet builder</h1><span class="av" aria-label="Your profile">RK</span></div><div class="body">
+<div class="seg"><div class="on">Tournament</div><div>Practice</div></div>
+<div class="card"><div class="lab">Placing in</div><div class="chip" style="align-self:flex-start">Friends Cup ▾</div><div class="sm mut">Balance $412.50 · virtual money</div></div>
+<div class="b">2 selections</div><div class="card" style="flex-direction:row;align-items:center;background:var(--s2)"><div style="flex:1"><div class="sm mut">Arsenal v Chelsea</div><div class="b">Home win</div><div class="sm mut">Shared forecast 52%</div></div><div class="b" style="font-size:20px">2.10</div><button aria-label="Remove Home win" style="min-width:48px;min-height:48px;border-radius:24px;border:0;background:var(--s4);color:var(--tx);font-size:20px">✕</button></div><div class="card" style="flex-direction:row;align-items:center;background:var(--s2)"><div style="flex:1"><div class="sm mut">Spain v Italy</div><div class="b">Over 2.5 goals</div><div class="sm mut">Shared forecast 55%</div></div><div class="b" style="font-size:20px">1.85</div><button aria-label="Remove Over 2.5 goals" style="min-width:48px;min-height:48px;border-radius:24px;border:0;background:var(--s4);color:var(--tx);font-size:20px">✕</button></div>
+<div class="card"><div class="lab">Stake (virtual)</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn o sm">$10</button><button class="btn sm" style="background:var(--gc);color:var(--ogc)">$25</button><button class="btn o sm">$50</button><button class="btn o sm">Max $100</button></div>
+<div style="display:flex;justify-content:space-between"><span class="mut">Combined odds</span><span class="b">3.89</span></div>
+<div style="display:flex;justify-content:space-between;align-items:baseline"><span class="mut">Returns if all selections win</span><span class="b" style="font-size:26px;color:var(--g)">$97.25</span></div></div>
+<div class="card" style="background:var(--s2)"><div class="lab">This tournament's rules</div><div class="sm">✓ Odds are under the 500 limit</div><div class="sm">✓ Stake is within your balance</div><div class="sm">✓ Locks at the first kickoff, Sat 15:00. You can cancel until then.</div></div>
+<div class="note">Virtual money only. Prices come from the shared forecast. Nothing here is advice to bet.</div>
+<button class="btn">Place bet</button><button class="btn o">Clear all</button></div></div><div class="anno"><b>Mockup 2.</b> One name (builder, Add to bet, Place bet). Stake chips of at least 44dp. Returns is the biggest number. Rules are listed as plain sentences with ticks before placing. The virtual-money line is normal text size, directly above the button, and nothing urges the player to bet.<br><a href="index.html">Back to index</a></div></div></body></html>
