@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
@@ -88,6 +89,7 @@ object Routes {
     const val TRACKER = "tracker"
     const val STATS = "stats"
     const val SETTINGS = "settings"
+    const val ACCOUNT = "account"
     fun detail(id: Long) = "suggestion/$id"
     /** Fixture ids contain ':' (e.g. "fd:123"), so they are URL-encoded; navigation decodes the argument. */
     fun match(suggestionId: Long, fixtureId: String) = "match/$suggestionId/${Uri.encode(fixtureId)}"
@@ -112,6 +114,7 @@ private fun titleFor(route: String?): String = when (route) {
     Routes.TRACKER -> "Bets"
     Routes.STATS -> "Stats"
     Routes.SETTINGS -> "Settings"
+    Routes.ACCOUNT -> "Account"
     else -> "Bet Analyst"
 }
 
@@ -151,7 +154,7 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
         }
     }
 
-    val showBack = route == Routes.DETAIL || route == Routes.MATCH || route == Routes.SETTINGS
+    val showBack = route == Routes.DETAIL || route == Routes.MATCH || route == Routes.SETTINGS || route == Routes.ACCOUNT
 
     val context = LocalContext.current
     val slipVm: SlipViewModel = viewModel(factory = AppVmFactory(container) { SlipViewModel(it) })
@@ -182,6 +185,11 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
                     }
                 },
                 actions = {
+                    if (route != Routes.ACCOUNT) {
+                        IconButton(onClick = { nav.navigate(Routes.ACCOUNT) { launchSingleTop = true } }) {
+                            Icon(Icons.Filled.AccountCircle, contentDescription = "Account")
+                        }
+                    }
                     if (route != Routes.SETTINGS) {
                         IconButton(onClick = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } }) {
                             Icon(Icons.Filled.Settings, contentDescription = "Settings")
@@ -268,6 +276,9 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
                     onGoTournaments = { nav.goTab(Routes.TOURNAMENTS) },
                     onGoBets = { nav.goTab(Routes.TRACKER) },
                 )
+            }
+            composable(Routes.ACCOUNT) {
+                com.rk.betanalyst.v2.AccountScreen()
             }
             composable(Routes.SETTINGS) {
                 SettingsScreen(container)
