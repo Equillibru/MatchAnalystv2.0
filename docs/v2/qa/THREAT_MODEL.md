@@ -1,5 +1,23 @@
 # Bet Analyst v2 — threat model
 
+**Changed on 16 Nov** (QA, phase 1 round 2; evidence for the schema claims is in `REVIEW_P1_R1.md`)
+
+- Sign-in is Google only (A1). Email-link and magic-link threats removed; T6 and the public-release list rewritten.
+- Cancel before the first kickoff is allowed, also for practice bets (T4 in the PRD). New cancel threats in T2:
+  someone else's bet, after kickoff, twice, after settlement, after the tournament closed, a postponed match.
+- Tournament bets are revealed leg by leg; before the first kickoff others see a count only; from the first
+  kickoff the stake and the number of hidden legs; combined odds and payout at the last kickoff. T5 rewritten.
+- One leaderboard for everyone, without stakes of open bets; each user's own spendable balance is separate (T5).
+- Account deletion anonymises tournament history instead of deleting it (T15 rewritten); the ledger and the
+  corrections log take no UPDATE or DELETE at all (R4 sharpened).
+- A tournament whose creator deleted the account runs on with no creator: no corrections, no new invites (T6, T8).
+- Postponed matches count as not kicked off (T2, with a new threat inside it: the status flips after kickoff).
+- Pilot on free data (16 Nov): slower odds refresh, so stale stored odds at placement is a fairness risk, not
+  only an edge case (T4). No injuries, lineups or statistics in the pilot, so T12 has little to attack until
+  the analysis is richer; T14 quota pressure is on the 500 monthly odds credits, not on money.
+- Signing with the fixed debug key as a repository secret (T11): findings in `REVIEW_P1_R1.md` section 7.
+- Old open questions 1 to 3 are answered by decisions; new questions 9 to 14 added (section 7).
+
 QA and Security agent, phase 0, 13 Nov 2026. Based on `docs/v2/PRD.md` as of commit `e8018fe`
 (includes the owner decisions of 13 Nov: practice bets, trophy prizes, sharing switch, team images
 M6) and `docs/v2/PLAN.md`.
@@ -52,7 +70,9 @@ These five rules carry most of the mitigations below. If any is dropped, the mod
 - **R3. The server prices.** A placement request names legs and a stake. The server looks up or
   computes the odds. A price sent by the client is at most a "price I saw" for comparison.
 - **R4. The ledger is append-only and is the only source of balances.** Balance = sum of ledger
-  rows. No stored balance column that can be edited; corrections are new rows.
+  rows. No stored balance column that can be edited; corrections are new rows. Since 16 Nov no role
+  and no flag can UPDATE or DELETE a ledger or corrections row (checked on local PostgreSQL); a cancelled
+  bet is a new `stake_refund` row, a deleted account leaves the rows and blanks the profile.
 - **R5. Text from outside is data.** Web content, Claude output, provider text and user free text
   never decide a number, an access right or an action without a validation step written in code.
 
@@ -91,8 +111,19 @@ a postponed fixture whose stored kickoff is wrong; exploit the gap between real 
 server learning of a time change.
 
 Mitigations
-- Bets are immutable once placed. No edit function exists. Whether a user may cancel before kickoff
-  is an open question for Product; if allowed it is a server function with the same time check. *(T4.)*
+- Bets are immutable once placed. No edit function exists. **Cancel is allowed until the first leg kicks
+  off (decision of 15 Nov; practice bets too, 16 Nov)** through one server function, `cancel_bet`, which
+  must: accept only the owner (same answer for someone else's bet and an unknown id); use the same
+  "has started" test that hides the bet from others; refuse a settled or already-started bet; refuse in a
+  closed tournament or after `ends_at`; take the per-member lock `place_bet` takes; add one refund row and
+  never a second (idempotent); decide by the clock at call time, not the transaction start. Run on local
+  PostgreSQL: all hold except closed tournament and clock-at-call (review F-3, F-5). *(T4; phase 2.)*
+- **"Started" must be permanent.** The test is recomputed from the fixture's current time and status
+  (review F-2): a delayed kickoff, or a status flipped to postponed or cancelled after the old kickoff time,
+  re-hides a bet others have already seen and re-opens cancel. Once any leg has started it stays started.
+  A **postponed match counts as not kicked off** (decision of 16 Nov); that is safe only if the feed said so
+  before the original kickoff, so a postponement reported after it needs a logged exception in the
+  fixtures job. With the free feed's slow refresh this is a likely case, not a corner.
 - Placement checks `now() < kickoff` for **every** leg, in the same transaction that writes the
   bet, using the database clock (R2). *(T4; phase 2.)*
 - A fixture status guard as well as the time: refuse unless the feed status is "not started". This
@@ -137,31 +168,50 @@ Mitigations
 - Sanity bounds on the feed: reject a snapshot whose odds are ≤ 1.0, whose implied probabilities
   sum outside a plausible band, or that moved by an implausible factor since the last one, and keep
   the previous one. *(M1; phase 1.)*
+- **Pilot on free data (16 Nov): stored odds are older.** The Odds API free tier gives 500 credits a
+  month, so prices will often be many hours old and move only when the job spends a credit. The age limit
+  above would then refuse most bets, or, if relaxed, let members place at a line they know is stale (team
+  news, a sharp bookmaker move), and unevenly: only someone who watches a live bookmaker sees it. This is a
+  fairness risk in the pilot, not only an edge case. Controls: show the price's fetch time on every leg (M1)
+  and on the bet slip; refuse placement when the stored price is older than the limit and say so plainly
+  (a refused bet is better than an unfair one); spend credits on fixtures inside the next 24 hours first;
+  store `odds_snapshot_id` and price age with every leg so the pilot can measure how often bets used old
+  prices and whether those bets won more than the rest. Decide the limit with the owner before phase 2
+  (open question 10).
 - Residual risk, accepted: the app refreshes odds on a budget, so a sharp member can still beat a
   line that is a few hours old. Among friends with virtual money this is "being good at the game".
 
 ### T5. Seeing other members' tournament bets before kickoff (A1, A2) — High
 
 This is the confidentiality property the phase 3 gate tests. The direct route is easy to block;
-the side channels are where it usually leaks.
+the side channels are where it usually leaks. **Rule since 15 and 16 Nov (S2):** each leg is readable by
+others from its own kickoff. Before the first kickoff others learn only that a bet exists (a count on the
+leaderboard). From the first kickoff they also get the stake, the status and the number of hidden legs.
+Combined odds, description, payout, placement time and settlements only when every leg has kicked off. A
+postponed or cancelled match has not kicked off. The owner always sees everything.
 
-| Route | How it leaks | Mitigation |
+| Route | How it leaks | Mitigation and status |
 |---|---|---|
-| Direct read | Select from bets or bet legs with a member token | Row rule: a tournament bet is readable by others only when `now()` ≥ the **earliest** leg kickoff (PRD S2 says "at kickoff"; for a multi-match bet "which kickoff" needs a decision — see open questions). Legs get the same rule as their bet. The creator has no extra read right |
-| Feed (S1) | A feed row created at placement, or a count of "new bets" | Feed entries for tournament bets are produced by a query or view that applies the same rule; nothing about a hidden bet is in the feed table's readable columns |
-| Shared link (S1) | The owner shares their own tournament bet by link before kickoff, or a link id is guessable | Sharing a tournament bet before its visibility time is refused by the server (otherwise two friends can collude trivially). Link ids are random (at least 128 bits), not sequential bet ids |
-| Copy (S3) | Calling "copy" with someone's bet id returns its legs | Copy goes through the same read rule: if you cannot see the bet you cannot copy it. PRD notes copying tournament bets is of little use by design; the rule still has to hold |
-| Leaderboard (T6) | Balance drops by the stake the moment a bet is placed; "bets placed" and "open bets" counts; hit rate changing | Decide and document what the leaderboard shows before kickoff. Recommended: show settled balance only (stakes of open bets not subtracted for other viewers), and no per-member open-bet count. Stake size alone reveals little, but with a minimum-stake rule and a short fixture list it narrows the guess |
-| Timestamps | `placed_at` visible on a profile shows *when* someone bet, which hints at *what* when one match is near | Do not expose placement time of hidden bets |
-| Counts and aggregates | "3 members have bet on this match", popularity bars, the assistant saying "most of your tournament backed X" | No per-fixture aggregate over hidden tournament bets, in the UI or in any function result. The assistant (P2, P3) reads only the caller's own bets |
-| Realtime | A subscription to table changes delivers rows the user could not select | If realtime is used, confirm it applies row rules to change events **(unverified)**; simplest is not to enable it on bets |
-| Error messages and ids | Sequential bet ids reveal how many bets were placed; a "not allowed" versus "not found" difference confirms a bet exists | Random ids; same error for hidden and non-existent |
-| Lifetime record (A2 profile) | Record updates at placement | Update lifetime figures at settlement only |
-| Practice bets | Private unless shared (decision of 13 Nov) | Row rule: owner only, unless a share exists. They never appear in tournament views |
+| Direct read | Select from bets, bet legs or settlements with a member token | Per-leg rule in `bet_legs`, whole-bet rule in `bets` and `settlements`. Checked on local PostgreSQL: a member reads only the started leg and no bet row until the last kickoff. The creator has no extra right |
+| Another tournament | A feed share carries a bet to someone who shares a *different* tournament with the sharer | **Found (review F-1):** the audience test lets a non-member of the bet's tournament read started legs, stake and leg count. A tournament bet must require membership of that tournament; the feed matters only for practice bets |
+| Feed (S1) | A feed row or count created at placement | The feed shows a tournament bet only from its first kickoff, as a partial card (sharer, stake, hidden legs). No feed item and no count before it; the leaderboard count is the only trace |
+| Combined odds and payout | Derived from the visible legs and the stake, or read from a summary column | Withheld until the last kickoff, because combined odds divided by the visible legs' odds gives the hidden legs' price. Checked: no readable column holds them; a hash of everything a member can read is equal for a hidden stake of 100 and 400 |
+| Shared link (S1) | The owner shares a tournament bet by link before kickoff, or a link id is guessable | A link to a tournament bet resolves through the same rule, so before kickoff it shows nothing; link ids are random (at least 128 bits). The function is not written yet; test in phase 3 |
+| Copy (S3) | Copy returns legs the caller cannot see | Same read rule: invisible means not copyable. Copies drop legs that have kicked off |
+| Leaderboard (T6) | Balance drops by the stake at placement | **One board for everyone (16 Nov):** balance leaves out stakes of bets with no started leg, so it is identical for every viewer, and the bettor's spendable balance is separate (`my_balances`, own rows only). Checked as above. Weak residue, by decision: the open-bet count changes when a member places or cancels, and the board drops by the stake at the first kickoff |
+| Corrections log | A correction row names a bet and its balance effect to every member | **Found (review F-6):** the policy tests membership only; a correction on a hidden bet would show its id and stake. Add the bet-visibility test or refuse such corrections |
+| Timestamps | `placed_at` shows when someone bet | Null for partial rows; present only when the whole bet is visible |
+| Counts and aggregates | "3 members have bet on this match", popularity bars, assistant text | No per-fixture aggregate over hidden bets, in the UI or any function. The assistant reads the caller's own bets only |
+| Row ids | Sequential ids of legs and ledger rows show how many rows others wrote | **Found (review F-11):** visible leg ids 1 and 7 imply five hidden legs between. Do not return `id` columns to clients |
+| Before and after kickoff | Comparing a view across the kickoff moment | Checked at the exact instant: one leg appears, the stake leaves the board, odds stay null. **Found (F-2):** the state can flip back when a feed update moves the kickoff later |
+| Realtime | A subscription delivers rows the user could not select | Confirm that row rules apply to change events **(unverified)**; simplest is not to enable realtime on bets, ledger or shares |
+| Error messages | "Not allowed" versus "not found" confirms a bet exists | Same error for someone else's bet and an unknown id (checked for `cancel_bet`) |
+| Lifetime record (A2) | Record updates at placement | Update at settlement only |
+| Practice bets | Private unless shared; shared ones are visible at once | Owner only unless a share exists; never in tournament views |
 
-Phases: T4 and T6 rules in phase 2 (bets exist from phase 2, so the read rule must exist then, not
-in phase 3); S1–S4 in phase 3. The sharing switch (S4) must not affect the kickoff rule in either
-direction: off does not hide tournament bets after kickoff, on does not reveal them before.
+Phases: the read rule exists with the first bets (phase 2); S1–S4 in phase 3. The sharing switch (S4)
+must not affect the rule in either direction: off does not hide tournament bets after kickoff, on does not
+reveal them before.
 
 ### T6. Invite code guessing and duplicate accounts (A1, A3) — Medium now, High if public
 
@@ -180,15 +230,19 @@ Mitigations
   member is a product question; if yes, removal is logged like a correction (T7). *(T1, T2.)*
 - A code can be revoked and reissued by the creator before the start date. *(T1.)*
 - Duplicate accounts: among friends the control is social — real display names and a visible member
-  list. Technical controls that are cheap and worth having: verified email only (magic link and
-  Google both give this), normalise email case, one account per email. Do not attempt device
+  list. Technical controls that are cheap and worth having: **Google sign-in only (decision of
+  15 Nov)**, which gives a verified email and a stable Google id; one account per Google id. Do not attempt device
   fingerprinting; it is disproportionate and creates personal data. *(A1; phase 1.)*
 - Practice bets have no balance and are excluded from the lifetime record (decision of 13 Nov), so
   extra accounts gain nothing outside tournaments. Trophies have no balance value.
-- Public: add sign-up rate limits, captcha on email sign-in, and consider invite-only sign-up.
-  Supabase free-tier email sending is tightly rate limited **(unverified)**, which is also an
-  availability risk: an outsider can exhaust the hourly email quota and lock friends out of magic
-  link sign-in. Google sign-in is the fallback.
+- **Creator-less tournaments (16 Nov).** When a creator deletes their account the tournament runs on with
+  no creator: no new invites, no corrections. Run on local PostgreSQL: no member gains the creator's
+  powers and the old id cannot be issued again, but **the creator's existing invite codes stay valid**
+  (review F-4). Revoke them when the account is erased, and have the join function refuse a tournament
+  whose creator is deleted. *(T1; phase 2.)*
+- Public: add sign-up rate limits and consider invite-only sign-up. With Google only there is no email
+  quota to exhaust; an OAuth client in testing mode allows listed test users only and needs verification
+  before public use **(unverified)**.
 
 ### T7. Deep links: invites and shared bets (A3, A1) — Low now, Medium if public
 
@@ -221,6 +275,8 @@ Mitigations
 - Limits enforced by the server: only settled bets; only within a fixed window after settlement
   (suggest 72 hours) and never after the tournament has closed and trophies are awarded; a bet can
   be voided once. *(T7.)*
+- A tournament with no creator (account deleted) has no corrections at all: a wrong settlement stays, by
+  decision. The automatic 48-hour void still runs. The admin (owner) is the only remedy, by hand.
 - The creator's **own** bets: recommended that a creator cannot void their own bet without the
   admin (the owner) confirming. Product decision; listed in open questions.
 - The reason text is user content shown to others: length limit, plain text rendering, covered by
@@ -341,6 +397,14 @@ Mitigations
   set "require approval for all outside collaborators" and re-audit every workflow. *(Public.)*
 - The signing key for release APKs is a secret used only by the `main` build; debug-signed APKs
   from branches are for agents' checks, not for friends (audit F8). *(Phase 1.)*
+- **Status on 16 Nov:** the project manager added the fixed debug keystore as the secret
+  `DEBUG_KEYSTORE_BASE64`, decoded in `android.yml` for every push and pull request from this repository
+  (no branch filter). Reviewed in `REVIEW_P1_R1.md` section 7: no leak through logs or artifacts found, but
+  any branch can read the secret by editing the workflow, the fallback without the secret still builds
+  green and unusable for updates, and third-party actions are still pinned by tag. This differs from the
+  rule above (signing key on `main` only); until an environment limited to `main` exists the key is only as
+  safe as write access to the repository. It is a debug key; a dedicated app key is advised before friends
+  install.
 
 ### T12. Prompt injection through team-news content into the match analyst (A4) — High
 
@@ -417,6 +481,10 @@ Mitigations
 
 ### T14. Cost and quota abuse (A1, A3, A6) — Medium
 
+*Pilot (16 Nov): the scarce resource is the 500 monthly odds credits and the free football-data and API-Football
+limits, not money. A user action that triggers a provider call (refresh, open a match) must never spend credits;
+all provider calls come from scheduled jobs with a counter that stops them before the limit.*
+
 How: anything a user can trigger that costs money or quota — opening many fixtures to trigger
 analysis ("research only for fixtures in an active tournament or opened by a user"), pricing
 builders with explanations, assistant calls, sign-up emails; or a scheduling bug that loops.
@@ -451,11 +519,17 @@ Mitigations
 - Public profile = display name, preset avatar, lifetime record, trophies. Email and settings are
   readable by their owner only; expose profiles to other users through a view with exactly the
   public columns, not the base table. *(A2; phase 1.)*
-- Deletion (A3) is one server function that: deletes the auth user, profile, settings, note,
-  learned data, blocks, shares and practice bets; and **anonymises** rather than deletes tournament
-  bets and ledger rows (user replaced by a "deleted player" placeholder) so other members' history
-  and the leaderboard stay consistent. This choice must be stated in the terms. Reports about the
-  user are kept for the admin for a stated period. *(A3; phase 1, extended in phase 2 when bets exist.)*
+- Deletion (A3, decision of 15 Nov) is the database function `erase_user`, run by the server and also by a
+  trigger when the sign-in row is deleted. It removes shares, blocks (both directions), reports by and about
+  the user, assistant settings and learned profile, trophies, practice bets, switches and confirmations. It
+  **keeps** tournament memberships, tournament bets, legs, settlements, corrections and every ledger row,
+  untouched, and blanks the profile they point at to "Deleted user" with the same id. A user never in a
+  tournament is removed completely. The terms and the warning before deletion must say so. Run on local
+  PostgreSQL: kept rows have identical checksums before and after. **Left behind (review F-7, F-8):** the id
+  itself (a member who saw it earlier can match it to the person), `api_spend_log.user_id`, sign-up time and
+  exact deletion time, `invites.created_by`, and someone else's report about the user's share when its
+  snapshot holds the name. Decide whether the id must be hidden from members (a per-tournament pseudonym)
+  and scrub the rest.
 - Exports: the nightly ledger export (phase 2) uses internal user ids, never emails or display
   names, so a deleted user's rows in old exports are already pseudonymous; say how long exports are
   kept (suggest 90 days). If exports are committed to the repository they are permanent in git
@@ -474,7 +548,8 @@ Mitigations
   keep them out of tournament ledgers.
 - Block (A4): a blocked user's feed posts and shares are hidden from the blocker; blocking does not
   hide tournament bets after kickoff or leaderboard rows, or it would become a way to tamper with
-  what a member sees of the game. Product to confirm.
+  what a member sees of the game. Product to confirm. A name equal to "Deleted user" is refused, but a
+  look-alike with two spaces is accepted (review F-9): a live user can pass as a deleted one.
 - Public: a proper privacy policy, a contact address, a data-processing check of Supabase region
   and Anthropic terms, and a lawful-basis review. Out of scope for friends; flagged so that nothing
   built now blocks it (for example, keep all personal columns in few tables).
@@ -593,17 +668,21 @@ with no balance value.
   odds into the copier's own builder (S3), which for a tournament then passes through normal
   placement checks. Nothing to gain beyond information the sharer chose to give.
 - Kickoff lock still applies to practice bets (otherwise shared "winning" practice bets placed
-  after the fact would mislead copiers), and settlement uses the same code.
+  after the fact would mislead copiers), and settlement uses the same code. **Practice bets can be
+  cancelled before the first kickoff (16 Nov):** the cancel also withdraws their shares and writes no ledger
+  row; a cancelled practice bet must never reappear in the feed or in copies. Cancelling is free, so a
+  user can place and cancel to probe model prices (T9): count cancels in the rate limit.
 - Trophies: awarded once by the close-tournament function from final ranks, idempotently; the title
   text was fixed at creation (T8); no ledger effect. Ties need a stated rule (open question). A
-  deleted account's trophy disappears with the profile.
+  deleted account's trophies are removed on deletion (checked).
 - Leaderboards and lifetime records read tournament data only.
 
 ## 5. The five that matter most
 
 1. **T1 + T5: access rules.** With a public key in every APK, row rules and server functions are
    the entire defence for balances and for bet secrecy. Default deny, no client writes to game
-   tables, and a hostile-client test suite that runs on every change.
+   tables, and a hostile-client test suite that runs on every change (the round 1 review ran one by hand:
+   `REVIEW_P1_R1.md`).
 2. **T2–T4: server time and server price at placement**, in one transaction, re-checked at
    settlement.
 3. **T10 + T11: keys.** Only in Actions secrets and backend secrets; workflows with secrets never
@@ -618,7 +697,7 @@ rule; it needs product limits more than security controls.
 
 ## 6. Matters only at public release
 
-- Open sign-up abuse, captcha, email quota exhaustion (T6).
+- Open sign-up abuse and OAuth consent-screen verification (T6). Email quota is no longer a risk (Google only).
 - Fork pull requests against workflows (T11).
 - Privacy policy, lawful basis, processor terms, contact address (T15).
 - Source allowlist and pre-publication check for the analysis (T12).
@@ -628,15 +707,21 @@ rule; it needs product limits more than security controls.
 
 ## 7. Open questions for the project manager
 
-1. For a multi-match tournament bet, when do others see it: at the first leg's kickoff (recommended,
-   matches "locks at kickoff") or leg by leg? (T5)
-2. What does the leaderboard show before kickoff about open stakes? (T5)
-3. May a user cancel a bet before kickoff? (T2) Is there a lock margin before kickoff? (T2)
-4. May a creator void their own bet without a second person? Time window for voids? (T8)
-5. Exposure limits for model-priced bets: maximum stake share and maximum win. (T9)
-6. Does the personal assistant call Claude per user, or is it code plus templates? (T13, T14)
-7. Team images: served from the backend or hot-linked from the provider? (T17)
-8. Where do nightly exports live and for how long? (T15, T16)
-9. Tie-break rule for final ranks and trophies. (T18)
-10. Does blocking a user hide their tournament bets and leaderboard row? Recommended: no. (T15)
-11. Owner to confirm two-factor authentication on GitHub, Google and Supabase accounts.
+Answered by decisions of 15 and 16 Nov: when a multi-match bet is seen (leg by leg); what the leaderboard
+shows (no open stakes); cancel before kickoff (yes, practice bets too); creator-less tournaments (run on).
+
+1. May a creator void their own bet without a second person? Time window for voids? (T8)
+2. Exposure limits for model-priced bets: maximum stake share and maximum win. (T9)
+3. Does the personal assistant call Claude per user, or is it code plus templates? (T13, T14)
+4. Team images: served from the backend or hot-linked from the provider? (T17)
+5. Where do nightly exports live and for how long? (T15, T16)
+6. Tie-break rule for final ranks and trophies. (T18)
+7. Does blocking a user hide their tournament bets and leaderboard row? Recommended: no. (T15)
+8. Owner to confirm two-factor authentication on GitHub, Google and Supabase accounts.
+9. Is there a lock margin before kickoff (for example one minute) to cover feed delay? (T2)
+10. Which maximum age of a stored bookmaker price refuses a bet in the pilot, given 500 credits a month? (T4)
+11. May a feed share ever carry a tournament bet to someone outside that tournament? Recommended: no. (T5, F-1)
+12. Must a member be unable to match a deleted user's old id (pseudonym per tournament), or is the kept id
+    acceptable? (T15, F-8)
+13. What happens to unstarted bets when a tournament closes: voided and refunded, or left? (T2, F-3)
+14. A dedicated app signing key before friends install, instead of the Android Studio debug key? (T11)
