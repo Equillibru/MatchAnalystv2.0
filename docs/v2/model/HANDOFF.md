@@ -1,3 +1,44 @@
+# Model and Data: phase 1, round 2 (pilot plan)
+
+16 Nov 2026 · branch `v2/p1-model-pilot-plan` · agent: Model and Data. The phase 0 handoff follows below, unchanged.
+
+## What was done
+
+| Deliverable | File |
+| --- | --- |
+| Data plan for the pilot: 22 competitions, credit budget, markets, live-call list | `docs/v2/model/PILOT_DATA_PLAN.md` |
+| Server job design: jobs, grid and forecast shape, blend, scoring, tasks, change requests for Backend | `docs/v2/model/SERVER_JOB_DESIGN.md` |
+| Prototype: four markets and combinations from one grid, consistency check, margin fitting | `model/grid_markets.py`, `model/test_grid_markets.py` |
+
+Result: 8 competitions IN, 11 IN with limits, 3 OUT (Romania, Africa Cup finals, Africa Cup qualifiers). About 421 of 500 Odds API credits
+a month planned (3 odds calls per sport per match week, scores calls for sports football-data.org lacks), 79 spare.
+
+## Verified, and how
+
+| Check | How |
+| --- | --- |
+| Prototype grid agrees with `engine.py score_probs` to 1e-8 on 6 expected-goals pairs; cells sum to exactly 1e9; 1X2, double chance, totals and BTTS are mutually consistent; an impossible combination prices exactly 0; margin fitting hits 1X2 and over 2.5 targets to 1e-8 | `python3 -B model/test_grid_markets.py`: "TESTS: 0 failed" (36 checks) |
+| Provider facts of 16 Nov (Odds API credit rules, free endpoints, the 68 soccer keys incl. Championship, Denmark, Sweden, Norway, Africa Cup, World Cup qualifiers Europe, no Romania; football-data.org 10 calls a minute, 12 free competitions incl. Championship, no odds) | WebFetch of the providers' pages, URLs in PILOT_DATA_PLAN section 0 |
+| v1.3 call costs and routing | Read in `Competitions.kt`, `OddsApiClient.kt`, `FootballDataOrgClient.kt`, `NOTES_DATA.md` |
+| Seed competition codes | Listed from `model_weights.json` |
+
+Not run: `check_reference.py` and the tools/ml scripts (unchanged). No provider was called. No backend file was edited.
+
+## Unverified
+
+Free Odds API monthly credits (500 is v1.3's constant; the pages do not state it); whether `eu` costs 1 or more regions; Pinnacle in `eu`; totals lines other than 2.5; `btts` and `double_chance` in the bulk call;
+extra time in Odds API scores; football-data.org code `ELC`, its score delay, crest URLs and any daily cap; which sports are in season now; whether the repository is private and the free Actions minutes; API-Football 2022-24 history;
+whether the training dataset has English Championship matches. The probe workflow in PILOT_DATA_PLAN section 4 resolves most of these.
+
+## Open questions
+
+1. Owner decisions D1 to D9 in SERVER_JOB_DESIGN 4.4 (retire old engine, which bookmaker, weight 0.70, 36 h freshness, no-odds fixtures closed, DC/BTTS at model price, discard learning data, knockout extra time, spend reserve).
+2. Backend: change requests CR-1 to CR-9 (SERVER_JOB_DESIGN 3.3). The largest: the grid shape (no overflow cell, integers summing to 1e9) and the odds and results job cadence in API_CONTRACT, which would need about 20 times the free credits.
+3. Championship has no ratings; market-only fit proposed, not built.
+4. Old open questions 5 to 8 of the phase 0 list below still stand.
+
+---
+
 # Model and Data — phase 0 handoff
 
 13 Nov 2026 · branch `v2/p0-model-review` · agent: Model and Data
