@@ -72,7 +72,7 @@ jobs:
             chmod 600 "$KS"
             echo "DEBUG_KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
             echo "Fixed debug keystore installed. Its public certificate fingerprint:"
-            keytool -list -v -keystore "$KS" -storepass android -alias androiddebugkey | grep -i "SHA256" || echo "::warning::Could not read the keystore with the standard debug password and alias."
+            keytool -list -v -keystore "$KS" -storepass android -alias androiddebugkey | grep -i -E "SHA1|SHA256" || echo "::warning::Could not read the keystore with the standard debug password and alias."
           else
             echo "::warning::DEBUG_KEYSTORE_BASE64 is not available; this APK is signed with a throwaway key and will not install over an existing app."
           fi
