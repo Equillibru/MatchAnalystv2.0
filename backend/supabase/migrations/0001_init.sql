@@ -345,10 +345,12 @@ create table public.bets (
   payout                numeric(14,2) check (payout >= 0),
   placed_at             timestamptz not null default now(),
   settled_at            timestamptz,
+  cancelled_at          timestamptz,
   copied_from_bet_id    uuid references public.bets (id) on delete set null,
   legacy                jsonb,
   unique (user_id, client_request_id),
-  check (tournament_id is null or stake is not null)
+  check (tournament_id is null or stake is not null),
+  check ((status = 'cancelled') = (cancelled_at is not null))
 );
 comment on table public.bets is
   'T3, T4: a bet with the odds recorded at placement (and the uncapped price when the B6 cap bit). '
@@ -884,6 +886,58 @@ create view public.current_forecasts with (security_invoker = true) as
 comment on view public.current_forecasts is
   'M2, M5: the latest forecast per fixture and kind — the same rows for every user.';
 
+create function public.cancel_bet(p_bet_id uuid)
+returns table (bet_id uuid, status public.bet_status, refunded numeric, balance numeric, already_cancelled boolean)
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_bet public.bets%rowtype;
+  v_already boolean := false;
+begin
+  if v_uid is null then
+    raise exception 'NOT_SIGNED_IN' using errcode = 'insufficient_privilege';
+  end if;
+  -- Someone else's bet and an unknown id give the same answer.
+  select * into v_bet from public.bets b where b.id = p_bet_id and b.user_id = v_uid;
+  if not found then
+    raise exception 'NOT_FOUND' using errcode = 'no_data_found';
+  end if;
+  if v_bet.tournament_id is not null then
+    -- same per-member lock as place_bet, so a cancel and a placement cannot interleave
+    perform 1 from public.tournament_members m
+     where m.tournament_id = v_bet.tournament_id and m.user_id = v_uid for update;
+  end if;
+  select * into v_bet from public.bets b where b.id = p_bet_id for update;
+
+  if v_bet.status = 'cancelled' then
+    v_already := true;                       -- a repeated call changes nothing
+  elsif v_bet.origin <> 'app' or v_bet.status <> 'pending' or private.bet_started(v_bet.id) then
+    raise exception 'BET_LOCKED' using errcode = 'restrict_violation',
+      detail = 'A bet can be cancelled only until its first match kicks off.';
+  else
+    update public.bets b set status = 'cancelled', cancelled_at = now() where b.id = v_bet.id;
+    update public.shares s set revoked_at = now() where s.bet_id = v_bet.id and s.revoked_at is null;
+    if v_bet.tournament_id is not null then
+      insert into public.ledger_entries (tournament_id, user_id, entry_type, amount, bet_id, idempotency_key)
+      values (v_bet.tournament_id, v_uid, 'stake_refund', v_bet.stake, v_bet.id, 'cancel:' || v_bet.id);
+    end if;
+  end if;
+
+  return query
+    select v_bet.id, 'cancelled'::public.bet_status,
+           case when v_bet.tournament_id is not null then v_bet.stake end,
+           (select sum(l.amount)::numeric(14,2) from public.ledger_entries l
+             where l.tournament_id = v_bet.tournament_id and l.user_id = v_uid),
+           v_already;
+end;
+$$;
+comment on function public.cancel_bet(uuid) is
+  'T4 (decision of 15 Nov): the owner of a bet may cancel it until its first leg kicks off by the database clock '
+  '(private.bet_started, the same test that reveals it to others). The bet becomes cancelled, its shares are '
+  'withdrawn, and for a tournament bet the stake comes back as a new stake_refund ledger row; the original stake '
+  'row is never touched. After the first kickoff, or once settled, it raises BET_LOCKED. Repeating the call adds '
+  'no second refund. Returns the caller''s balance in that tournament (null for a practice bet).';
+
 create function public.get_leaderboard(p_tournament_id uuid)
 returns table (
   rank           bigint,
@@ -1012,7 +1066,8 @@ grant execute on function
   private.bet_started(uuid), private.bet_visibility(uuid), private.can_see_bet(uuid),
   private.can_see_leg(uuid, bigint, timestamptz, public.leg_result)
   to authenticated;
-grant execute on function public.get_leaderboard(uuid), public.get_visible_bets(uuid, uuid[]) to authenticated;
+grant execute on function public.get_leaderboard(uuid), public.get_visible_bets(uuid, uuid[]),
+  public.cancel_bet(uuid) to authenticated;
 revoke all on function public.erase_user(uuid) from public, anon, authenticated;
 grant execute on function public.erase_user(uuid) to service_role;
 
