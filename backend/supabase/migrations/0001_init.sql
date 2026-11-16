@@ -68,7 +68,7 @@ create table public.profiles (
   avatar_id     smallint not null default 1 check (avatar_id between 1 and 64),
   created_at    timestamptz not null default now(),
   deleted_at    timestamptz,
-  check (deleted_at is not null or lower(btrim(display_name)) <> 'deleted user')
+  check (deleted_at is not null or regexp_replace(lower(display_name), '[^a-z]', '', 'g') <> 'deleteduser')
 );
 comment on table public.profiles is
   'A2: the part of a profile other people may see — display name and preset avatar id (no uploads). id equals '
@@ -76,7 +76,7 @@ comment on table public.profiles is
   'is deleted, erase_user removes this row unless the user was ever in a tournament; then the row stays as an '
   'anonymous placeholder (display_name ''Deleted user'', avatar 1, deleted_at set) so that kept tournament bets and '
   'ledger rows still point at something, without any of them being updated. A live user cannot take the name '
-  '''Deleted user''. The lifetime record is computed, not stored.';
+  '''Deleted user'' (compared with spaces, digits and punctuation stripped, review F-9). The lifetime record is computed, not stored.';
 
 create table public.profile_settings (
   user_id            uuid primary key references public.profiles (id) on delete cascade,
@@ -156,6 +156,7 @@ create table public.fixtures (
   away_goals         smallint check (away_goals >= 0),
   match_stats        jsonb,
   finished_at        timestamptz,
+  started_at         timestamptz,
   result_fetched_at  timestamptz,
   updated_at         timestamptz not null default now(),
   check (home_team_id <> away_team_id)
@@ -163,7 +164,9 @@ create table public.fixtures (
 comment on table public.fixtures is
   'M1: fixtures of covered competitions. kickoff_at and status together decide the kickoff lock (T4) and '
   'bet visibility (S2), always against the database clock (private.leg_started); a postponed fixture has not kicked off. T5: home_goals/away_goals are the '
-  '90-minute result used for settlement; match_stats carries per-team counts (saves, offsides) for count markets.';
+  '90-minute result used for settlement; match_stats carries per-team counts (saves, offsides) for count markets. '
+  'started_at (review F-2) is a latch set by trigger the first time the fixture is seen as kicked off; once set it '
+  'never clears, so moving kickoff_at later or flagging the match postponed afterwards cannot hide a leg again.';
 create index fixtures_kickoff_idx on public.fixtures (kickoff_at);
 create index fixtures_competition_kickoff_idx on public.fixtures (competition_id, kickoff_at);
 create index fixtures_unsettled_idx on public.fixtures (status, kickoff_at) where status <> 'finished';
@@ -591,22 +594,82 @@ comment on function private.is_blocked_with(uuid) is
   'A4: is there a block, in either direction, between the caller and this user? Takes only the other user''s id '
   '(review B-4): a caller cannot ask about a pair of other people.';
 
+create function private.fixture_has_started(p_status public.fixture_status, p_kickoff_at timestamptz,
+                                            p_started_at timestamptz, p_now timestamptz)
+returns boolean language sql immutable set search_path = '' as $$
+  select p_started_at is not null
+      or p_status in ('live', 'finished', 'abandoned')
+      or (p_status = 'scheduled' and p_kickoff_at <= p_now);
+$$;
+comment on function private.fixture_has_started(public.fixture_status, timestamptz, timestamptz, timestamptz) is
+  'S2, T4: the single rule "this fixture has kicked off" for a given moment: latched, or live/finished/abandoned, or '
+  'scheduled with its kickoff time not after that moment. Used with now() for policies and clock_timestamp() for cancel.';
+
 create function private.leg_started(p_fixture_id bigint, p_kickoff_at_placement timestamptz, p_result public.leg_result)
 returns boolean
 language sql stable security definer set search_path = '' as $$
   select p_result <> 'pending'
       or case when p_fixture_id is null then p_kickoff_at_placement <= now()
-              else coalesce((select f.status in ('live', 'finished', 'abandoned')
-                                    or (f.status = 'scheduled' and f.kickoff_at <= now())
+              else coalesce((select private.fixture_has_started(f.status, f.kickoff_at, f.started_at, now())
                              from public.fixtures f where f.id = p_fixture_id), false)
          end;
 $$;
 comment on function private.leg_started(bigint, timestamptz, public.leg_result) is
-  'S2, T4 (decisions of 15 Nov): the one definition of "this leg has kicked off", by the database clock. True when '
-  'the fixture is scheduled and its current kickoff time has passed, or the feed says it is live, finished or '
-  'abandoned, or the leg already has a result (for example voided after 48 hours). A postponed or cancelled '
-  'fixture has NOT kicked off, whatever its old time says: the leg stays hidden until the new kickoff or until '
-  'settlement voids it. Imported legs with no fixture use the kickoff time recorded at placement.';
+  'S2, T4 (decisions of 15 Nov): the one definition of "this leg has kicked off", by the database clock (statement '
+  'start time, for policies). True when the fixture has the started_at latch (review F-2), or is live, finished or '
+  'abandoned, or is scheduled and its current kickoff time has passed, or the leg already has a result (for example '
+  'voided after 48 hours). A postponed or cancelled fixture that never started has NOT kicked off, whatever its old '
+  'time says: the leg stays hidden until the new kickoff or until settlement voids it. Imported legs with no fixture '
+  'use the kickoff time recorded at placement.';
+
+-- Same test against the real clock, for cancel_bet (review F-5): now() is the start of the transaction, so a request
+-- that waited for a lock could still cancel after kickoff. Volatile on purpose; not granted to clients.
+create function private.leg_started_now(p_fixture_id bigint, p_kickoff_at_placement timestamptz, p_result public.leg_result)
+returns boolean
+language sql volatile security definer set search_path = '' as $$
+  select p_result <> 'pending'
+      or case when p_fixture_id is null then p_kickoff_at_placement <= clock_timestamp()
+              else coalesce((select private.fixture_has_started(f.status, f.kickoff_at, f.started_at, clock_timestamp())
+                             from public.fixtures f where f.id = p_fixture_id), false)
+         end;
+$$;
+comment on function private.leg_started_now(bigint, timestamptz, public.leg_result) is
+  'T4, review F-5: leg_started with clock_timestamp() (the moment of the call), used by cancel_bet after it holds the lock.';
+
+create function private.bet_started_now(p_bet_id uuid) returns boolean
+language sql volatile security definer set search_path = '' as $$
+  select exists (select 1 from public.bet_legs l
+                 where l.bet_id = p_bet_id
+                   and private.leg_started_now(l.fixture_id, l.kickoff_at_placement, l.result));
+$$;
+comment on function private.bet_started_now(uuid) is 'T4, review F-5: bet_started against the real clock; cancel_bet only.';
+
+create function private.latch_fixture_started() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if tg_op = 'INSERT' then
+    if new.started_at is null and new.status in ('live', 'finished', 'abandoned') then
+      new.started_at := clock_timestamp();
+    end if;
+    return new;
+  end if;
+  if old.started_at is not null then
+    new.started_at := old.started_at;                       -- never cleared, never moved
+  elsif private.fixture_has_started(old.status, old.kickoff_at, null, clock_timestamp())
+     or new.status in ('live', 'finished', 'abandoned') then
+    new.started_at := clock_timestamp();                    -- it had started before this change: keep it so
+  else
+    new.started_at := null;
+  end if;
+  return new;
+end;
+$$;
+comment on function private.latch_fixture_started() is
+  'Review F-2: once a fixture has kicked off (by its old kickoff time or status) a later correction of kickoff_at or '
+  'status cannot make it "not started": started_at is set once and kept. A fixture that never started and is moved '
+  'later or postponed stays hidden as decided on 15 Nov.';
+create trigger fixtures_latch_started before insert or update on public.fixtures
+  for each row execute function private.latch_fixture_started();
 
 create function private.bet_started(p_bet_id uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
@@ -627,13 +690,15 @@ language sql stable security definer set search_path = '' as $$
            when b.status = 'cancelled' then 'none'
            -- audience: fellow members of the bet's tournament (whatever the sharing switch says), or
            -- S1/S4/A4 readers of a live feed share: in a tournament with the sharer, not blocked either way
-           when not (   (b.tournament_id is not null and private.is_member(b.tournament_id))
-                     or (exists (select 1 from public.shares s
-                                 join public.profile_settings ps on ps.user_id = s.user_id
-                                 where s.bet_id = b.id and s.audience = 'feed'
-                                   and s.revoked_at is null and ps.sharing_enabled)
-                         and private.shares_tournament_with(b.user_id)
-                         and not private.is_blocked_with(b.user_id))) then 'none'
+           -- (review F-1: a tournament bet is for that tournament's members only; a feed share carries practice bets)
+           when not (case when b.tournament_id is not null then private.is_member(b.tournament_id)
+                          else (exists (select 1 from public.shares s
+                                        join public.profile_settings ps on ps.user_id = s.user_id
+                                        where s.bet_id = b.id and s.audience = 'feed'
+                                          and s.revoked_at is null and ps.sharing_enabled)
+                                and private.shares_tournament_with(b.user_id)
+                                and not private.is_blocked_with(b.user_id))
+                     end) then 'none'
            -- a shared practice bet has nothing to hide
            when b.tournament_id is null then 'full'
            -- S2: a tournament bet opens leg by leg
@@ -649,7 +714,8 @@ language sql stable security definer set search_path = '' as $$
   where b.id = p_bet_id;
 $$;
 comment on function private.bet_visibility(uuid) is
-  'S1, S2, S4, A4, T4: the one place that decides how much of a bet the caller may read. full = the bet row, all '
+  'S1, S2, S4, A4, T4: the one place that decides how much of a bet the caller may read. A tournament bet is '
+  'readable by members of that tournament only (review F-1); feed shares matter for practice bets. full = the bet row, all '
   'legs and settlements. partial = a tournament bet some but not all of whose legs have kicked off: the caller may '
   'read the kicked-off legs and the summary from get_visible_bets (stake, status, number of hidden legs), not the '
   'bet row. none (or null for an unknown id) = nothing; before the first kickoff a bet shows only in the '
@@ -742,6 +808,41 @@ create trigger corrections_append_only before update or delete on public.correct
 create trigger bets_keep_tournament_bets before delete on public.bets
   for each row execute function private.forbid_tournament_bet_delete();
 
+-- Review F-13: a refund is tied to a cancelled bet, once, and never more than the stake
+create function private.check_stake_refund() returns trigger
+language plpgsql set search_path = '' as $$
+declare v_bet public.bets%rowtype;
+begin
+  if new.entry_type <> 'stake_refund' then return new; end if;
+  select * into v_bet from public.bets b where b.id = new.bet_id;
+  if not found or v_bet.status <> 'cancelled' or v_bet.tournament_id is distinct from new.tournament_id
+     or v_bet.user_id <> new.user_id or new.amount > v_bet.stake
+     or exists (select 1 from public.ledger_entries l where l.bet_id = new.bet_id and l.entry_type = 'stake_refund') then
+    raise exception 'a stake refund needs a cancelled bet of the same member and tournament, once, at most the stake'
+      using errcode = 'check_violation';
+  end if;
+  return new;
+end;
+$$;
+comment on function private.check_stake_refund() is
+  'T4, review F-13: stake_refund rows are possible only for a cancelled bet, once, up to its stake.';
+create trigger ledger_entries_check_refund before insert on public.ledger_entries
+  for each row execute function private.check_stake_refund();
+
+-- Review F-14: a bet has at least one leg, checked at commit so place_bet can insert both in one transaction
+create function private.check_bet_has_legs() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if not exists (select 1 from public.bet_legs l where l.bet_id = new.id) then
+    raise exception 'a bet needs at least one leg' using errcode = 'check_violation';
+  end if;
+  return null;
+end;
+$$;
+comment on function private.check_bet_has_legs() is 'B1, review F-14: deferred check, a bet row without a leg cannot be committed.';
+create constraint trigger bets_need_a_leg after insert on public.bets
+  deferrable initially deferred for each row execute function private.check_bet_has_legs();
+
 -- Account deletion (A3, decision of 15 Nov)
 create function public.erase_user(p_user_id uuid) returns text
 language plpgsql security definer set search_path = '' as $$
@@ -749,7 +850,14 @@ begin
   if not exists (select 1 from public.profiles p where p.id = p_user_id) then
     return 'not_found';
   end if;
+  -- reports about one of their shares carry a snapshot of their content (review F-7)
+  delete from public.reports r where r.share_id in (select s.id from public.shares s where s.user_id = p_user_id);
   delete from public.shares where user_id = p_user_id;
+  -- review F-4: invite codes they created, or of tournaments they created, stop working; review F-7: no link to them
+  update public.invites i set revoked_at = coalesce(i.revoked_at, now()), created_by = null
+   where i.created_by = p_user_id
+      or i.tournament_id in (select t.id from public.tournaments t where t.creator_id = p_user_id);
+  update public.api_spend_log set user_id = null where user_id = p_user_id;
   delete from public.blocks where blocker_id = p_user_id or blocked_id = p_user_id;
   delete from public.reports where reporter_id = p_user_id or reported_user_id = p_user_id;
   delete from public.assistant_profiles where user_id = p_user_id;
@@ -759,7 +867,7 @@ begin
   delete from public.bets where user_id = p_user_id and tournament_id is null;   -- practice bets, legs, settlements
   delete from public.profile_settings where user_id = p_user_id;
   if exists (select 1 from public.tournament_members m where m.user_id = p_user_id) then
-    update public.profiles set display_name = 'Deleted user', avatar_id = 1, deleted_at = now()
+    update public.profiles set display_name = 'Deleted user', avatar_id = 1, deleted_at = now(), created_at = now()
     where id = p_user_id and deleted_at is null;
     return 'anonymised';
   end if;
@@ -771,7 +879,9 @@ comment on function public.erase_user(uuid) is
   'A3 (decision of 15 Nov): removes a user''s personal data in one transaction — shares, blocks (both directions), '
   'reports by and about them, assistant settings and learned profile, trophies, practice bets, switches and '
   'confirmations. Tournament memberships, tournament bets, their settlements, corrections and every ledger row are '
-  'KEPT untouched; the profile row they point at is blanked to ''Deleted user''. A user who was never in a '
+  'KEPT untouched; the profile row they point at is blanked to ''Deleted user'' (sign-up time too, review F-7). Invite codes '
+  'they created, or of tournaments they created, are revoked (F-4); their assistant spend rows lose the user id; reports '
+  'about their shares are deleted with the snapshot.  A user who was never in a '
   'tournament is removed entirely. Safe to repeat. Server only; it also runs automatically when the auth.users '
   'row is deleted.';
 
@@ -911,11 +1021,16 @@ begin
 
   if v_bet.status = 'cancelled' then
     v_already := true;                       -- a repeated call changes nothing
-  elsif v_bet.origin <> 'app' or v_bet.status <> 'pending' or private.bet_started(v_bet.id) then
+  elsif v_bet.tournament_id is not null and exists (
+          select 1 from public.tournaments t
+           where t.id = v_bet.tournament_id and (t.status = 'closed' or clock_timestamp() >= t.ends_at)) then
+    raise exception 'TOURNAMENT_CLOSED' using errcode = 'restrict_violation',
+      detail = 'A bet in a tournament that has ended or been closed cannot be cancelled (review F-3).';
+  elsif v_bet.origin <> 'app' or v_bet.status <> 'pending' or private.bet_started_now(v_bet.id) then
     raise exception 'BET_LOCKED' using errcode = 'restrict_violation',
       detail = 'A bet can be cancelled only until its first match kicks off.';
   else
-    update public.bets b set status = 'cancelled', cancelled_at = now() where b.id = v_bet.id;
+    update public.bets b set status = 'cancelled', cancelled_at = clock_timestamp() where b.id = v_bet.id;
     update public.shares s set revoked_at = now() where s.bet_id = v_bet.id and s.revoked_at is null;
     if v_bet.tournament_id is not null then
       insert into public.ledger_entries (tournament_id, user_id, entry_type, amount, bet_id, idempotency_key)
@@ -925,7 +1040,7 @@ begin
 
   return query
     select v_bet.id, 'cancelled'::public.bet_status,
-           case when v_bet.tournament_id is not null then v_bet.stake end,
+           case when v_bet.tournament_id is not null and not v_already then v_bet.stake end,
            (select sum(l.amount)::numeric(14,2) from public.ledger_entries l
              where l.tournament_id = v_bet.tournament_id and l.user_id = v_uid),
            v_already;
@@ -933,10 +1048,11 @@ end;
 $$;
 comment on function public.cancel_bet(uuid) is
   'T4 (decision of 15 Nov): the owner of a bet may cancel it until its first leg kicks off by the database clock '
-  '(private.bet_started, the same test that reveals it to others). The bet becomes cancelled, its shares are '
+  '(private.bet_started_now: the same test that reveals it to others, but against the real clock after the member lock is '
+  'held, review F-5). Refused with TOURNAMENT_CLOSED once the tournament is closed or past ends_at (review F-3). The bet becomes cancelled, its shares are '
   'withdrawn, and for a tournament bet the stake comes back as a new stake_refund ledger row; the original stake '
   'row is never touched. After the first kickoff, or once settled, it raises BET_LOCKED. Repeating the call adds '
-  'no second refund. Returns the caller''s balance in that tournament (null for a practice bet).';
+  'no second refund and reports refunded = null (review F-10). Returns the caller''s balance in that tournament (null for a practice bet).';
 
 create function public.get_leaderboard(p_tournament_id uuid)
 returns table (
@@ -1066,6 +1182,7 @@ grant execute on function
   private.bet_started(uuid), private.bet_visibility(uuid), private.can_see_bet(uuid),
   private.can_see_leg(uuid, bigint, timestamptz, public.leg_result)
   to authenticated;
+-- private.leg_started_now / bet_started_now / fixture_has_started are internal: no grant to clients.
 grant execute on function public.get_leaderboard(uuid), public.get_visible_bets(uuid, uuid[]),
   public.cancel_bet(uuid) to authenticated;
 revoke all on function public.erase_user(uuid) from public, anon, authenticated;
@@ -1206,9 +1323,10 @@ create policy settlements_read on public.settlements for select to authenticated
 comment on policy settlements_read on public.settlements is
   'T5, S2: a settlement lists every leg, so it follows the visibility of the whole bet.';
 create policy corrections_read_members on public.corrections for select to authenticated
-  using (private.is_member(tournament_id));
+  using (private.is_member(tournament_id) and private.can_see_bet(bet_id));
 comment on policy corrections_read_members on public.corrections is
-  'T7: every correction is visible to all members of the tournament.';
+  'T7: every correction is visible to all members of the tournament, as far as they may see the bet it is about '
+  '(review F-6: a correction cannot reveal the stake of a hidden bet).';
 
 create policy ledger_read_own on public.ledger_entries for select to authenticated
   using (user_id = (select auth.uid()));
