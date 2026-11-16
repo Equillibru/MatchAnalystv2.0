@@ -3,3 +3,8 @@
 build/
 app/build/
 local.properties
+
+*.keystore
+*.jks
+.env
+.env.*
