@@ -53,13 +53,21 @@ fun AccountScreen() {
     var busy by remember { mutableStateOf(false) }
     var adultAndTerms by remember { mutableStateOf(false) }
     var termsNote by remember { mutableStateOf<String?>(null) }
+    var myPhase by remember { mutableStateOf<MyModelPhase>(MyModelPhase.Loading) }
+    val myModel = remember {
+        MyModelController(context, (context.applicationContext as com.rk.betanalyst.BetAnalystApp).container, api)
+    }
 
     suspend fun loadData() {
         val s = session ?: return
         try {
             profile = api.myProfile(s.userId)
-            fixtures = api.upcomingFixtures()
+            val list = api.upcomingFixtures()
+            fixtures = list
             message = null
+            // My model runs on its own: the shared forecast above never waits for it.
+            myPhase = MyModelPhase.Loading
+            scope.launch { myPhase = myModel.refresh(list) { myPhase = it } }
         } catch (e: SupabaseException) {
             if (e.code == 401) { session = null; store.clear() }
             message = e.message
@@ -146,7 +154,7 @@ fun AccountScreen() {
             } else if (list.isEmpty()) {
                 item { Text("No upcoming matches on the server yet.") }
             } else {
-                items(list, key = { it.id }) { f -> FixtureCard(f) }
+                items(list, key = { it.id }) { f -> FixtureCard(f, myPhase) }
                 item { Text("Bets are priced from the shared forecast.", style = MaterialTheme.typography.bodySmall) }
             }
         }
@@ -154,7 +162,7 @@ fun AccountScreen() {
 }
 
 @Composable
-private fun FixtureCard(f: FixtureWithForecast) {
+private fun FixtureCard(f: FixtureWithForecast, myPhase: MyModelPhase) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("${f.homeName} v ${f.awayName}", style = MaterialTheme.typography.titleSmall)
@@ -167,6 +175,33 @@ private fun FixtureCard(f: FixtureWithForecast) {
                 Text("The same for everyone. Every bet is priced from this.", style = MaterialTheme.typography.bodySmall)
                 Text("Home ${pct(fc.home)}   Draw ${pct(fc.draw)}   Away ${pct(fc.away)}")
                 Text("Over 2.5 goals ${pct(fc.over25)}   Both teams to score ${pct(fc.bttsYes)}")
+                MyModelRow(fc, myPhase, f.id)
+                Text(MyModelText.UNDER_BOTH, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+/** The "My model" row under the shared rows (C27). No Add button, no colour, nothing sent anywhere. */
+@Composable
+private fun MyModelRow(fc: SharedForecast, phase: MyModelPhase, fixtureId: Long) {
+    Text(MyModelText.LABEL, style = MaterialTheme.typography.labelLarge)
+    Text(MyModelText.EXPLAINER, style = MaterialTheme.typography.bodySmall)
+    when (phase) {
+        MyModelPhase.Loading -> Text("...", style = MaterialTheme.typography.bodyMedium)
+        is MyModelPhase.CatchingUp -> Text(MyModelText.catchingUp(phase.n), style = MaterialTheme.typography.bodyMedium)
+        MyModelPhase.Error -> Text(MyModelText.NOT_AVAILABLE, style = MaterialTheme.typography.bodyMedium)
+        is MyModelPhase.Ready -> when (val r = phase.results[fixtureId]) {
+            null, MyModelResult.Unavailable -> Text(MyModelText.NOT_AVAILABLE_FOR_MATCH, style = MaterialTheme.typography.bodyMedium)
+            MyModelResult.NotCovered -> Text(MyModelText.NOT_COVERED, style = MaterialTheme.typography.bodyMedium)
+            MyModelResult.TeamNotMatched -> Text(MyModelText.TEAM_NOT_MATCHED, style = MaterialTheme.typography.bodyMedium)
+            is MyModelResult.Ready -> {
+                val p = r.probs
+                Text("Home ${pct(p.home)}   Draw ${pct(p.draw)}   Away ${pct(p.away)}")
+                Text("Over 2.5 goals ${pct(p.over25)}   Both teams to score ${pct(p.bttsYes)}")
+                if (r.limited) Text(MyModelText.LIMITED, style = MaterialTheme.typography.bodySmall)
+                Text(MyModelText.learnedFrom(phase.learnedFrom), style = MaterialTheme.typography.bodySmall)
+                for (line in MyModelText.disagreements(fc, p)) Text(line, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

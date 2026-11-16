@@ -471,6 +471,37 @@ class MlEngine(
         return "UNK|$n"
     }
 
+    /**
+     * v2: the model's competition code for a code, alias, provider key or name, or null when the model does not know it
+     * (unknown names would otherwise silently use the generic "UNK" level). Read-only.
+     */
+    @Synchronized
+    fun knownCompetition(code: String): String? {
+        val c = canonicalComp(code)
+        return if (c == "UNK") null else c
+    }
+
+    /**
+     * v2: conservative team lookup for "My model". Returns the key only when the name matches a team the model already
+     * holds exactly (same normalised name) or through the alias table; never by fuzzy similarity and never a new
+     * cold-start key. Null means "not sure": the caller shows "My model could not match one of these teams".
+     */
+    @Synchronized
+    fun resolveTeamExact(name: String, competition: String): String? {
+        val hp = hintPool(competition) ?: return null
+        val n = MlNames.normalize(name)
+        if (n.isEmpty()) return null
+        val key = "$hp|$n"
+        if (teams.containsKey(key)) return key
+        val cands = aliases[n] ?: return null
+        val hits = cands.filter { poolOf(it) == hp && teams.containsKey(it) }.distinct()
+        return if (hits.size == 1) hits[0] else null
+    }
+
+    /** v2: true when a settled match with this id was already learned from (duplicates are ignored by [update]). */
+    @Synchronized
+    fun hasSeen(matchId: String): Boolean = seenSet.contains(matchId)
+
     // ------------------------------------------------------------------ public API
     /**
      * Predict a fixture.

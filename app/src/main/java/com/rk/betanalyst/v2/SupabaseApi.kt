@@ -41,6 +41,10 @@ data class FixtureWithForecast(
     val homeName: String,
     val awayName: String,
     val forecast: SharedForecast?,
+    // v2 "My model": what the on-device model needs to map this fixture. Defaults keep older callers valid.
+    val competitionInfo: ServerCompetition? = null,
+    val stage: String? = null,
+    val odds: ServerOdds? = null,
 )
 
 /** Pure parsers, unit-tested without Android. */
@@ -81,7 +85,71 @@ object SupabaseParsers {
     fun fixtureIds(fixturesBody: String): List<Long> =
         json.parseToJsonElement(fixturesBody).jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content.toLong() }
 
-    fun parseFixtures(fixturesBody: String, forecastsBody: String): List<FixtureWithForecast> {
+    private fun str(e: JsonElement?): String? = (e as? JsonPrimitive)?.contentOrNull
+
+    fun parseCompetition(e: JsonElement?): ServerCompetition? {
+        val o = e as? JsonObject ?: return null
+        return ServerCompetition(
+            name = str(o["name"]) ?: "",
+            footballDataCode = str(o["football_data_code"]),
+            oddsSportKey = str(o["odds_api_sport_key"]),
+            pilotStatus = str(o["pilot_status"]),
+        )
+    }
+
+    /** `odds_snapshots.prices` of the derived 'market' row: odds, same shape as any bookmaker row. */
+    fun parseOddsPrices(prices: JsonElement?, fetchedAt: String?, lastSeenAt: String?): ServerOdds? {
+        val p = prices as? JsonObject ?: return null
+        fun num(e: JsonElement?): Double? = (e as? JsonPrimitive)?.doubleOrNull
+        val mr = p["match_result"] as? JsonObject
+        val tg = (p["total_goals"] as? JsonObject)?.get("2.5") as? JsonObject
+        return ServerOdds(
+            home = num(mr?.get("1")), draw = num(mr?.get("X")), away = num(mr?.get("2")),
+            over25 = num(tg?.get("over")), under25 = num(tg?.get("under")),
+            fetchedAt = fetchedAt, lastSeenAt = lastSeenAt,
+        )
+    }
+
+    /**
+     * Rows of `odds_snapshots` (bookmaker = market), newest first. Keeps one per fixture: the newest, or when
+     * [kickoffByFixture] is given the newest fetched at or before that fixture's kickoff (the pre-match price).
+     */
+    fun parseMarketOdds(body: String, kickoffByFixture: Map<Long, String>? = null): Map<Long, ServerOdds> {
+        val out = LinkedHashMap<Long, ServerOdds>()
+        for (e in json.parseToJsonElement(body).jsonArray) {
+            val o = e.jsonObject
+            val fid = o["fixture_id"]?.jsonPrimitive?.content?.toLongOrNull() ?: continue
+            if (out.containsKey(fid)) continue
+            val fetched = str(o["fetched_at"])
+            val ko = kickoffByFixture?.get(fid)
+            if (ko != null && fetched != null) {
+                val ok = try { java.time.OffsetDateTime.parse(fetched).toInstant() <= java.time.OffsetDateTime.parse(ko).toInstant() }
+                         catch (ex: Exception) { false }
+                if (!ok) continue
+            }
+            parseOddsPrices(o["prices"], fetched, str(o["last_seen_at"]))?.let { out[fid] = it }
+        }
+        return out
+    }
+
+    /** Finished fixtures with a score. Rows without both goals are dropped. */
+    fun parseSettled(body: String): List<SettledFixture> =
+        json.parseToJsonElement(body).jsonArray.mapNotNull { e ->
+            val o = e.jsonObject
+            val hg = (o["home_goals"] as? JsonPrimitive)?.doubleOrNull?.toInt() ?: return@mapNotNull null
+            val ag = (o["away_goals"] as? JsonPrimitive)?.doubleOrNull?.toInt() ?: return@mapNotNull null
+            SettledFixture(
+                id = o["id"]!!.jsonPrimitive.content.toLong(),
+                kickoffAt = o["kickoff_at"]!!.jsonPrimitive.content,
+                competition = parseCompetition(o["competition"]),
+                homeName = ((o["home"] as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull) ?: return@mapNotNull null,
+                awayName = ((o["away"] as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull) ?: return@mapNotNull null,
+                homeGoals = hg, awayGoals = ag,
+                stage = str(o["stage"]), scoreBasis = str(o["score_basis"]),
+            )
+        }
+
+    fun parseFixtures(fixturesBody: String, forecastsBody: String, odds: Map<Long, ServerOdds> = emptyMap()): List<FixtureWithForecast> {
         val forecasts = json.parseToJsonElement(forecastsBody).jsonArray
             .map { parseForecast(it.jsonObject) }.associateBy { it.fixtureId }
         return json.parseToJsonElement(fixturesBody).jsonArray.map { e ->
@@ -94,6 +162,9 @@ object SupabaseParsers {
                 homeName = (o["home"] as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull ?: "Home",
                 awayName = (o["away"] as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull ?: "Away",
                 forecast = forecasts[id],
+                competitionInfo = parseCompetition(o["competition"]),
+                stage = str(o["stage"]),
+                odds = odds[id],
             )
         }
     }
@@ -175,7 +246,7 @@ class SupabaseApi(private val store: SessionStore) {
     /** Upcoming fixtures plus the current shared ('blend') forecast, both read under row-level security. */
     suspend fun upcomingFixtures(limit: Int = 30): List<FixtureWithForecast> {
         val fUrl = base("/rest/v1/fixtures").newBuilder()
-            .addQueryParameter("select", "id,kickoff_at,status,competition:competitions(name),home:teams!home_team_id(name),away:teams!away_team_id(name)")
+            .addQueryParameter("select", FIXTURE_SELECT)
             .addQueryParameter("kickoff_at", "gte.${Instant.now()}")
             .addQueryParameter("order", "kickoff_at.asc")
             .addQueryParameter("limit", limit.toString()).build()
@@ -187,6 +258,41 @@ class SupabaseApi(private val store: SessionStore) {
             .addQueryParameter("kind", "eq.blend")
             .addQueryParameter("fixture_id", "in.(${ids.joinToString(",")})").build()
         val forecasts = authed { get(cUrl, it) }
-        return SupabaseParsers.parseFixtures(fixtures, forecasts)
+        val odds = try { marketOdds(ids, null) } catch (e: Exception) { emptyMap() } // optional input of My model only
+        return SupabaseParsers.parseFixtures(fixtures, forecasts, odds)
+    }
+
+    /** The derived 'market' odds rows (read only), in batches. [kickoffs] picks the pre-match row for finished fixtures. */
+    suspend fun marketOdds(ids: List<Long>, kickoffs: Map<Long, String>?): Map<Long, ServerOdds> {
+        val out = LinkedHashMap<Long, ServerOdds>()
+        for (batch in ids.chunked(80)) {
+            val url = base("/rest/v1/odds_snapshots").newBuilder()
+                .addQueryParameter("select", "fixture_id,prices,fetched_at,last_seen_at")
+                .addQueryParameter("bookmaker", "eq.market")
+                .addQueryParameter("fixture_id", "in.(${batch.joinToString(",")})")
+                .addQueryParameter("order", "fetched_at.desc").build()
+            out.putAll(SupabaseParsers.parseMarketOdds(authed { get(url, it) }, kickoffs))
+        }
+        return out
+    }
+
+    /** Finished fixtures (90-minute score) kicked off after [afterIso], oldest first. Read only, for the on-phone model. */
+    suspend fun finishedFixtures(afterIso: String, limit: Int): List<SettledFixture> {
+        val url = base("/rest/v1/fixtures").newBuilder()
+            .addQueryParameter("select", SETTLED_SELECT)
+            .addQueryParameter("status", "eq.finished")
+            .addQueryParameter("home_goals", "not.is.null")
+            .addQueryParameter("away_goals", "not.is.null")
+            .addQueryParameter("kickoff_at", "gt.$afterIso")
+            .addQueryParameter("order", "kickoff_at.asc")
+            .addQueryParameter("limit", limit.toString()).build()
+        return SupabaseParsers.parseSettled(authed { get(url, it) })
+    }
+
+    companion object {
+        private const val COMP = "competition:competitions(name,football_data_code,odds_api_sport_key,pilot_status)"
+        private const val TEAMS = "home:teams!home_team_id(name),away:teams!away_team_id(name)"
+        const val FIXTURE_SELECT = "id,kickoff_at,status,stage,$COMP,$TEAMS"
+        const val SETTLED_SELECT = "id,kickoff_at,stage,home_goals,away_goals,score_basis,$COMP,$TEAMS"
     }
 }
