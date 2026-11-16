@@ -60,17 +60,19 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Install the fixed debug signing key (so each build installs over the last)
-        # AGP signs debug builds with ~/.android/debug.keystore and only creates one when it is missing.
         # The owner's Android Studio debug keystore is stored as the secret DEBUG_KEYSTORE_BASE64.
-        # Without the secret (for example a pull request from a fork) a fresh key is generated as before.
+        # app/build.gradle.kts reads its path from DEBUG_KEYSTORE_FILE. Without the secret (for example
+        # a pull request from a fork) the default throwaway debug key is used as before.
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            mkdir -p "$HOME/.android"
-            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
-            chmod 600 "$HOME/.android/debug.keystore"
-            echo "Fixed debug keystore installed."
+            KS="$RUNNER_TEMP/debug.keystore"
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > "$KS"
+            chmod 600 "$KS"
+            echo "DEBUG_KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
+            echo "Fixed debug keystore installed. Its public certificate fingerprint:"
+            keytool -list -v -keystore "$KS" -storepass android -alias androiddebugkey | grep -i "SHA256" || echo "::warning::Could not read the keystore with the standard debug password and alias."
           else
             echo "::warning::DEBUG_KEYSTORE_BASE64 is not available; this APK is signed with a throwaway key and will not install over an existing app."
           fi

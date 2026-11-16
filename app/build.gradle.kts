@@ -16,6 +16,19 @@ android {
         versionCode = 4
         versionName = "1.3"
     }
+    signingConfigs {
+        // Automated builds pass the owner's fixed debug keystore through DEBUG_KEYSTORE_FILE so every
+        // build installs over the last. Without it (Android Studio, forks) the default debug key is used.
+        getByName("debug") {
+            val fixedKeystore = System.getenv("DEBUG_KEYSTORE_FILE")
+            if (!fixedKeystore.isNullOrBlank() && file(fixedKeystore).exists()) {
+                storeFile = file(fixedKeystore)
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = false
