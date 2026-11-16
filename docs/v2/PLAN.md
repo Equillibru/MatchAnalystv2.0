@@ -42,7 +42,7 @@ No phase starts until the previous gate is passed on the owner's phone.
 
 ## Project manager backlog
 
-- [ ] Phase 0 gate (changed 16 Nov, pilot on free data): owner adds the existing free keys as secrets and runs the data check with limit 100; PM reads the report and fixes the pilot's competition list.
+- [ ] Phase 0 gate (changed 16 Nov, pilot on free data): the owner installs the automated build over the app on the phone and confirms data is kept. Build 43847881886 on main is green and signed with the fixed key. The API-Football data check is deferred to the subscription decision at the end of phase 2; the pilot's competitions are those v1.3 already serves from free sources.
 - [x] Signing: secret `DEBUG_KEYSTORE_BASE64` added by the owner 16 Nov; workflow installs it before the build.
 - [ ] Backend fixes before phase 2 (REVIEW_P0.md B-1, B-2, B-3) and the 15 Nov decisions in PRD.md.
 - [ ] Bring UX, Backend and QA documents in line with the 15 Nov decisions.
