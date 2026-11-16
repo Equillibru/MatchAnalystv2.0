@@ -1,70 +1,87 @@
-# QA and Security — phase 0 handoff
+# QA and Security — handoff
 
-Branch `v2/p0-qa-security`. Written 13–15 Nov 2026. Work was interrupted twice by a usage limit and
-resumed in the same workspace; `main` (PRD update `e8018fe`: M6, practice bets, trophy prizes,
-sharing switch) was merged in before the threat model and test plan were written.
+Branch `v2/p1-qa-align`, from `main` at `611621b`. Written 16 Nov 2026 (phase 1, round 2). This replaces the phase 0
+handoff; the phase 0 content (baseline audit, secret scan, `scan-apk.sh`, the jvm-check run) is unchanged and still
+holds as described in `BASELINE_AUDIT.md` and `REVIEW_P0.md`.
+
+**Changed on 16 Nov**
+
+- New `REVIEW_P1_R1.md`: adversarial review of the round 1 backend changes, plus review of the signing workflow.
+- `THREAT_MODEL.md` and `TEST_PLAN.md` brought in line with the decisions of 15 and 16 Nov (each has its own
+  "Changed on 16 Nov" list at the top).
+- Phase 0 findings B-1, B-2, B-3, B-4 confirmed fixed; five new medium findings (F-1 to F-5) and nine low ones.
+- Open questions of the threat model: three answered by decisions, six new.
 
 ## What was done
 
 | File | Content |
 |---|---|
-| `BASELINE_AUDIT.md` | Security review of v1.3 with file and line references; 12 findings (0 high, 2 medium, 10 low); secret scan method and result |
-| `THREAT_MODEL.md` | Assets, actors, 5 design rules, 18 threats with mitigations mapped to requirement ids and phases, what matters only at public release, 11 open questions |
-| `TEST_PLAN.md` | Checks, runner and evidence for each phase gate; the "no key in the built app" procedure; the 21-step three-account tournament script |
-| `scan-apk.sh` | The APK key scan used by test 1-3 |
+| `REVIEW_P1_R1.md` | Verdict; what was run; what held; 14 findings F-1 to F-14 with ratings and line references; what stays untested; fix order; signing workflow review with 9 recommendations |
+| `THREAT_MODEL.md` | Google-only sign-in; cancel threats and the "started must be permanent" rule (T2); stale stored odds in the pilot (T4); T5 rewritten for per-leg reveal, count-only placeholder and one leaderboard; creator-less tournaments (T6, T8); status of the signing secret (T11); pilot quota (T14); anonymised deletion with what it leaves behind (T15); practice-bet cancel (T18); questions 9 to 14 |
+| `TEST_PLAN.md` | Standing checks S-5, S-6; phase 1 rewritten (Google, anonymised deletion, signing, new 1-16 backend suite on the deployed project, 1-17 stale odds shown); phase 2 rewritten (2-15 cancel, 2-16 per-leg reveal, 2-17 stale odds, 2-18 postponed, 2-19 creator-less); three-account script rewritten to 36 steps; phase 3 reveal checks adjusted; seven checks tagged "after pilot" |
 
-No app, build or tool code was changed.
+No backend, app, build or workflow file was changed.
 
 ## What was verified, and how
 
-- **Baseline tests — observed.** At commit `38ffa50`, in `/home/claude/wt/qa`:
-  `WORK=/tmp/qa-scratch/jvm-check bash tools/jvm-check/run.sh`
-  The script downloaded `kotlin_jupyter_kernel-0.19.0.944` from PyPI (bundled Kotlin 2.3.10-RC
-  jars) with `pip download`; no extra install was needed. Java was OpenJDK 21.0.12. Output: one
-  compiler warning (`ApiFootballClient.kt:209`, redundant `else`) and the line
-  **`TESTS: 96 passed, 0 failed`**. Took about 46 seconds. The source has 96 `@Test` annotations in
-  13 test classes, so every test ran. Log: `/tmp/qa-scratch/run1.log` (not committed). The run was
-  not repeated after merging `e8018fe`, which changed only `docs/v2/PRD.md`.
-  What this covers: core, engine, engine/ml, data/remote, data mappers. It does not cover `ui/`,
-  `work/`, `ai/`, the Room repositories or anything Android. The run uses stand-ins for JUnit, Room
-  and OkHttp (`tools/jvm-check/stubs/`), so it is not the same as `gradlew test`.
-- **Audit — by reading.** Every file and line cited in `BASELINE_AUDIT.md` was read in this
-  workspace. Searches over `app/src` for logging calls, key use, TLS overrides and cleartext URLs
-  were run with `grep` and their full output read.
-- **Secret scan — by running.** Pattern scan over all tracked files and all blobs in history;
-  0 key-format matches, 0 assignment matches, 18 hex-string matches all inspected and benign.
-  Details in the audit, section 7. **No secret found.**
-- **`scan-apk.sh` — by running, on synthetic archives only**: clean archive passes; planted 8-bit
-  and 16-bit strings are found; an anon-role token passes; a service-role token fails.
+All on a throwaway local PostgreSQL 16 (cluster in `/tmp/qa2-scratch/pg`, not committed), stub of Supabase's roles
+and `auth` schema, migration at `611621b`.
+
+- **Existing suites, run:** `01_rls_smoke.sql` printed `ALL CHECKS PASSED: 86 checks`; `02_decisions_15nov.sql`
+  printed `RESULT: passed 73, failed 0`.
+- **Own hostile queries, run** as a tournament member, a non-member who shares another tournament with the sharer,
+  `anon` and `service_role` (list and observed output in `REVIEW_P1_R1.md` sections 1 to 3): reveal at the exact
+  kickoff instant, hidden-stake differential hash (equal for 100 and 400, different for the owner), cancel in
+  eight situations plus a two-session race, append-only for every role including TRUNCATE and cascade, about twenty
+  client writes, the full deletion path through `auth.users` with a scan of every uuid and text column for the
+  deleted user, creator-less behaviour, a transaction held open across a kickoff.
+- **Signing workflow, read** (`android.yml` at `1797c3c`, `build.gradle.kts`, `.gitignore`), plus a pattern scan of
+  all tracked files for secrets: none found.
+- **Documents, edited and cross-checked** against the PRD decisions table, HANDOVER section 4, the backend handoff
+  and the migration. Step and check numbers in the test plan were checked by hand after the rewrite.
 
 ## What is not verified
 
-- Nothing was built or run on Android. No real APK was scanned.
-- Runtime behaviour in the audit is inferred from source: whether an OkHttp exception message can
-  contain the Odds API URL (F3); device-to-device transfer behaviour with `allowBackup=false`.
-- Dependency versions (F11) were not checked against any release list or advisory source. The one
-  web search made (EncryptedSharedPreferences deprecation) returned article titles only.
-- Every statement in the threat model about Supabase and GitHub Actions behaviour is from general
-  knowledge and marked "(unverified)": free-tier backups and pausing, email rate limits, realtime
-  and row rules, anon key design, environment protection on a private free repository, log masking.
-- The threat model reviews a design. No schema, access rule, server function or workflow existed
-  to test. The test plan's Part B (16-bit exact-value check) is untested shell.
-- Other agents' phase 0 output (schema draft, screen flows, workflows, data report) was not
-  reviewed: it was out of bounds for this task. Test plan items 0-9 to 0-12 are that review.
+- Nothing ran on Supabase. Untested: real JWTs and `auth.uid()`, which schemas the API exposes (the `private` helpers
+  are executable by every signed-in user), Supabase default grants, whether the `auth.users` delete trigger fires and
+  is permitted, the `postgres` role's power over triggers, realtime.
+- Server functions that do not exist yet (`place_bet`, settle, close, share, copy, correct, report, join) were not
+  reviewed; threat model statements about them are requirements.
+- The review ran each attack once by hand. No load, no more than two concurrent sessions. The hostile queries are
+  scripts in `/tmp/qa2-scratch/q` and were **not committed** (write area is `docs/v2/qa/` only). Test 1-16 asks
+  the Backend agent to turn them into a test file; I can supply the SQL if the project manager wants it kept in
+  the repository.
+- The workflow was read, not run; the claim that masking does not match re-encoded secrets and that environment
+  branch rules work on a free private repository are general knowledge, marked as such.
+- The test plan's new checks, like the old ones, have never been executed. The new script has not been walked
+  through by a person.
+- Provider behaviour in the pilot (how stale the free odds will be, whether the free plans carry images) is unknown
+  until Model and Data run against the live feeds.
 
-## Things someone else needs to fix or decide
+## For others to fix or decide
 
-1. `tools/jvm-check/run.sh` exits 0 even when tests fail, because its last command is a pipeline
-   ending in `grep`. Any workflow using it must check for the line `TESTS: N passed, 0 failed`, or
-   the script should end with a test on that line. Not changed here (outside my write area).
-2. Version catalog (`agp 9.1.1`, `kotlin 2.2.10`, Gradle 9.3.1) does not match `HANDOFF.md`
-   ("AGP 8.13.2") or the jvm-check comment ("2.0.20"). The first automated build will show whether
-   it resolves.
-3. Audit F1: v1.3's research parser lets "missing players" and "coach change" from Claude's web
-   research alter numbers without a source check or the ±0.05 cap. v2's analyst must not inherit it.
-4. Audit F8: a stable signing key as a repository secret before any friend installs a build.
-5. `.gitignore` should gain `.env*`, `*.jks`, `*.keystore` before phase 1.
-6. The 11 open questions at the end of `THREAT_MODEL.md` (visibility time for multi-match bets,
-   leaderboard before kickoff, creator voiding own bets, exposure limits on model-priced bets,
-   image hosting, export storage, and others).
-7. Owner: confirm two-factor authentication on GitHub, Google and the backend account.
+1. **Backend:** F-1 to F-5 before `place_bet` and `join_tournament` are written; then F-6, F-13, F-10, F-7, F-11, F-9
+   (`REVIEW_P1_R1.md` section 6). Each needs a failing test first.
+2. **Project manager, `android.yml` and `build.gradle.kts`** (not edited by me): fail on `main` when the signing secret
+   is missing; compare the printed certificate with `06f8981a...`; delete the keystore in a last step; pin
+   `setup-android` and `setup-gradle` by hash; fail in Gradle when the keystore path is set but missing; add
+   `*.keystore`, `*.jks`, `.env*` to `.gitignore` (still absent). Section 7 of the review has all nine.
+3. **Mobile:** stop returning or relying on `id` columns of legs and ledger rows (F-11); expect `refunded` to be 0
+   on a repeated cancel (F-10).
+4. `tools/jvm-check/run.sh` still exits 0 on failure (phase 0 item 1); unchanged and not in my area.
+
+## Open questions
+
+For the owner (through the project manager):
+
+1. Should a feed share ever carry a tournament bet to someone outside that tournament? Recommended: no (F-1).
+2. Is it acceptable that a member who saw a user's id earlier can match it to the deleted account, or must members
+   get a per-tournament pseudonym (F-8)?
+3. What happens to bets still waiting on a later match when a tournament closes: voided and refunded, or left (F-3)?
+4. Which maximum age of a stored bookmaker price refuses a bet in the pilot, given 500 odds credits a month?
+5. A dedicated app signing key before friends install, or keep the Android Studio debug key for now?
+6. Lock margin before kickoff (for example one minute)?
+
+For the threat model's older questions (creator voiding own bets, exposure limits for model-priced bets, assistant
+design, image hosting, export storage, tie-breaks, blocks, two-factor authentication) see section 7 of
+`THREAT_MODEL.md`; none was answered in this round.
