@@ -47,7 +47,7 @@ State on 16 Nov 2026. See `HANDOVER.md` for the full picture.
 - [x] Phase 0 gate passed 16 Nov: `main` builds green, the automated APK is signed with the owner's
       key, and the owner installed it over his app with his data intact.
 - [x] Handover document written: `docs/v2/HANDOVER.md`. Keep it current at every gate.
-- [ ] Phase 1, round 1 (two agents): Backend fixes B-1, B-2, B-3 and the 15 Nov decisions in schema,
+- [x] Phase 1, round 1 (done 16 Nov, merged; backend tests 86 + 73 pass on local PostgreSQL): Backend fixes B-1, B-2, B-3 and the 15 Nov decisions in schema,
       tests and contract; Product and UX brings `ux/` in line with the 15 and 16 Nov decisions.
 - [ ] Phase 1, round 2: Backend and Model agree the scoreline grid and forecast shapes; Model plans the
       pilot's free-data server job (competitions, request budget); QA updates test plan and threat model.

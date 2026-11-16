@@ -106,14 +106,15 @@ on Supabase. The app is still v1.3 in behaviour.
   statistics, no saves or offsides markets, thinner match analysis. The subscription is decided at
   the end of phase 2, and the data check runs then.
 
-**Documents not yet brought in line with the 15 and 16 Nov decisions:** `ux/` (email sign-in,
-cancel, reveal), `backend/` (schema, contract, deletion, reveal, leaderboard), `qa/` (test plan,
-threat model). This is the first task of phase 1.
+**Update, 16 Nov evening:** `ux/` and `backend/` now reflect the 15 and 16 Nov decisions (branches
+`v2/p1-ux-decisions` and `v2/p1-backend-fixes`, merged). B-1, B-2 and B-3 are fixed in the schema;
+`backend/supabase/tests/01_rls_smoke.sql` (86 checks) and `02_decisions_15nov.sql` (73 checks) pass on a
+local PostgreSQL, re-run by the project manager. Still to align: `qa/` (test plan, threat model). The
+UX open questions OQ-33 to OQ-39 and the backend handoff's "for the owner to confirm" list await the owner.
 
 ## 5. Next steps, in order
 
-1. Bring `ux/`, `backend/` and `qa/` in line with the 15 and 16 Nov decisions; fix B-1, B-2, B-3 in
-   the schema and extend the smoke test to prove each fix.
+1. Done 16 Nov for `ux/` and `backend/`. Remaining: bring `qa/` in line.
 2. Agree in writing, between Backend and Model, the shape of the stored scoreline grid and of a
    forecast row, and the margin formula. Record it in `backend/API_CONTRACT.md`.
 3. Write the phase 1 task breakdown for the pilot into `PLAN.md`: which competitions the free
