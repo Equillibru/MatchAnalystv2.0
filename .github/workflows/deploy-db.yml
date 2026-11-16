@@ -1,0 +1,37 @@
+# Bet Analyst v2: apply the database migration to the Supabase project.
+# Manual trigger only, and only from main (a run from another branch would run that branch's code with the database secret).
+# Needs the repository secret SUPABASE_DB_URL (Postgres connection string, session pooler, from the Supabase Connect dialog).
+# The string is passed as an environment variable of the one step and is never printed.
+name: Deploy database (Supabase migration)
+
+on:
+  workflow_dispatch:
+    inputs:
+      reset:
+        description: "Type yes to DROP and recreate the public and private schemas first (wipes all app data). Default: no"
+        required: true
+        default: "no"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-db
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apply migrations and check
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          RESET: ${{ inputs.reset }}
+        run: |
+          if [ -z "$DB_URL" ]; then echo "The repository secret SUPABASE_DB_URL is not set."; exit 1; fi
+          case "$RESET" in yes|no) ;; *) echo "reset must be yes or no"; exit 1;; esac
+          bash backend/supabase/deploy/apply.sh

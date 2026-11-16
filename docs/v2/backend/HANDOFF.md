@@ -1,3 +1,30 @@
+# Backend — handoff (deploy workflow, 17 Nov)
+
+Branch `v2/p1-backend-deploy`. Adds `.github/workflows/deploy-db.yml` (manual, main only, secret `SUPABASE_DB_URL`) and
+`backend/supabase/deploy/apply.sh`. The script was run locally against the stub database: fresh apply (post-check passed:
+29 tables, 0 without RLS, 32 policies, 0 unintended write grants), rerun (skips, nothing reapplied), schema present but
+unrecorded (refused, nothing changed), `reset = yes` (rebuilt), changed file after apply (refused), wrong database (refused
+in pre-flight), RLS switched off on one table (post-check fails, exit 1). The workflow itself was not run (needs the secret and GitHub).
+
+**What the migration needs from the hosted project, compared with the local stub** (read, not run on Supabase):
+- Roles `anon`, `authenticated`, `service_role`: exist on every Supabase project. The script refuses if any is missing.
+- `auth.uid()` and `auth.users`: exist (real ones). The stub's `auth.uid()` reads `request.jwt.claim.sub`; the real one reads the JWT
+  claim of the API request: same name, same use. Untested on Supabase: the real claim handling.
+- Triggers on `auth.users` (`on_auth_user_created`, `on_auth_user_deleted`): Supabase documents this for the `postgres` role, which the
+  connection string uses; if the connection user is not allowed, the apply stops with a permission error (the run is one transaction, nothing is half applied).
+- `gen_random_uuid()` is built in (PostgreSQL 13+). `nulls not distinct` (forecast rerun key) needs PostgreSQL 15+: Supabase projects are 15 or 17.
+- No extension is created or required. No `pg_cron`, `pg_net` or `pgcrypto`. Scheduling stays in GitHub Actions.
+- `create schema private`: fine; Supabase exposes only `public` (and `graphql_public`) through the data API by default. Keep it that way
+  (the `private` helpers are executable by signed-in users). Check Settings > API > Exposed schemas after deploy.
+- The migration revokes all rights on public tables from `anon` and `authenticated` and grants back only the listed ones; Supabase's
+  default grants in `public` are removed that way. `service_role` keeps its default rights on tables created by `postgres`.
+- Reset (`reset = yes`) drops and recreates `public` and `private` only; it re-grants `service_role` default rights on the new `public`.
+  Extensions installed in `public` would be dropped (a fresh project has none there).
+- Not in the migration: Google sign-in, the API URL and keys, any admin row in `admins` (added by hand), seed data (`model_params`,
+  competitions): the first model/ingest run must insert them.
+
+---
+
 # Backend — handoff (phase 1, round 3)
 
 Branch `v2/p1-backend-r3`. Round 3 adds the money functions. Rounds 2 and 1 follow below.
