@@ -23,7 +23,7 @@ create type public.market_type as enum
   ('match_result', 'double_chance', 'total_goals', 'btts', 'goalkeeper_saves', 'offsides');
 create type public.fixture_status as enum
   ('scheduled', 'live', 'finished', 'postponed', 'cancelled', 'abandoned');
-create type public.forecast_kind as enum ('model', 'market', 'blend', 'shadow');
+create type public.forecast_kind as enum ('model', 'market', 'blend', 'shadow', 'on_device');
 create type public.tournament_status as enum ('open', 'closed');
 create type public.staking_rule as enum ('none', 'min_share_until_threshold');
 create type public.member_role as enum ('creator', 'member');
@@ -121,15 +121,22 @@ create table public.competitions (
   is_international boolean not null default false,
   image_url        text,
   has_count_stats  boolean not null default false,
-  is_active        boolean not null default true
+  is_active        boolean not null default true,
+  odds_api_sport_key text,
+  football_data_code text,
+  pilot_status     text check (pilot_status in ('in', 'limited', 'out'))
 );
 comment on table public.competitions is
   'M1: the covered competitions (22 at launch). has_count_stats marks leagues where saves/offsides '
-  'statistics are reliable enough to offer count markets (prediction system section).';
+  'statistics are reliable enough to offer count markets (prediction system section). CR-5: odds_api_sport_key and '
+  'football_data_code are the provider keys the ingest job uses (api_football_id is null for most pilot rows); '
+  'pilot_status says whether the competition is in, limited or out of the pilot.';
 
 create table public.teams (
   id               integer generated always as identity primary key,
   api_football_id  integer unique,
+  football_data_id integer unique,
+  odds_api_name    text,
   name             text not null,
   short_name       text,
   country          text,
@@ -139,11 +146,12 @@ create table public.teams (
 );
 comment on table public.teams is
   'M1, M6: teams. image_url is the club badge or country flag from the data feed; null means the '
-  'app shows the neutral placeholder.';
+  'app shows the neutral placeholder. CR-5: football_data_id and odds_api_name are the pilot ingest keys.';
 
 create table public.fixtures (
   id                 bigint generated always as identity primary key,
   api_football_id    bigint unique,
+  football_data_id   bigint unique,
   odds_api_id        text,
   competition_id     integer not null references public.competitions (id),
   season             text,
@@ -155,6 +163,8 @@ create table public.fixtures (
   home_goals         smallint check (home_goals >= 0),
   away_goals         smallint check (away_goals >= 0),
   match_stats        jsonb,
+  result_source      text,
+  score_basis        text check (score_basis in ('regular_time', 'unverified')),
   finished_at        timestamptz,
   started_at         timestamptz,
   result_fetched_at  timestamptz,
@@ -166,7 +176,10 @@ comment on table public.fixtures is
   'bet visibility (S2), always against the database clock (private.leg_started); a postponed fixture has not kicked off. T5: home_goals/away_goals are the '
   '90-minute result used for settlement; match_stats carries per-team counts (saves, offsides) for count markets. '
   'started_at (review F-2) is a latch set by trigger the first time the fixture is seen as kicked off; once set it '
-  'never clears, so moving kickoff_at later or flagging the match postponed afterwards cannot hide a leg again.';
+  'never clears, so moving kickoff_at later or flagging the match postponed afterwards cannot hide a leg again. '
+  'CR-5: football_data_id and odds_api_id (unique when set) are the pilot ingest keys; result_source says where the '
+  'score came from and score_basis whether it is a verified 90-minute (regular_time) score.';
+create unique index fixtures_odds_api_id_key on public.fixtures (odds_api_id) where odds_api_id is not null;
 create index fixtures_kickoff_idx on public.fixtures (kickoff_at);
 create index fixtures_competition_kickoff_idx on public.fixtures (competition_id, kickoff_at);
 create index fixtures_unsettled_idx on public.fixtures (status, kickoff_at) where status <> 'finished';
@@ -174,19 +187,113 @@ create index fixtures_unsettled_idx on public.fixtures (status, kickoff_at) wher
 create table public.odds_snapshots (
   id            bigint generated always as identity primary key,
   fixture_id    bigint not null references public.fixtures (id) on delete cascade,
-  source        text not null check (source in ('api_football', 'the_odds_api')),
+  source        text not null check (source in ('api_football', 'the_odds_api', 'derived')),
   bookmaker     text not null,
   prices        jsonb not null,
   prices_hash   text not null,
   fetched_at    timestamptz not null default now(),
   last_seen_at  timestamptz not null default now(),
-  is_closing    boolean not null default false
+  is_closing    boolean not null default false,
+  basis         text check (basis in ('pinnacle', 'median')),
+  check ((bookmaker = 'market') = (source = 'derived')),
+  check ((bookmaker = 'market') = (basis is not null))
 );
 comment on table public.odds_snapshots is
   'M1: bookmaker odds with fetch time and source. One row per fixture, source and bookmaker each time the '
   'prices change (prices_hash); an unchanged fetch only moves last_seen_at, which keeps the table small '
-  'on the free tier. T4: a bet leg priced from the bookmaker points at the snapshot used.';
+  'on the free tier. T4: a bet leg priced from the bookmaker points at the snapshot used. CR-7: bookmaker is the '
+  'provider''s bookmaker key, plus one derived series per fixture, bookmaker = ''market'' (source ''derived''): the '
+  'de-vigged Pinnacle prices when the response has Pinnacle, else the median of the other bookmakers; basis says which. '
+  'The blend and scoring use that row. Freshness (CR-7): odds_are_fresh(fixture) is false when the newest market row '
+  'was last seen more than model_params freshness_hours ago; such a fixture is not bettable.';
 create index odds_snapshots_fixture_idx on public.odds_snapshots (fixture_id, fetched_at desc);
+
+create table public.model_params (
+  version     text primary key,
+  created_at  timestamptz not null default now(),
+  params      jsonb not null check (jsonb_typeof(params) = 'object'
+                and params ?& array['blend_weight', 'rho', 'max_goals', 'margin', 'freshness_hours']),
+  note        text
+);
+comment on table public.model_params is
+  'CR-4: versioned model parameters (blend_weight, rho, max_goals, margin, freshness_hours). Append-only: a change '
+  'is a new version; forecasts keep the params_version they were made with. Readable by every signed-in user, '
+  'written by the service role only. margin duplicates app_config.model_margin on purpose: the forecast job '
+  'records the margin it used, the app reads the live value from app_config (open question for the Model agent).';
+
+-- Scoreline grid and market probabilities (CR-1, CR-2). Pure functions, no table access.
+create function private.grid_valid(g jsonb) returns boolean
+language plpgsql immutable set search_path = '' as $$
+declare r jsonb; c jsonb; total numeric := 0; v numeric; i int; j int;
+begin
+  if jsonb_typeof(g) is distinct from 'object' then return false; end if;
+  if jsonb_typeof(g->'max_goals') is distinct from 'number' or (g->>'max_goals')::numeric <> 10 then return false; end if;
+  if jsonb_typeof(g->'unit') is distinct from 'number' or (g->>'unit')::numeric <> 0.000000001 then return false; end if;
+  if jsonb_typeof(g->'tail_mass') is distinct from 'number'
+     or (g->>'tail_mass')::numeric < 0 or (g->>'tail_mass')::numeric > 0.005 then return false; end if;
+  if jsonb_typeof(g->'n') is distinct from 'array' or jsonb_array_length(g->'n') <> 11 then return false; end if;
+  for i in 0..10 loop
+    r := g->'n'->i;
+    if jsonb_typeof(r) is distinct from 'array' or jsonb_array_length(r) <> 11 then return false; end if;
+    for j in 0..10 loop
+      c := r->j;
+      if jsonb_typeof(c) is distinct from 'number' then return false; end if;
+      v := (c #>> '{}')::numeric;
+      if v < 0 or v <> trunc(v) then return false; end if;
+      total := total + v;
+    end loop;
+  end loop;
+  return total = 1000000000;
+end;
+$$;
+comment on function private.grid_valid(jsonb) is
+  'CR-1: is this a scoreline grid {max_goals: 10, unit: 1e-9, n: 11x11 non-negative integers summing to exactly '
+  '1,000,000,000, tail_mass 0..0.005}? n[h][a] is the probability of exactly h home and a away goals; no overflow cell.';
+
+create function private.grid_markets(g jsonb) returns jsonb
+language sql immutable set search_path = '' as $$
+  with cells as (
+    select (h.i - 1) as hg, (a.j - 1) as ag, (a.v #>> '{}')::numeric as n
+    from jsonb_array_elements(g->'n') with ordinality as h(r, i)
+    cross join lateral jsonb_array_elements(h.r) with ordinality as a(v, j)),
+  lines as (select (x + 0.5)::numeric(2,1) as l from generate_series(0, 4) g(x))
+  select jsonb_build_object(
+    'match_result', jsonb_build_object(
+      '1', round(coalesce(sum(n) filter (where hg > ag), 0) / 1e9, 9),
+      'X', round(coalesce(sum(n) filter (where hg = ag), 0) / 1e9, 9),
+      '2', round(coalesce(sum(n) filter (where hg < ag), 0) / 1e9, 9)),
+    'double_chance', jsonb_build_object(
+      '1X', round(coalesce(sum(n) filter (where hg >= ag), 0) / 1e9, 9),
+      '12', round(coalesce(sum(n) filter (where hg <> ag), 0) / 1e9, 9),
+      'X2', round(coalesce(sum(n) filter (where hg <= ag), 0) / 1e9, 9)),
+    'btts', jsonb_build_object(
+      'yes', round(coalesce(sum(n) filter (where hg > 0 and ag > 0), 0) / 1e9, 9),
+      'no',  round(coalesce(sum(n) filter (where hg = 0 or ag = 0), 0) / 1e9, 9)),
+    'total_goals', (select jsonb_object_agg(l::text, jsonb_build_object(
+        'over',  round(coalesce((select sum(c.n) from cells c where c.hg + c.ag > l), 0) / 1e9, 9),
+        'under', round(coalesce((select sum(c.n) from cells c where c.hg + c.ag < l), 0) / 1e9, 9))) from lines))
+  from cells;
+$$;
+comment on function private.grid_markets(jsonb) is
+  'CR-2: the market probabilities a grid implies, each the sum of cells divided by 1e9 and rounded to 9 decimals: '
+  'match_result {1,X,2}, double_chance {1X,12,X2}, btts {yes,no}, total_goals lines 0.5..4.5 {over,under}.';
+
+create function private.jsonb_close(p_expected jsonb, p_got jsonb, p_tol numeric) returns boolean
+language plpgsql immutable set search_path = '' as $$
+declare k text; v jsonb;
+begin
+  if jsonb_typeof(p_expected) = 'object' then
+    if jsonb_typeof(p_got) is distinct from 'object' then return false; end if;
+    for k, v in select * from jsonb_each(p_expected) loop
+      if not (p_got ? k) or not private.jsonb_close(v, p_got->k, p_tol) then return false; end if;
+    end loop;
+    return true;
+  end if;
+  return jsonb_typeof(p_got) = 'number' and abs((p_expected #>> '{}')::numeric - (p_got #>> '{}')::numeric) <= p_tol;
+end;
+$$;
+comment on function private.jsonb_close(jsonb, jsonb, numeric) is
+  'CR-2: every key of the expected document is present in the other with a number within the tolerance (extra keys allowed).';
 
 create table public.forecasts (
   id                      bigint generated always as identity primary key,
@@ -199,13 +306,29 @@ create table public.forecasts (
   closing_odds            jsonb,
   closing_odds_snapshot_id bigint references public.odds_snapshots (id) on delete set null,
   closing_recorded_at     timestamptz,
-  check (kind = 'market' or scoreline_table is not null)
+  lambda_home             numeric check (lambda_home > 0),
+  lambda_away             numeric check (lambda_away > 0),
+  rho                     numeric check (rho > -1 and rho < 1),
+  blend_weight            numeric check (blend_weight >= 0 and blend_weight <= 1),
+  basis                   text check (basis in ('blend', 'model_only', 'market_only')),
+  odds_snapshot_id        bigint references public.odds_snapshots (id) on delete set null,
+  params_version          text references public.model_params (version),
+  check (basis is distinct from 'model_only' or blend_weight = 0),
+  check (basis is distinct from 'market_only' or blend_weight = 1)
 );
 comment on table public.forecasts is
-  'M2, M5, B3: one forecast per fixture, kind and run — scoreline probability table plus per-market '
-  'probabilities, identical for every user. Prediction system "Scoring": a row can only be inserted before '
-  'kickoff (trigger) and is immutable afterwards except that closing odds are attached once. '
-  'kind = shadow is the match analyst''s logged adjustment and is never shown to clients.';
+  'M2, M5, B3: one forecast per fixture, kind and run — scoreline grid plus per-market probabilities, identical for '
+  'every user. Prediction system "Scoring": a row can only be inserted before kickoff (trigger) and is immutable '
+  'afterwards except that closing odds are attached once. Kinds: model (ratings grid), market (de-vigged bookmaker '
+  'probabilities, no grid), blend (what users see; always present when a grid exists, basis says whether odds were '
+  'used, CR-9), shadow (the match analyst''s logged adjustment, never shown to clients), on_device (optional, labelled: '
+  'the v1.3 on-device learning model, kept by the owner''s decision of 16 Nov; nothing writes it yet, grid optional). '
+  'CR-1/CR-2: model, blend and shadow rows carry a valid grid (private.grid_valid) and market_probabilities that match '
+  'it within 1e-9 and have every key; market rows carry no grid. CR-3: lambda_home, lambda_away, rho, blend_weight, '
+  'basis, odds_snapshot_id (the odds used as input) and params_version make a row reproducible; a unique index on '
+  '(fixture_id, kind, odds_snapshot_id, model_version, params_version), nulls equal, makes job reruns insert nothing.';
+create unique index forecasts_rerun_key on public.forecasts
+  (fixture_id, kind, odds_snapshot_id, model_version, params_version) nulls not distinct;
 create index forecasts_fixture_idx on public.forecasts (fixture_id, kind, created_at desc);
 
 create table public.match_analyses (
@@ -225,7 +348,7 @@ comment on table public.match_analyses is
 
 create table public.api_spend_log (
   id             bigint generated always as identity primary key,
-  provider       text not null check (provider in ('anthropic', 'api_football', 'the_odds_api')),
+  provider       text not null check (provider in ('anthropic', 'api_football', 'the_odds_api', 'football_data')),
   purpose        text not null,
   fixture_id     bigint references public.fixtures (id) on delete set null,
   user_id        uuid references public.profiles (id) on delete set null,
@@ -233,11 +356,15 @@ create table public.api_spend_log (
   output_tokens  integer,
   requests       integer not null default 1,
   cost_eur       numeric(10,5) not null default 0 check (cost_eur >= 0),
+  credits        integer check (credits >= 0),
+  credits_remaining integer check (credits_remaining >= 0),
   created_at     timestamptz not null default now()
 );
 comment on table public.api_spend_log is
   'Budget decision (8 euro monthly cap on the Claude API): every paid or metered provider call is logged; '
-  'the analyst and assistant functions sum the current month before calling Claude (M3, P4). Server only.';
+  'the analyst and assistant functions sum the current month before calling Claude (M3, P4). CR-6: credits and '
+  'credits_remaining record the provider''s own usage headers (The Odds API x-requests-last / x-requests-remaining) so the '
+  'credit governor reads its own log; football_data calls are logged too. Server only.';
 create index api_spend_log_month_idx on public.api_spend_log (provider, created_at);
 
 create table public.job_runs (
@@ -803,6 +930,8 @@ create trigger ledger_entries_no_truncate before truncate on public.ledger_entri
   for each statement execute function private.forbid_change();
 create trigger settlements_append_only before update or delete on public.settlements
   for each row execute function private.forbid_settlement_change();
+create trigger model_params_append_only before update or delete on public.model_params
+  for each row execute function private.forbid_change();
 create trigger corrections_append_only before update or delete on public.corrections
   for each row execute function private.forbid_change();
 create trigger bets_keep_tournament_bets before delete on public.bets
@@ -940,18 +1069,45 @@ create trigger tournament_prizes_freeze before insert or update or delete on pub
   for each row execute function private.freeze_tournament_children();
 
 create function private.guard_forecast() returns trigger
-language plpgsql set search_path = '' as $$
+language plpgsql security definer set search_path = '' as $$
 begin
   if tg_op = 'INSERT' then
     if exists (select 1 from public.fixtures f where f.id = new.fixture_id and f.kickoff_at <= now()) then
       raise exception 'a forecast must be stored before kickoff' using errcode = 'check_violation';
     end if;
+    -- CR-1, CR-2: grid and market probabilities
+    if new.kind = 'market' then
+      if new.scoreline_table is not null then
+        raise exception 'a market forecast carries no scoreline grid' using errcode = 'check_violation';
+      end if;
+      if jsonb_typeof(new.market_probabilities) is distinct from 'object'
+         or not (new.market_probabilities ? 'match_result' or new.market_probabilities ? 'total_goals') then
+        raise exception 'a market forecast needs match_result or total_goals probabilities' using errcode = 'check_violation';
+      end if;
+    elsif new.scoreline_table is null then
+      if new.kind <> 'on_device' then
+        raise exception 'a % forecast needs a scoreline grid', new.kind using errcode = 'check_violation';
+      end if;
+      if jsonb_typeof(new.market_probabilities) is distinct from 'object' then
+        raise exception 'market_probabilities must be an object' using errcode = 'check_violation';
+      end if;
+    else
+      if not private.grid_valid(new.scoreline_table) then
+        raise exception 'scoreline_table must be 11 x 11 non-negative integers summing to 1000000000 (max_goals 10, unit 1e-9, tail_mass <= 0.005)'
+          using errcode = 'check_violation';
+      end if;
+      if not private.jsonb_close(private.grid_markets(new.scoreline_table), new.market_probabilities, 0.000000001) then
+        raise exception 'market_probabilities must have every key and match the grid within 1e-9' using errcode = 'check_violation';
+      end if;
+    end if;
     new.created_at := now();
     return new;
   end if;
-  if (new.fixture_id, new.kind, new.model_version, new.scoreline_table, new.market_probabilities, new.created_at)
+  if (new.fixture_id, new.kind, new.model_version, new.scoreline_table, new.market_probabilities, new.created_at,
+      new.lambda_home, new.lambda_away, new.rho, new.blend_weight, new.basis, new.odds_snapshot_id, new.params_version)
      is distinct from
-     (old.fixture_id, old.kind, old.model_version, old.scoreline_table, old.market_probabilities, old.created_at)
+     (old.fixture_id, old.kind, old.model_version, old.scoreline_table, old.market_probabilities, old.created_at,
+      old.lambda_home, old.lambda_away, old.rho, old.blend_weight, old.basis, old.odds_snapshot_id, old.params_version)
      or old.closing_recorded_at is not null then
     raise exception 'a forecast is immutable; closing odds can be attached once' using errcode = 'restrict_violation';
   end if;
@@ -959,7 +1115,10 @@ begin
 end;
 $$;
 comment on function private.guard_forecast() is
-  'Prediction system "Scoring": forecasts are stored before kickoff by server time and never rewritten.';
+  'Prediction system "Scoring": forecasts are stored before kickoff by server time and never rewritten. CR-1, CR-2: '
+  'refuses a grid that is not 11 x 11 non-negative integers summing to 10^9 and market probabilities that are '
+  'missing a key or differ from the grid by more than 1e-9; market rows must have no grid. SECURITY DEFINER so the '
+  'service role does not need access to the private helpers.';
 create trigger forecasts_guard before insert or update on public.forecasts
   for each row execute function private.guard_forecast();
 
@@ -994,7 +1153,23 @@ create view public.current_forecasts with (security_invoker = true) as
   from public.forecasts f
   order by f.fixture_id, f.kind, f.created_at desc;
 comment on view public.current_forecasts is
-  'M2, M5: the latest forecast per fixture and kind — the same rows for every user.';
+  'M2, M5: the latest forecast per fixture and kind — the same rows for every user. CR-9: for a fixture with a grid '
+  'there is always a blend row (basis says whether odds were used), so bets reference it; on_device rows, if ever '
+  'written, show here under their own kind.';
+
+create function public.odds_are_fresh(p_fixture_id bigint) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce((select o.last_seen_at >= clock_timestamp() - make_interval(hours =>
+                     coalesce((select (mp.params->>'freshness_hours')::numeric from public.model_params mp
+                               order by mp.created_at desc limit 1), 36)::int)
+                   from public.odds_snapshots o
+                   where o.fixture_id = p_fixture_id and o.bookmaker = 'market'
+                   order by o.last_seen_at desc limit 1), false);
+$$;
+comment on function public.odds_are_fresh(bigint) is
+  'CR-7: true when the fixture''s derived market odds row was last seen within freshness_hours (newest model_params '
+  'version, default 36). place_bet refuses single bets on a fixture where this is false (decision D4/D5). Uses '
+  'last_seen_at, not fetched_at: an unchanged fetch moves last_seen_at only, so fetched_at would call steady prices old.';
 
 create function public.cancel_bet(p_bet_id uuid)
 returns table (bet_id uuid, status public.bet_status, refunded numeric, balance numeric, already_cancelled boolean)
@@ -1184,14 +1359,14 @@ grant execute on function
   to authenticated;
 -- private.leg_started_now / bet_started_now / fixture_has_started are internal: no grant to clients.
 grant execute on function public.get_leaderboard(uuid), public.get_visible_bets(uuid, uuid[]),
-  public.cancel_bet(uuid) to authenticated;
+  public.cancel_bet(uuid), public.odds_are_fresh(bigint) to authenticated;
 revoke all on function public.erase_user(uuid) from public, anon, authenticated;
 grant execute on function public.erase_user(uuid) to service_role;
 
 -- read-only for the app
 grant select on
   public.app_config, public.competitions, public.teams, public.fixtures, public.odds_snapshots,
-  public.forecasts, public.current_forecasts, public.match_analyses,
+  public.forecasts, public.current_forecasts, public.match_analyses, public.model_params,
   public.tournaments, public.tournament_competitions, public.tournament_prizes, public.tournament_members,
   public.invites, public.bets, public.bet_legs, public.settlements, public.corrections,
   public.ledger_entries, public.my_balances, public.trophies, public.shares, public.reports
@@ -1220,6 +1395,7 @@ alter table public.teams                   enable row level security;
 alter table public.fixtures                enable row level security;
 alter table public.odds_snapshots          enable row level security;
 alter table public.forecasts               enable row level security;
+alter table public.model_params            enable row level security;
 alter table public.match_analyses          enable row level security;
 alter table public.api_spend_log           enable row level security;
 alter table public.job_runs                enable row level security;
@@ -1253,6 +1429,8 @@ comment on policy odds_snapshots_read on public.odds_snapshots is 'M1, M2: bookm
 create policy forecasts_read on public.forecasts for select to authenticated using (kind <> 'shadow');
 comment on policy forecasts_read on public.forecasts is
   'M2, M5: identical probabilities for every user; the shadow forecast is not shown until it is promoted.';
+create policy model_params_read on public.model_params for select to authenticated using (true);
+comment on policy model_params_read on public.model_params is 'CR-4: the parameters every forecast was made with are public to signed-in users.';
 create policy match_analyses_read on public.match_analyses for select to authenticated using (true);
 comment on policy match_analyses_read on public.match_analyses is 'M3: one stored analysis served to all.';
 

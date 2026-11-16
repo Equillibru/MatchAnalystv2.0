@@ -1,5 +1,22 @@
 # Bet Analyst v2 — database schema explained (draft)
 
+**Changed on 16 Nov, round 2** (QA review F-1..F-14; Model change requests CR-1..CR-9). Migration edited in place.
+
+- F-1 a tournament bet is readable by members of that tournament only; a feed share carries practice bets.
+- F-2 `fixtures.started_at` latch (trigger): a fixture seen as kicked off stays started; later moves of
+  `kickoff_at` or a `postponed` flag do not hide legs or reopen cancel.
+- F-3/F-5/F-10 `cancel_bet` refuses a closed or ended tournament (`TOURNAMENT_CLOSED`), tests kickoff
+  against the real clock after taking the lock, reports `refunded = null` on a repeat.
+- F-4/F-7 `erase_user` revokes invite codes of the user and of tournaments they created, clears
+  `invites.created_by`, `api_spend_log.user_id`, resets `profiles.created_at`, deletes reports about their shares.
+- F-6 corrections visible only for bets the reader may see. F-9 placeholder name compared with non-letters
+  stripped. F-13 `stake_refund` only for a cancelled bet, once, at most the stake. F-14 deferred check: a bet has a leg.
+- CR-1/2 grid `{max_goals:10, unit:1e-9, n:11x11 integers summing 1e9, tail_mass}` enforced by the `forecasts` guard,
+  with market probabilities recomputed from the grid (1e-9); CR-3 forecast columns and rerun index;
+  CR-4 `model_params`; CR-5 provider keys; CR-6 `api_spend_log` credits; CR-7 derived `market` odds row and
+  `odds_are_fresh`; CR-9 documented. `forecast_kind` gains `on_device` (optional, labelled).
+- Now 29 tables, 2 views, 32 policies.
+
 **Changed on 16 Nov** (owner decisions of 15 Nov; review findings B-1 to B-4). The migration was
 edited in place, since nothing is deployed.
 
@@ -12,7 +29,7 @@ edited in place, since nothing is deployed.
 - The append-only triggers have no exception; the `betanalyst.account_deletion` flag is gone.
 - `private.is_blocked_between(a, b)` became `private.is_blocked_with(other)`.
 
-The schema is `backend/supabase/migrations/0001_init.sql`: 28 tables, 2 views, 31 access
+The schema is `backend/supabase/migrations/0001_init.sql`: 29 tables, 2 views, 32 access
 policies, in one Postgres schema. It is a draft; nothing is deployed. Requirement ids refer to
 `docs/v2/PRD.md`.
 
@@ -23,7 +40,7 @@ policies, in one Postgres schema. It is a draft; nothing is deployed. Requiremen
 | Configuration | `app_config` (one row: margin, leg limit, default odds cap, void delay, Claude cap) | B1, B5, B6, T5 |
 | Accounts | `profiles` (name, avatar), `profile_settings` (age and terms timestamps, sharing and copy switches), `admins`, `blocks` | A1–A4, S4 |
 | Football data | `competitions`, `teams` (with `image_url`, M6), `fixtures`, `odds_snapshots` | M1, M6 |
-| Predictions | `forecasts` (scoreline table, per-market probabilities, closing odds), `match_analyses`, `api_spend_log` | M2, M3, M5 |
+| Predictions | `forecasts` (scoreline grid, per-market probabilities, run parameters, closing odds), `model_params`, `match_analyses`, `api_spend_log` | M2, M3, M5 |
 | Tournaments | `tournaments`, `tournament_competitions`, `tournament_prizes`, `invites`, `tournament_members`, `trophies` | T1, T2, T6 |
 | Bets | `bets`, `bet_legs`, `settlements`, `corrections`, `ledger_entries` | B1–B6, T3–T7 |
 | Sharing | `shares`, `reports` | S1–S4, A4 |
