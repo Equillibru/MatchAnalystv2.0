@@ -83,37 +83,60 @@ def settle(ctx, fixture_id):
         ctx.count("settle_errors")
 
 
+def score_state(m):
+    """'final' (a 90-minute score we can classify), 'unclassified' (finished but not provably 90 minutes, or awarded), 'open'."""
+    if m["status"] == "awarded":
+        return "unclassified"
+    if m["status"] == "finished":
+        return "final" if (m["hg"] is not None and m["ag"] is not None and m["score_basis"] == "regular_time") else "unclassified"
+    return "open"
+
+
 def upsert_fd(ctx, comp, matches, teams):
+    """Upsert football-data.org matches. A finished match is written as finished only with a score classified as the
+    90-minute score (regularTime, or fullTime of a REGULAR-duration match); anything else is left untouched and counted."""
     fixtures = {f["football_data_id"]: f for f in ctx.store.select(
         "fixtures", {"competition_id": "eq.%s" % comp["id"],
                      "select": "id,football_data_id,kickoff_at,status,home_goals,away_goals"}) if f.get("football_data_id")}
+    new_rows = []
+    now = util.iso(ctx.now())
     for m in matches:
         cur = fixtures.get(m["fd_id"])
+        state = score_state(m)
+        if state == "unclassified":
+            ctx.count("scores_unclassified")
+            ctx.log("%s match %s: finished but no 90-minute score can be classified, not written" % (comp["name"], m["fd_id"]))
+            continue
         row = {"kickoff_at": util.iso(m["kickoff"]), "status": m["status"], "stage": m["stage"], "season": m["season"]}
-        if m["status"] == "finished" and m["hg"] is not None:
+        if state == "final":
             row.update({"home_goals": m["hg"], "away_goals": m["ag"], "result_source": "football_data",
-                        "score_basis": m["score_basis"], "finished_at": util.iso(ctx.now()),
-                        "result_fetched_at": util.iso(ctx.now())})
+                        "score_basis": "regular_time", "finished_at": now, "result_fetched_at": now})
         if cur is None:
             h = teams.get_or_create(m["home"]["name"], m["home"]["fd_id"], m["home"]["crest"], national=comp["is_international"])
             a = teams.get_or_create(m["away"]["name"], m["away"]["fd_id"], m["away"]["crest"], national=comp["is_international"])
             if h["id"] == a["id"]:
                 continue
-            f = ctx.store.insert("fixtures", dict(row, football_data_id=m["fd_id"], competition_id=comp["id"],
-                                                   home_team_id=h["id"], away_team_id=a["id"]))[0]
-            ctx.count("fixtures_new")
-            if m["status"] == "finished" and m["hg"] is not None:
-                settle(ctx, f["id"])
+            full = {"home_goals": None, "away_goals": None, "result_source": None, "score_basis": None,
+                    "finished_at": None, "result_fetched_at": None}
+            full.update(row)
+            new_rows.append(dict(full, football_data_id=m["fd_id"], competition_id=comp["id"], home_team_id=h["id"], away_team_id=a["id"]))
         else:
             changed = {k: v for k, v in row.items() if k in ("kickoff_at", "status", "stage", "season") and cur.get(k) != v}
-            newly = m["status"] == "finished" and m["hg"] is not None and cur.get("status") != "finished"
+            newly = state == "final" and cur.get("status") != "finished"
             if newly:
                 changed.update({k: v for k, v in row.items() if k not in changed})
             if changed:
                 ctx.store.update("fixtures", {"id": "eq.%s" % cur["id"]}, changed)
                 ctx.count("fixtures_updated")
             if newly:
+                ctx.count("results_written")
                 settle(ctx, cur["id"])
+    if new_rows:
+        # a fixture that did not exist before cannot carry a bet, so a new finished fixture needs no settlement call
+        for i in range(0, len(new_rows), 100):
+            ctx.store.insert("fixtures", new_rows[i:i + 100])
+        ctx.count("fixtures_new", len(new_rows))
+        ctx.count("results_written", sum(1 for r in new_rows if r["status"] == "finished"))
 
 
 def event_fixture(ctx, comp, ev, teams, fixtures, pool):
@@ -310,19 +333,23 @@ def ingest_odds(ctx, comps, teams):
                 break
 
 
-def attach_closing(ctx):
-    """For fixtures that kicked off in the last 6 h: mark the last market snapshot closing and copy it onto the forecasts in force."""
+def attach_closing(ctx, since=None):
+    """For fixtures that kicked off since `since` (default: the last 3 days): mark the last stored market snapshot as
+    closing and copy it onto the model and blend forecast rows in force (once). A fixture with no market row is skipped."""
     now = ctx.now()
-    for f in ctx.store.select("fixtures", {"kickoff_at": "lte." + util.iso(now), "select": "id,kickoff_at"}):
-        if now - util.parse_iso(f["kickoff_at"]) > 6 * HOUR:
+    since = since or (now - 3 * DAY)
+    for f in ctx.store.select("fixtures", {"kickoff_at": "gte." + util.iso(since), "select": "id,kickoff_at,status"}):
+        if util.parse_iso(f["kickoff_at"]) > now:
             continue
         snaps = ctx.store.select("odds_snapshots", {"fixture_id": "eq.%s" % f["id"], "bookmaker": "eq.market",
                                                      "order": "last_seen_at.desc", "limit": "1"})
         if not snaps:
+            ctx.count("closing_no_odds")
             continue
         s = snaps[0]
         if not s.get("is_closing"):
             ctx.store.update("odds_snapshots", {"id": "eq.%s" % s["id"]}, {"is_closing": True})
+            ctx.count("closing_marked")
         for kind in ("model", "blend"):
             rows = ctx.store.select("forecasts", {"fixture_id": "eq.%s" % f["id"], "kind": "eq." + kind,
                                                    "closing_recorded_at": "is.null", "order": "created_at.desc", "limit": "1",
@@ -331,6 +358,79 @@ def attach_closing(ctx):
                 ctx.store.update("forecasts", {"id": "eq.%s" % rows[0]["id"]}, {
                     "closing_odds": s["prices"], "closing_odds_snapshot_id": s["id"], "closing_recorded_at": util.iso(now)})
                 ctx.count("closing_attached")
+
+
+def backfill_fd(ctx, comps, teams, date_from, date_to, chunk_days=None):
+    """One football-data.org call per competition for the whole range; if the provider rejects the range (HTTP 400)
+    the range is split into windows of 10 days. Calls are paced by the client (7 s)."""
+    if ctx.fd is None:
+        ctx.log("football-data.org: no key, backfill skipped")
+        return
+    d0, d1 = dt.date.fromisoformat(date_from), dt.date.fromisoformat(date_to)
+    for c in comps:
+        code = c.get("football_data_code")
+        if not code:
+            continue
+        windows = [(d0, d1)]
+        if chunk_days:
+            windows = [(d0 + dt.timedelta(days=i), min(d1, d0 + dt.timedelta(days=i + chunk_days - 1)))
+                       for i in range(0, (d1 - d0).days + 1, chunk_days)]
+        i = 0
+        while i < len(windows):
+            a, b = windows[i]
+            try:
+                ms = ctx.fd.matches(code, a.isoformat(), b.isoformat())
+            except providers.ProviderError as e:
+                if getattr(e, "status", None) == 400 and not chunk_days:
+                    ctx.log("football-data %s: range rejected (HTTP 400); retrying in 10-day windows" % code)
+                    chunk_days = 10
+                    windows = [(d0 + dt.timedelta(days=k), min(d1, d0 + dt.timedelta(days=k + 9)))
+                               for k in range(0, (d1 - d0).days + 1, 10)]
+                    i = 0
+                    continue
+                ctx.log("football-data %s %s..%s failed: %s" % (code, a, b, e))
+                ctx.count("fd_errors")
+                i += 1
+                continue
+            log_spend(ctx, "football_data", "fd-backfill:" + code)
+            ctx.count("fd_calls")
+            upsert_fd(ctx, c, ms, teams)
+            i += 1
+
+
+def run_backfill(ctx, date_from, date_to):
+    run = ctx.store.insert("job_runs", {"job": "backfill", "started_at": util.iso(ctx.now())})[0]
+    ok, err = True, None
+    try:
+        seed.seed(ctx.store, ctx.log)
+        comps = ctx.store.select("competitions", {"is_active": "eq.true"})
+        backfill_fd(ctx, comps, Teams(ctx.store), date_from, date_to)
+        attach_closing(ctx, util.parse_iso(date_from + "T00:00:00Z"))
+    except Exception as e:
+        ok, err = False, util.SECRETS.redact("%s: %s" % (type(e).__name__, e))
+        ctx.log(traceback.format_exc(limit=3))
+    ctx.store.update("job_runs", {"id": "eq.%s" % run["id"]}, {
+        "finished_at": util.iso(ctx.now()), "ok": ok, "detail": dict(ctx.stats, error=err, date_from=date_from, date_to=date_to)})
+    ctx.log("backfill %s: %s" % ("ok" if ok else "FAILED", ctx.stats))
+    return ok
+
+
+def run_results(ctx):
+    """Hourly: football-data.org results for competitions with an unfinished match past kickoff, then closing odds.
+    Makes no call at all (and no odds or forecast work) when nothing is due."""
+    run = ctx.store.insert("job_runs", {"job": "results", "started_at": util.iso(ctx.now())})[0]
+    ok, err = True, None
+    try:
+        comps = ctx.store.select("competitions", {"is_active": "eq.true"})
+        ingest_fd(ctx, comps, Teams(ctx.store))
+        attach_closing(ctx)
+    except Exception as e:
+        ok, err = False, util.SECRETS.redact("%s: %s" % (type(e).__name__, e))
+        ctx.log(traceback.format_exc(limit=3))
+    ctx.store.update("job_runs", {"id": "eq.%s" % run["id"]}, {
+        "finished_at": util.iso(ctx.now()), "ok": ok, "detail": dict(ctx.stats, error=err)})
+    ctx.log("results %s: %s" % ("ok" if ok else "FAILED", ctx.stats))
+    return ok
 
 
 def run_ingest(ctx):
@@ -384,6 +484,9 @@ def run_forecast(ctx):
                 ctx.log("fixture %s skipped: %s: %s" % (f["id"], type(e).__name__, e))
                 ctx.count("forecast_errors")
                 continue
+            if "capped" in note:
+                ctx.count("lambda_capped")
+                ctx.log("fixture %s: expected goals capped to keep the grid tail within the database limit" % f["id"])
             if not rows:
                 ctx.log("fixture %s no forecast: %s" % (f["id"], note))
                 ctx.count("forecast_skipped")

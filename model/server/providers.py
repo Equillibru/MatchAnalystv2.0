@@ -9,12 +9,14 @@ FD_SPACING_S = 7          # 10 calls a minute on the free plan; 7 s gives margin
 MONTHLY_CREDITS = 500     # v1.3 constant; the provider pages do not state it (PILOT_DATA_PLAN section 0)
 
 STATUS = {"SCHEDULED": "scheduled", "TIMED": "scheduled", "IN_PLAY": "live", "PAUSED": "live",
-          "FINISHED": "finished", "AWARDED": "finished", "SUSPENDED": "live", "POSTPONED": "postponed",
+          "FINISHED": "finished", "AWARDED": "awarded", "SUSPENDED": "live", "POSTPONED": "postponed",
           "CANCELLED": "cancelled"}
 
 
 class ProviderError(Exception):
-    pass
+    def __init__(self, msg, status=None):
+        super().__init__(msg)
+        self.status = status
 
 
 def fd_goals90(m):
@@ -24,7 +26,7 @@ def fd_goals90(m):
     if rt.get("home") is not None and rt.get("away") is not None:
         return rt["home"], rt["away"], "regular_time"
     if ft.get("home") is not None and ft.get("away") is not None:
-        return ft["home"], ft["away"], "regular_time" if sc.get("duration", "REGULAR") == "REGULAR" else "unverified"
+        return ft["home"], ft["away"], "regular_time" if sc.get("duration") == "REGULAR" else "unverified"
     return None, None, None
 
 
@@ -83,7 +85,7 @@ class FootballData:
             self.sleep(30)
             status, hdr, body = self.get(url, {"X-Auth-Token": self.key})
         if status != 200:
-            raise ProviderError("football-data.org %s: HTTP %s" % (code, status))
+            raise ProviderError("football-data.org %s: HTTP %s" % (code, status), status)
         return parse_fd_matches(body)
 
 

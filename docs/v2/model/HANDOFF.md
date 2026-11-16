@@ -1,3 +1,13 @@
+# Model and Data: phase 1, round 4 (backfill)
+
+17 Nov 2026 · branch `v2/p1-model-backfill` (from main) · agent: Model and Data. Details: `BACKFILL_AND_RATINGS.md`, `CHANGE_REQUESTS_R2.md` section 4.
+
+Done: `backfill` mode (`run.py backfill --from= --to=`, workflow mode `backfill`, main only), hourly `results` mode (workflow cron minute 40), closing odds attached to finished fixtures that have a market row (window widened from 6 h to 3 days; whole range in backfill), unclassifiable scores never written (extra time or penalties without `regularTime`, awarded matches, missing duration), a tail-mass cap with `max_tail` read from `model_params`, ratings coverage table.
+Ran offline: `python3 -B -I model/server/test_server.py` (88 checks, 0 failed), `python3 -B -I model/server/run.py {all,backfill,results} --dry-run` (sample data, in-memory store), workflow YAML parsed (no secret in the dry-run job, no Odds API key in the backfill job). Only read: football-data.org behaviour for date ranges (unverified: the job falls back to 10-day windows on HTTP 400), the real trigger.
+Not done: backfill for the Odds-API-only competitions (no free source); a `ratings_status` column (R2-8); the owner runs the live backfill.
+
+---
+
 # Model and Data: phase 1, round 3 (server job)
 
 17 Nov 2026 · branch `v2/p1-model-job` (from main after Backend r3) · agent: Model and Data. Earlier handoffs follow below.

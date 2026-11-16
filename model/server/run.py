@@ -1,4 +1,4 @@
-"""Entry point: python3 -I model/server/run.py {ingest|forecast|all} [--dry-run] [--full]
+"""Entry point: python3 -I model/server/run.py {ingest|forecast|all|results|backfill} [--dry-run] [--full] [--from=DATE --to=DATE]
 
 Live mode reads SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (required) and FOOTBALL_DATA_KEY, ODDS_API_KEY (optional:
 a missing provider key skips that provider) from the environment. --dry-run reads no secret, calls no provider and no
@@ -15,8 +15,10 @@ def main(argv):
     args = [a for a in argv if not a.startswith("--")]
     flags = {a for a in argv if a.startswith("--")}
     what = args[0] if args else "all"
-    if what not in ("ingest", "forecast", "all") or flags - {"--dry-run", "--full"}:
-        print("usage: run.py {ingest|forecast|all} [--dry-run] [--full]")
+    opts = {a.split("=", 1)[0]: a.split("=", 1)[1] for a in flags if "=" in a}
+    flags = {a for a in flags if "=" not in a}
+    if what not in ("ingest", "forecast", "all", "results", "backfill") or flags - {"--dry-run", "--full"} or set(opts) - {"--from", "--to"}:
+        print("usage: run.py {ingest|forecast|all|results|backfill} [--dry-run] [--full] [--from=YYYY-MM-DD --to=YYYY-MM-DD]")
         return 2
     engine, aliases = seed.load_engine()
     now = util.now_utc
@@ -39,6 +41,12 @@ def main(argv):
         ctx = jobs.Ctx(st, now, providers.FootballData(fdk) if fdk else None, providers.OddsApi(oak) if oak else None,
                        engine, aliases, full=full)
     ok = True
+    if what == "backfill":
+        d_from = opts.get("--from") or "2026-10-06"
+        d_to = opts.get("--to") or now().strftime("%Y-%m-%d")
+        ok = jobs.run_backfill(ctx, d_from, d_to)
+    if what == "results":
+        ok = jobs.run_results(ctx)
     if what in ("ingest", "all"):
         ok = jobs.run_ingest(ctx) and ok
     if what in ("forecast", "all"):

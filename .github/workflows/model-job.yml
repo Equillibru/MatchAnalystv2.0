@@ -1,27 +1,38 @@
 # Bet Analyst v2, phase 1: the server model job (ingest fixtures, odds, results; write forecasts to Supabase).
 # Schedule: 8 runs a day (02:10, 05:10, ... 23:10 UTC). The 05:10 run is the daily full run (fixtures for every competition);
 # the others only poll what is due under the credit plan in docs/v2/model/PILOT_DATA_PLAN.md.
-# Manual run: choose mode "dry-run" (default: no secret, no provider, no database, runs on any branch) or "live" (main only).
+# Plus an hourly results poll (minute 40): football-data.org only, and only for competitions with an unfinished match past kickoff.
+# Manual run: mode "dry-run" (default: no secret, no provider, no database, any branch), "live" (main only), or
+# "backfill" (main only): finished matches with final scores from backfill_from to backfill_to for every football-data.org competition.
 # Secrets are read only in the live job, as environment variables, and are never printed.
 name: Model job (ingest and forecast)
 
 on:
   schedule:
     - cron: "10 2,5,8,11,14,17,20,23 * * *"
+    - cron: "40 * * * *"
   workflow_dispatch:
     inputs:
       mode:
-        description: "dry-run: sample data and an in-memory database; live: real providers and Supabase (main only)"
+        description: "dry-run: sample data and an in-memory database; live: real providers and Supabase (main only); backfill: past results (main only)"
         required: true
         default: "dry-run"
         type: choice
-        options: [dry-run, live]
+        options: [dry-run, live, backfill]
       step:
         description: "Which job to run"
         required: true
         default: "all"
         type: choice
-        options: [all, ingest, forecast]
+        options: [all, ingest, forecast, results]
+      backfill_from:
+        description: "backfill only: first date (YYYY-MM-DD)"
+        required: false
+        default: "2026-10-06"
+      backfill_to:
+        description: "backfill only: last date (YYYY-MM-DD); empty = today"
+        required: false
+        default: ""
       full:
         description: "Force the full fixtures run (all football-data.org competitions)"
         required: false
@@ -51,7 +62,9 @@ jobs:
           python3 -B -I model/test_grid_markets.py
           python3 -B -I model/server/test_server.py
       - name: Dry run (sample data, in-memory database)
-        run: python3 -B -I model/server/run.py "${{ inputs.step }}" --dry-run
+        run: |
+          python3 -B -I model/server/run.py "${{ inputs.step }}" --dry-run
+          python3 -B -I model/server/run.py backfill --dry-run --from=2026-10-06
 
   live:
     # Only main may run with the provider and database secrets (QA review M-1).
@@ -71,6 +84,27 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           FOOTBALL_DATA_KEY: ${{ secrets.FOOTBALL_DATA_KEY }}
-          STEP: ${{ inputs.step || 'all' }}
+          STEP: ${{ inputs.step || (github.event.schedule == '40 * * * *' && 'results' || 'all') }}
           FULL: ${{ inputs.full && '--full' || '' }}
         run: python3 -B -I model/server/run.py "$STEP" $FULL
+
+  backfill:
+    # Only main; needs the database and football-data.org secrets, never the Odds API key (backfill spends no odds credits).
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'backfill'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Offline tests (no key, no network)
+        run: python3 -B -I model/server/test_server.py
+      - name: Backfill finished matches (9 football-data.org calls, paced 7 s apart)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          FOOTBALL_DATA_KEY: ${{ secrets.FOOTBALL_DATA_KEY }}
+          FROM: ${{ inputs.backfill_from }}
+          TO: ${{ inputs.backfill_to }}
+        run: python3 -B -I model/server/run.py backfill "--from=$FROM" ${TO:+"--to=$TO"}

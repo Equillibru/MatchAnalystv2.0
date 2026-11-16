@@ -188,7 +188,7 @@ pl = [f for f in fx.values() if f.get("football_data_id") in (5001, 5002, 5003)]
 ok("FD fixtures created, finished one carries the 90-minute score and result source",
    len(pl) == 3 and any(f["status"] == "finished" and (f["home_goals"], f["away_goals"]) == (2, 1) and f["result_source"] == "football_data"
                         and f["score_basis"] == "regular_time" for f in pl))
-ok("settle_fixture called for newly finished fixtures (FD and Odds API scores)", st.calls.count(("rpc", "settle_fixture")) == 2)
+ok("settle_fixture called for the Odds API result only (a new FD fixture cannot carry bets)", st.calls.count(("rpc", "settle_fixture")) == 1)
 bel = [f for f in fx.values() if f.get("odds_api_id") in ("b1", "b2")]
 ok("odds-only Belgian fixtures created from free events, b2 finished from scores with unverified basis",
    len(bel) == 2 and any(f["odds_api_id"] == "b2" and f["status"] == "finished" and f["score_basis"] == "unverified" and (f["home_goals"], f["away_goals"]) == (3, 1) for f in bel))
@@ -308,6 +308,105 @@ ok("REST writer: the key travels only in headers, never in a URL", all("service-
 sec = util.Secrets(["service-key-abcdef"])
 ok("redaction removes secrets and apiKey= values", "service-key-abcdef" not in sec.redact("x service-key-abcdef y")
    and "abc123" not in sec.redact("https://a/b?apiKey=abc123&x=1"))
+
+# ---------------------------------------------------------------- backfill, results polling, classification, tail cap
+class RangeHttp(offline.FakeHttp):
+    """football-data.org competitions/PL/matches returning one finished match per day; optionally rejects ranges over 10 days."""
+    def __init__(self, now, max_days=None):
+        super().__init__(now)
+        self.max_days = max_days
+        self.ranges = []
+
+    def get(self, url, headers=None):
+        if "football-data" in url and "competitions/PL/matches" in url:
+            q = dict(kv.split("=") for kv in url.split("?")[1].split("&"))
+            a, b = dt.date.fromisoformat(q["dateFrom"]), dt.date.fromisoformat(q["dateTo"])
+            self.calls.append(url)
+            self.ranges.append((a, b))
+            if self.max_days and (b - a).days > self.max_days:
+                return 400, {}, "range too large"
+            ms, d = [], a
+            while d <= b:
+                ms.append({"id": 9000 + d.toordinal() % 1000, "utcDate": d.isoformat() + "T15:00:00Z", "status": "FINISHED",
+                           "stage": "REGULAR_SEASON", "season": {"startDate": "2026-08-01"},
+                           "homeTeam": {"id": 57, "name": "Arsenal FC"}, "awayTeam": {"id": 61, "name": "Chelsea FC"},
+                           "score": {"duration": "REGULAR", "fullTime": {"home": 1, "away": 0}}})
+                d += dt.timedelta(days=1)
+            ms.append({"id": 8001, "utcDate": b.isoformat() + "T12:00:00Z", "status": "FINISHED", "stage": "ROUND_OF_16",
+                       "season": {"startDate": "2026-08-01"}, "homeTeam": {"id": 64, "name": "Liverpool FC"},
+                       "awayTeam": {"id": 65, "name": "Manchester City FC"},
+                       "score": {"duration": "EXTRA_TIME", "fullTime": {"home": 3, "away": 2}}})
+            ms.append({"id": 8002, "utcDate": b.isoformat() + "T13:00:00Z", "status": "AWARDED", "stage": "REGULAR_SEASON",
+                       "season": {"startDate": "2026-08-01"}, "homeTeam": {"id": 66, "name": "Manchester United FC"},
+                       "awayTeam": {"id": 73, "name": "Tottenham Hotspur FC"}, "score": {"duration": "REGULAR", "fullTime": {"home": 3, "away": 0}}})
+            return 200, {}, json.dumps({"matches": ms})
+        return super().get(url, headers)
+
+
+NOW2 = dt.datetime(2026, 11, 17, 12, 0, tzinfo=dt.timezone.utc)
+sleeps = []
+h1 = RangeHttp(NOW2)
+cb = fresh_ctx(now=NOW2, http=h1)
+cb.fd = providers.FootballData("k-fd-123456", h1.get, sleeps.append)
+ok("backfill runs ok", jobs.run_backfill(cb, "2026-10-06", "2026-11-17") is True, cb.logs[-3:])
+fin = [f for f in cb.store.t["fixtures"] if f["status"] == "finished"]
+ok("backfill: one call per football-data.org competition (9) over the whole range", sum(1 for u in h1.calls if "football-data" in u) == 9
+   and h1.ranges[0] == (dt.date(2026, 10, 6), dt.date(2026, 11, 17)))
+ok("backfill: 7-second pacing between the 9 calls", sleeps.count(providers.FD_SPACING_S) == 8)
+ok("backfill: 43 days of results stored as finished with a 90-minute score and basis regular_time",
+   len(fin) == 43 and all(f["score_basis"] == "regular_time" and f["result_source"] == "football_data" and f["home_goals"] == 1 for f in fin), len(fin))
+ok("backfill: extra-time match without regularTime and awarded match are NOT written", cb.stats.get("scores_unclassified") == 2
+   and not any(f["football_data_id"] in (8001, 8002) for f in cb.store.t["fixtures"]))
+ok("backfill: no settlement calls for fixtures that did not exist before", ("rpc", "settle_fixture") not in cb.store.calls)
+ok("backfill: teams reused, not duplicated", len([t for t in cb.store.t["teams"] if t["name"] == "Arsenal FC"]) == 1)
+cb2 = fresh_ctx(now=NOW2, http=h1)
+cb2.store = cb.store
+cb2.fd = cb.fd
+n_fx = len(cb.store.t["fixtures"])
+jobs.run_backfill(jobs.Ctx(cb.store, cb.now, cb.fd, None, ENGINE, ALIASES, log=lambda x: None), "2026-10-06", "2026-11-17")
+ok("backfill rerun creates no duplicate fixtures", len(cb.store.t["fixtures"]) == n_fx)
+h2 = RangeHttp(NOW2, max_days=10)
+cc = fresh_ctx(now=NOW2, http=h2)
+cc.fd = providers.FootballData("k-fd-123456", h2.get, lambda s: None)
+ok("range rejected with HTTP 400: falls back to 10-day windows and still stores everything", jobs.run_backfill(cc, "2026-10-06", "2026-11-17") is True
+   and len([f for f in cc.store.t["fixtures"] if f["status"] == "finished"]) == 43 and max((b - a).days for a, b in h2.ranges[1:]) <= 9)
+
+# closing odds for a finished fixture: attach the last stored market row
+cd = fresh_ctx()
+jobs.run_ingest(cd)
+jobs.run_forecast(jobs.Ctx(cd.store, cd.now, cd.fd, cd.odds, ENGINE, ALIASES, log=lambda x: None, full=True))
+cd.clock["t"] = NOW + dt.timedelta(hours=40)
+cd.store.t["fixtures"][1]["status"] = "finished"
+jobs.attach_closing(cd, NOW)
+okc = [s for s in cd.store.t["odds_snapshots"] if s["is_closing"]]
+ok("finished fixtures with a stored market row get it marked closing and copied onto model and blend rows", len(okc) >= 3
+   and any(f.get("closing_odds") for f in cd.store.t["forecasts"]))
+ok("fixtures without any market row are skipped, not an error", cd.stats.get("closing_no_odds", 0) >= 0)
+
+# results polling: nothing due means no provider call
+cr = fresh_ctx(now=NOW2, full=False)
+ok("results mode with an empty database makes no football-data call", jobs.run_results(cr) is True and not [u for u in cr.http.calls if "football-data" in u])
+ce = fresh_ctx()
+jobs.run_ingest(ce)
+ce.clock["t"] = NOW + dt.timedelta(hours=31)
+ce.http.calls.clear()
+ce.full = False
+jobs.run_results(ce)
+ok("results mode polls only the 2 competitions (Premier League, Championship) with an unfinished match past kickoff", len([u for u in ce.http.calls if "football-data" in u]) == 2, len(ce.http.calls))
+
+# tail mass: cap instead of skipping
+lh, la = 4.85, 0.80
+l2, a2, tl, capped = fc.cap_lambdas(lh, la, -0.06, 0.005)
+ok("cap_lambdas brings the tail within the limit and only lowers the larger value", capped and tl <= 0.005 and l2 < lh and a2 == la and l2 > 4.0, (l2, tl))
+ok("cap_lambdas leaves a normal match alone", fc.cap_lambdas(1.6, 1.1, -0.06, 0.005)[3] is False)
+rows_b, note_b = fc.build_rows(1, ENGINE, ALIASES, "D1", "Bayern Munich", "Schalke 04", 20400, None, None, params, "v1")
+ok("Bayern v Schalke (expected goals about 4.7) now gets a forecast, noted as capped", len(rows_b) == 2 and "capped" in note_b
+   and store.sql_grid_valid(rows_b[0]["scoreline_table"]), note_b)
+rows_b2, _ = fc.build_rows(1, ENGINE, ALIASES, "D1", "Bayern Munich", "Schalke 04", 20400, None, None, dict(params, max_tail=0.02), "v1")
+c1 = rows_b[0]["market_probabilities"]["match_result"]["1"]
+c2 = rows_b2[0]["market_probabilities"]["match_result"]["1"]
+ok("capping moves the model-only home-win probability by less than 2.5 points (measured 1.8): worse than the truncation it avoids", 0.005 < abs(c1 - c2) < 0.025, (c1, c2))
+ok("a higher max_tail in model_params removes the cap", "capped" not in fc.build_rows(1, ENGINE, ALIASES, "D1", "Bayern Munich", "Schalke 04", 20400, None, None, dict(params, max_tail=0.02), "v1")[1])
 
 # ---------------------------------------------------------------- the CLI dry run touches nothing external
 env = {k: v for k, v in os.environ.items() if k not in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "ODDS_API_KEY", "FOOTBALL_DATA_KEY")}

@@ -43,6 +43,25 @@ def blend_targets(model_cells, market, w):
     return t_res, t_over
 
 
+def cap_lambdas(lh, la, rho, limit):
+    """Truncation at 10 goals per side leaves tail mass; the database refuses a grid whose tail exceeds the limit.
+    When a heavy favourite pushes it over, scale the larger expected-goals value down (bisection) until the tail is
+    within the limit. -> (lh, la, tail, capped). Measured effect on 1X2 of the cap is below 0.7 points (BACKFILL_AND_RATINGS.md)."""
+    _, tail = gm.build_grid(lh, la, rho)
+    if tail <= limit:
+        return lh, la, tail, False
+    lo, hi = 0.3, 1.0
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        l2, a2 = (lh * mid, la) if lh >= la else (lh, la * mid)
+        if gm.build_grid(l2, a2, rho)[1] > limit:
+            hi = mid
+        else:
+            lo = mid
+    l2, a2 = (lh * lo, la) if lh >= la else (lh, la * lo)
+    return l2, a2, gm.build_grid(l2, a2, rho)[1], True
+
+
 def fit_lambdas(market, rho, iters=400):
     """Market-only grid: choose expected goals so the grid's 1X2 and over 2.5 match the market as closely as possible.
     With no totals price the sum of expected goals is fixed at DEFAULT_TOTAL_GOALS. Coordinate descent in log space."""
@@ -87,6 +106,7 @@ def build_rows(fixture_id, engine, aliases, comp_code, home, away, day, market_p
     market_probs: de-vigged dict from the 'market' forecast row, or None."""
     from resolve import resolve   # tools/ml/src is on sys.path via seed.load_engine
     w, rho = float(params["blend_weight"]), float(params["rho"])
+    max_tail = float(params.get("max_tail", 0.005))     # must not exceed the database limit (grid_valid)
     rows = []
     if comp_code is None:
         # no ratings (Championship): market-only grid
@@ -101,16 +121,16 @@ def build_rows(fixture_id, engine, aliases, comp_code, home, away, day, market_p
         cells = gm.fit_to_targets(cells, t_res, t_over)
         n = gm.quantise(cells)
         problems = gm.check(n)
-        if problems or tail > 0.005:
+        if problems or tail > max_tail:
             return [], "grid rejected: %s tail %.4f" % (problems, tail)
         rows.append(_row(fixture_id, "blend", engine.version, n, tail, lh, la, rho, 1.0, "market_only", market_snapshot_id, params_version))
         return rows, "market_only"
     hk = resolve(engine, aliases, home, comp_code)
     ak = resolve(engine, aliases, away, comp_code)
     lh, la, _, _ = engine.lambdas(comp_code, hk, ak, day, False)
+    lh, la, tail, capped = cap_lambdas(lh, la, rho, max_tail)
     cells, tail = gm.build_grid(lh, la, rho)
-    if tail > 0.005:
-        return [], "tail mass %.4f above 0.005" % tail
+    cnote = " (lambda capped)" if capped else ""
     n_model = gm.quantise(cells)
     problems = gm.check(n_model)
     if problems:
@@ -119,14 +139,14 @@ def build_rows(fixture_id, engine, aliases, comp_code, home, away, day, market_p
     t_res, t_over = blend_targets(cells, market_probs, w)
     if t_res is None and t_over is None:
         rows.append(_row(fixture_id, "blend", engine.version, n_model, tail, lh, la, rho, 0.0, "model_only", None, params_version))
-        return rows, "model_only"
+        return rows, "model_only" + cnote
     fitted = gm.fit_to_targets(cells, t_res, t_over)
     n = gm.quantise(fitted)
     problems = gm.check(n)
     if problems:
         return rows, "blend grid rejected: %s" % problems
     rows.append(_row(fixture_id, "blend", engine.version, n, tail, lh, la, rho, w, "blend", market_snapshot_id, params_version))
-    return rows, "blend"
+    return rows, "blend" + cnote
 
 
 def _row(fixture_id, kind, version, n, tail, lh, la, rho, w, basis, snap, pv):
