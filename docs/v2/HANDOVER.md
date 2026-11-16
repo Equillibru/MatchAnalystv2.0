@@ -186,3 +186,9 @@ Repository secrets (names only; values never go in chat, in files or to agents):
 - **Do not state provider facts from memory.** API-Football's Pro price ("about $19") comes from the
   v1.3 handoff and was not confirmed on the provider's page. Coverage of the 22 competitions, of
   statistics and of team images is unknown until the data check runs.
+
+## Supabase project (created 16 Nov by the owner)
+- Project URL: https://kjzxurdwedzorxdmnivj.supabase.co (REST base is /rest/v1/; Google callback is /auth/v1/callback)
+- Publishable key (public, safe to ship in the app): sb_publishable_c9f7yb4fK1XughDdkVHKMw_-EGocs2N
+- Secret key: held only in the GitHub secret SUPABASE_SERVICE_ROLE_KEY (owner is adding it). Never in the repo or chat. Region Frankfurt; free plan.
+- Schema NOT yet deployed (migration 0001_init.sql plus tests are validated on local PostgreSQL only).
