@@ -2,6 +2,24 @@
 
 Status: draft for review by the Mobile, Model and QA agents. Nothing here is deployed.
 
+**Changed on 17 Nov, round 3** (implemented in the migration and tested locally)
+
+- `price_builder`, `place_bet`, `join_tournament` are database functions callable by signed-in users
+  (`POST /rest/v1/rpc/<name>`; `place_bet(p_client_request_id, p_tournament_id, p_legs, p_stake, p_expected_odds,
+  p_copied_from_bet_id)`, `price_builder(p_legs, p_tournament_id)`, `join_tournament(p_code)`), returning JSON. Legs are
+  `{fixture_id, market, selection, line, team_side}`. Errors are exceptions: message = the code of sections 4.4 to 4.6, detail =
+  the JSON `details`. A mapping to HTTP statuses is for the edge layer.
+- New error `ODDS_STALE` (409): the fixture has no market odds row seen within `freshness_hours` (D4, D5). It applies to every leg on
+  that fixture, builders included (stricter than the Model design, which closed single bets only). `MARKET_UNAVAILABLE` also covers count
+  markets (no grid for them in the pilot).
+- A single-leg group is priced at the odds in the derived `bookmaker = 'market'` row (margin 0) when that row has the selection; the
+  `prices` of that row are therefore **odds**, same shape as any bookmaker row. Every other group is `max(1.01, (1/p) x (1 - margin))`
+  with `app_config.model_margin`, the only margin (it is not in `model_params`).
+- `settle_fixture(fixture_id)`, `settle_bets()`, `close_tournament(id)`, `close_due_tournaments()`: service role only.
+- Review F-11: clients cannot read `bet_legs.id` or `ledger_entries.id` (column grants); name the columns, address a leg as
+  `(bet_id, leg_no)`. `select *` on those two tables is refused.
+- Not in the database functions: the 10-wrong-codes-per-hour limit of `join_tournament`, `preview_invite`, `create_tournament`, `create_invite`.
+
 **Changed on 16 Nov, round 2** (QA F-1..F-14, Model CR-1..CR-9)
 
 - `forecasts.scoreline_table` is now `{ "max_goals": 10, "unit": 1e-9, "n": [[11 integers] x 11], "tail_mass": … }`:

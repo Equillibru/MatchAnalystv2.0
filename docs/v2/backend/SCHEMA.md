@@ -1,5 +1,9 @@
 # Bet Analyst v2 — database schema explained (draft)
 
+**Changed on 17 Nov, round 3**: functions `price_builder`, `place_bet`, `join_tournament`, `settle_fixture`, `settle_bets`,
+`close_tournament`, `close_due_tournaments` (see HANDOFF and API_CONTRACT); `model_params` has no margin key (the margin is
+`app_config.model_margin`); `bet_legs.id` and `ledger_entries.id` are not readable by clients (F-11, column grants). Still 29 tables, 32 policies.
+
 **Changed on 16 Nov, round 2** (QA review F-1..F-14; Model change requests CR-1..CR-9). Migration edited in place.
 
 - F-1 a tournament bet is readable by members of that tournament only; a feed share carries practice bets.
