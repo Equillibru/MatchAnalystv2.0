@@ -59,6 +59,22 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
+      - name: Install the fixed debug signing key (so each build installs over the last)
+        # AGP signs debug builds with ~/.android/debug.keystore and only creates one when it is missing.
+        # The owner's Android Studio debug keystore is stored as the secret DEBUG_KEYSTORE_BASE64.
+        # Without the secret (for example a pull request from a fork) a fresh key is generated as before.
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            mkdir -p "$HOME/.android"
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+            chmod 600 "$HOME/.android/debug.keystore"
+            echo "Fixed debug keystore installed."
+          else
+            echo "::warning::DEBUG_KEYSTORE_BASE64 is not available; this APK is signed with a throwaway key and will not install over an existing app."
+          fi
+
       - name: Show tool versions
         run: |
           java -version
@@ -68,6 +84,14 @@ jobs:
       - name: Build debug APK and run unit tests
         # --continue: a failing unit test must not stop the APK from being built, and the other way round.
         run: ./gradlew assembleDebug testDebugUnitTest --continue --stacktrace
+
+      - name: Show the APK signing certificate (public fingerprint, for comparing builds)
+        if: always()
+        run: |
+          APK=$(ls app/build/outputs/apk/debug/*.apk 2>/dev/null | head -1)
+          if [ -n "$APK" ]; then
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK" | grep -i "SHA-256" || true
+          fi
 
       - name: Report a Room schema change (does not fail the build)
         if: always()

@@ -42,8 +42,8 @@ No phase starts until the previous gate is passed on the owner's phone.
 
 ## Project manager backlog
 
-- [ ] Phase 0 gate: owner adds `API_FOOTBALL_KEY` and runs the data check; PM reads the report.
-- [ ] Owner adds the signing keystore secret; Mobile wires signing into the build and workflow.
+- [ ] Phase 0 gate (changed 16 Nov, pilot on free data): owner adds the existing free keys as secrets and runs the data check with limit 100; PM reads the report and fixes the pilot's competition list.
+- [x] Signing: secret `DEBUG_KEYSTORE_BASE64` added by the owner 16 Nov; workflow installs it before the build.
 - [ ] Backend fixes before phase 2 (REVIEW_P0.md B-1, B-2, B-3) and the 15 Nov decisions in PRD.md.
 - [ ] Bring UX, Backend and QA documents in line with the 15 Nov decisions.
 - [ ] Requested by the owner on 15 Nov: at the next usage-limit reset, write a comprehensive handover

@@ -50,6 +50,8 @@ invite-only virtual-money tournaments, a bet builder, and shareable bets.
 | Decisions of 15 Nov | Google sign-in only; cancel before kickoff allowed; per-leg reveal; hidden bets show a count only; deleted accounts are anonymised in tournaments |
 | Team images | Club badge or country flag shown with every match (M6). Not yet in v1.3 data; phase 0 data check confirms the feed supplies them. Rights to show official badges must be checked before any public release |
 | Budget | About 26 euros a month: API-Football Pro (about $19) + 8 euro cap on Claude API; everything else free tier |
+| Pilot first (16 Nov) | No paid data subscription until a pilot works. The pilot runs phases 1 and 2 on the free sources v1.3 already uses (The Odds API free tier, football-data.org, API-Football free plan). Consequences: fewer competitions and slower odds refresh (500 odds credits a month); no injuries, lineups or match statistics, so no saves or offsides markets and a thinner match analysis. The subscription decision is taken at the end of phase 2 |
+| Owner's phone | Samsung Galaxy S22 Ultra, Android 16, One UI 8.0 |
 | Settlement | Automatic; a leg with no result data after 48 hours is voided and the bet re-priced |
 
 ## Coverage (22 competitions)
