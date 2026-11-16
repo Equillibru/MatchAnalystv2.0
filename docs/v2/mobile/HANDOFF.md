@@ -112,3 +112,97 @@ Suggested build-file changes (not made, outside this task):
    an idempotency key for placing a bet from the slip; what the session storage is.
 5. Is the v1.3 learning data (`settled_selections`, `ml_state.json`) part of the history import or discarded?
 6. Which notifications, if any, remain in v2 given "no push" and "no notifications that urge betting"?
+
+---
+
+# Phase 1, task 1: Google sign-in and read-only Shared forecast
+
+16 Nov 2026 · Mobile agent · branch `v2/p1-mobile-signin`
+
+## What changed
+
+- New package `app/src/main/java/com/rk/betanalyst/v2/`:
+  `V2Config` (Supabase URL, publishable key, Google web client ID, all public; no secret), `GoogleSignIn`
+  (Credential Manager, "Sign in with Google" option, hashed nonce), `SupabaseApi` (plain OkHttp: ID-token exchange at
+  `/auth/v1/token?grant_type=id_token`, refresh on 401, profile read, fixtures and forecasts read under RLS),
+  `SessionStore` (tokens in EncryptedSharedPreferences), `AccountScreen`.
+- New "Account" screen, opened by a new person icon in the top bar (left of Settings). Signed out: a checkbox
+  ("18 or older, accept terms; virtual money only") then "Sign in with Google". Signed in: email, the profile row
+  (display name and avatar), Refresh, Sign out, and "Upcoming matches" with the **Shared forecast** label
+  (pair 1 of `FORECAST_LABELS.md`) and its explainer, plus the line "Bets are priced from the shared forecast."
+  Shows home/draw/away, over 2.5 and both teams to score from the `blend` row of `current_forecasts`.
+- After sign-in the app calls `accept_terms` (best effort; if the function does not exist yet the screen says so).
+  The profile row is created by the database trigger `on_auth_user_created`; the app only reads it (the app has no insert right).
+- Dependencies added (3, all required for Credential Manager; nothing else):
+  `androidx.credentials:credentials:1.2.2`, `androidx.credentials:credentials-play-services-auth:1.2.2`
+  (the Google Play services provider that actually shows the account picker), and
+  `com.google.android.libraries.identity.googleid:googleid:1.1.1` (the Google ID token type). No Supabase SDK,
+  no Retrofit: the REST calls are about 60 lines of OkHttp, which is already in the app.
+- 4 unit tests (`SupabaseParsersTest`): session, profile, fixture and forecast joining, nonce hash.
+- Everything v1.3 is untouched: engine, on-device model, Room, scans, tracker, provider keys, notifications.
+
+## Verified
+
+- GitHub Actions "Android build", run 43973178763 on the first commit of this branch of this branch: **green** (assembleDebug and
+  testDebugUnitTest, "BUILD SUCCESSFUL in 2m 51s", 44 tasks). Agents cannot open the APK or test reports, so the
+  test count is read from the Gradle success line only, not from the report.
+- The CI log prints the fixed debug key SHA1 `88:71:1D:CF:51:B2:60:1F:A0:94:D1:0D:66:0B:D6:6A:C1:53:E0:74`, which is
+  exactly the SHA-1 the owner registered as the Google Android client. So the APK should be accepted by Google.
+
+## Assumed (never run)
+
+- That sign-in works end to end on the phone: Credential Manager dialog, Supabase accepting the token with the nonce
+  (the raw nonce is sent to Supabase, the SHA-256 hex of it goes to Google, as Supabase documents for Android).
+  If Supabase answers "nonce mismatch", the fallback is to turn on "Skip nonce checks" for Google in Supabase Auth
+  settings or drop the nonce; tell me the on-screen message.
+- That the Supabase Google provider has the Web client ID (and, if asked, the Android client ID) in its allowed list.
+- That the `profiles` row exists after first sign-in (trigger written, deployed with the schema, never exercised).
+- The publishable-key format (`sb_publishable_...`) is sent as `apikey` and the user's access token as Bearer.
+- PostgREST embed `home:teams!home_team_id(name)` and the filter `fixture_id=in.(...)` against the real schema.
+- The Shared forecast list will be empty ("No upcoming matches on the server yet") until the server jobs seed
+  competitions and write fixtures and forecasts. That is expected, not a bug.
+- Library versions compile (they did) but runtime behaviour on Android 16 / One UI 8 is untested.
+
+## Not done
+
+- "My model" row (Option A). Needs the server fixture to be mapped to the on-device model through team names
+  (`MlTeamResolver`) and the match-detail screen to be fed server fixtures, which is a larger change than this slice. Next.
+- Terms text and a real terms version; the checkbox is a placeholder for the A1 screen. The age/terms record depends on
+  an `accept_terms` function that is not deployed (it is a Supabase Edge Function in the contract).
+- Account deletion, display-name/avatar editing, team badges (M6), cached offline copy of server data.
+- Server forecasts are not used anywhere in the v1.3 screens; the Account screen is a separate read-only view.
+
+## What still blocks removing provider keys (the key-removal gate)
+
+Keys (`ApiKeys`: anthropic, footballData, apiFootball, oddsApi) are still typed in Settings, stored by
+`EncryptedSettingsStore`, and read by: `ScanViewModel`, `SettingsViewModel`, `ScanDiagnostics`, `DefaultScanRunner`/
+`ScanWorker`, `SettlementWorker`, `FootballDataOrgClient`, `ApiFootballClient`, `OddsApiClient`, `ClaudeAnalyst`, and the
+onboarding step in `AppRoot` that checks whether a key is set. To remove them: (1) the server must serve fixtures, odds
+and forecasts for the pilot competitions (jobs not built); (2) the Scan/Picks flow must read server fixtures instead of the
+`CompositeFootballGateway`; (3) settlement moves server side (`SettlementWorker`); (4) `ClaudeAnalyst` and the news
+adjuster are retired or moved server side; (5) delete the Settings key fields and the onboarding key step, then run
+`qa/scan-apk.sh` on the APK. Until then v1.3 needs its keys.
+
+## Owner: test sign-in on the Galaxy S22 Ultra
+
+Before you start: your Gmail must be on the Google "test users" list (Google Cloud console, Google Auth platform,
+Audience, Test users). Do not uninstall the app (that would delete your v1.3 tournament).
+
+1. On the PC, open https://github.com/Equillibru/BetAnalyst/actions, click the newest "Android build" run for branch
+   `v2/p1-mobile-signin` (green tick; run 43973178763 or later).
+2. Scroll to "Artifacts" at the bottom, click `bet-analyst-debug-apk` to download a zip; unzip it to get
+   `app-debug.apk`.
+3. Move the file to the phone (USB cable, or send it to yourself by email or Drive) and tap it in "My Files".
+4. If Android asks, allow installing from this source. Tap "Install" and "Update" (it installs over the existing app
+   because the signing key is the same). Open Bet Analyst; your tournament should still be there.
+5. Tap the person icon at the top right (next to the gear). The Account screen opens.
+6. Tick the box about being 18 or older, then tap "Sign in with Google".
+7. Choose your test-user Gmail in the Google dialog and confirm. (A "Google hasn't verified this app" screen is normal in
+   Testing mode: tap Continue.)
+8. Expected: the screen switches to "Account", shows "Signed in as <your email>" and "Profile: Player XXXXX
+   (avatar 1)", then "Upcoming matches" with "No upcoming matches on the server yet" (the server has no fixtures yet).
+9. Close the app fully and reopen it, tap the person icon: you should still be signed in. Tap "Sign out" to test that too.
+10. Check v1.3 still works: Tournaments, Scan, Bets tabs open as before. Turn on airplane mode: they should still work.
+11. If anything fails, take a screenshot of the red message on the Account screen and send it to the project manager.
+    Useful ones: "Google sign-in failed: ..." (Google or SHA-1 setup), "Sign-in refused (400/422): ..." (Supabase
+    provider or nonce setting), "Server said 401/403 ..." (database access), "Profile: loading or not found".
