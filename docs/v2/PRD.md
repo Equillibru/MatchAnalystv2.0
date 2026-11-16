@@ -163,3 +163,6 @@ invite-only virtual-money tournaments, a bet builder, and shareable bets.
 ## Added 16 Nov (22:31): on-device model decision
 
 - D1 settled: Option A from docs/v2/model/HYBRID_OPTIONS.md. The app shows a "Shared forecast" and a labelled "My model" (the v1.3 on-device learning model, kept) side by side. Bets are always priced from the server grid, never from a phone. Built so it can later move to Option B. Option C not built now. Owner accepted: phone numbers differ from v1.3 (form engine cannot run on the phone); "My model" unavailable for Romania and Africa Cup, weaker in the 11 limited competitions. Label wording to be settled with UX. Scoring report after 2-3 months of pilot decides whether any learning layer beats the fixed 0.70 blend.
+
+## Added 17 Nov (00:16): UX polish decisions (owner)
+D1 gap wording: "Gap: +4 points" with a help sheet (no "value"/"EDGE"). D2 final builder button: "Place bet". D3 match card: two stacked rows, Shared forecast then My model. D4 Scan: merge fully into one Matches tab. D5 first run: app intro, sign in, tournament, matches; API keys under Advanced. D6 theme: follow the phone. Plan: docs/v2/ux/POLISH_PLAN.md (Must M1-M5 first, then Should S1-S6).
