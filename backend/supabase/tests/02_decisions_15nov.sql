@@ -57,8 +57,12 @@ declare r record; part jsonb; acc text := '';
 begin
   for r in select c.oid::regclass as rel from pg_class c join pg_namespace n on n.oid = c.relnamespace
            where n.nspname = 'public' and c.relkind in ('r', 'v')
-             and has_table_privilege(c.oid, 'SELECT') order by c.relname loop
-    execute format('select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text), ''[]'') from %s x', r.rel) into part;
+             and has_any_column_privilege(c.oid, 'SELECT') order by c.relname loop
+    -- only the columns the role may read (since review F-11 bet_legs and ledger_entries have no readable id)
+    execute format('select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text), ''[]'') from (select %s from %s) x',
+      (select string_agg(format('%I', a.attname), ', ' order by a.attnum) from pg_attribute a
+        where a.attrelid = r.rel and a.attnum > 0 and not a.attisdropped and has_column_privilege(r.rel, a.attnum, 'SELECT')),
+      r.rel) into part;
     acc := acc || r.rel::text || part::text;
   end loop;
   select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text), '[]') into part from public.get_leaderboard(t.tn(1)) x;
@@ -208,7 +212,7 @@ select t.refused('T4: B cannot cancel A''s bet', $$select * from public.cancel_b
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 select t.is('T4: A cancels open bet 2 and gets the stake back', $$select status || ':' || refunded || ':' || balance || ':' || already_cancelled from public.cancel_bet(t.b(2))$$, 'cancelled:120.00:690.00:false');
 select t.is('T4: the bet is marked cancelled', $$select status::text from public.bets where id = t.b(2)$$, 'cancelled');
-select t.is('T4: the refund is a new ledger row; the stake row is untouched', $$select string_agg(entry_type || ' ' || amount, ', ' order by id) from public.ledger_entries where bet_id = t.b(2)$$, 'stake -120.00, stake_refund 120.00');
+select t.is('T4: the refund is a new ledger row; the stake row is untouched', $$select string_agg(entry_type || ' ' || amount, ', ' order by amount) from public.ledger_entries where bet_id = t.b(2)$$, 'stake -120.00, stake_refund 120.00');
 select t.is('T4: A''s spendable balance is 1000-250-60', $$select balance from public.my_balances where tournament_id = t.tn(1)$$, '690.00');
 select t.is('T4: cancelling again reports it and refunds nothing more', $$select already_cancelled::text from public.cancel_bet(t.b(2))$$, 'true');
 select t.is('T4: still exactly one refund row', $$select count(*) from public.ledger_entries where bet_id = t.b(2) and entry_type::text = 'stake_refund'$$, '1');

@@ -1,3 +1,54 @@
+# Backend — handoff (phase 1, round 3)
+
+Branch `v2/p1-backend-r3`. Round 3 adds the money functions. Rounds 2 and 1 follow below.
+
+## Round 3 (17 Nov)
+
+**Decisions applied**: `app_config.model_margin` is the one margin (a `margin` key in `model_params` is refused); freshness uses
+`last_seen_at`; clients no longer read row ids of `bet_legs` and `ledger_entries` (F-11, column grants).
+
+**New, in `0001_init.sql`** (all run and tested on local PostgreSQL 16 with the stub): `price_builder`, `place_bet`,
+`join_tournament` (signed-in users); `settle_fixture`, `settle_bets`, `close_tournament`, `close_due_tournaments` (service role);
+internal `private.price_legs`, `leg_wins`, `grid_cells`, `grid_joint`, `settle_legs`, `settle_bet`, `fail`.
+
+How it behaves, in plain words:
+- **Pricing** follows the contract: group legs by match, joint probability from the newest `blend` grid, single leg with a price in the
+  derived market row = that price, everything else model price with the 5% margin, product, cap from the tournament or
+  `app_config.default_odds_cap`. Count markets are refused (`MARKET_UNAVAILABLE`).
+- **`place_bet`**: idempotent on `client_request_id`; takes the member lock; checks tournament open, prices itself, compares
+  `expected_odds` (`ODDS_CHANGED` with the new price), stake (2 decimals, > 0, balance, staking rule), then writes bet, legs, one `stake`
+  ledger row. Practice bets (tournament null) write no ledger row; a stake is optional.
+- **`join_tournament`**: membership plus `starting_balance` row; twice = no second credit; wrong, revoked, expired code, or a
+  creator who deleted the account = `INVITE_NOT_FOUND`; closed, ended, used up, full (100).
+- **Settlement**: legs won/lost from the 90-minute score; fixture cancelled/abandoned = void; no result 48 h (`void_after_hours`) after
+  the kickoff recorded at placement = void, which is also how a long postponement ends. Any lost leg loses the bet at once; all void =
+  stake back; otherwise won, re-priced without void legs from the same grid and margin (void bookmaker group = odds 1), capped at the cap
+  recorded at placement. One settlement row and one `payout` ledger row per bet; running twice settles nothing new.
+- **Closing**: only when ended and no pending bets; rank by ledger balance, ties share a rank; trophies for prize titles, none for
+  deleted accounts; no balance credited.
+
+**Tests**: `05_place_bet.sql` 62 checks, `06_join_settle_close.sql` 57 checks; `01` 86, `02` 73, `03` 34, `04` 58 still pass.
+Catalog: 29 tables, 0 without RLS or comment, 32 policies, 0 functions without a comment. `02`'s snapshot now reads column by column
+because of F-11.
+
+**Ran vs only read**: all of the above ran. Not run: Supabase itself, real JWTs, concurrent sessions (the member lock and the
+unique `client_request_id` race were not raced), real clock crossing a kickoff (time is moved by updating fixtures), the edge layer.
+
+**Open items and things to confirm**
+1. Pricing `prices` of the derived `market` row must be **odds** (I assumed so; the Model design called the row de-vigged probabilities).
+   With basis `median`, say whether the odds are the median of the books' odds.
+2. `ODDS_STALE` closes builders as well as singles (stricter than D5). Confirm.
+3. A bet cannot be placed on a match after `ends_at` (contract: `FIXTURE_OUTSIDE_TOURNAMENT`), so the F-3 unstarted-bet problem cannot arise
+   from `place_bet`; imports are not covered.
+4. Still missing: `create_tournament`, `create_invite`, `preview_invite`, `correct_bet`, `share_bet`, `list_feed`, `copy_bet`, rate limit of wrong
+   codes (needs to live outside a rolled-back call), practice bet `description` text is a plain concatenation, not localized.
+5. `settle_bet` leaves bets with count-market legs pending (no rule for them yet); imported v1.3 bets (`origin = v1_import`) are skipped.
+6. A tournament closes only after its last bet settles; a tournament with a bet on a match that never gets a result waits for the 48-hour void.
+7. Row ids of other tables (`settlements.id`, `corrections.id`) are still readable; they leak only global counters of public-ish events.
+   `ledger_entries.settlement_id` is readable for own rows.
+
+---
+
 # Backend — handoff (phase 1, round 2)
 
 Branch `v2/p1-backend-r2`. Round 2 follows the round 1 text below (kept for the rules and open questions).

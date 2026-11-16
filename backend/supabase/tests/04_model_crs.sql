@@ -48,7 +48,7 @@ insert into public.fixtures (competition_id, home_team_id, away_team_id, kickoff
 create table t.fx as select id as f from public.fixtures limit 1;
 grant select on t.fx to authenticated;
 insert into public.model_params (version, params) values
-  ('p1', '{"blend_weight":0.7,"rho":-0.05,"max_goals":10,"margin":0.05,"freshness_hours":36}');
+  ('p1', '{"blend_weight":0.7,"rho":-0.05,"max_goals":10,"freshness_hours":36}');
 
 -- CR-1/CR-2: grid functions
 select t.is('CR-1: a valid grid passes', $$select private.grid_valid(t.g1())::text$$, 'true');
@@ -99,10 +99,10 @@ select t.refused('CR-4: a version is never deleted', $$delete from public.model_
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 select t.is('CR-4: a signed-in user reads the parameters', $$select count(*) from public.model_params$$, '1');
-select t.refused('CR-4: a client cannot write them', $$insert into public.model_params (version, params) values ('p3', '{"blend_weight":0.7,"rho":0,"max_goals":10,"margin":0.05,"freshness_hours":36}')$$);
+select t.refused('CR-4: a client cannot write them', $$insert into public.model_params (version, params) values ('p3', '{"blend_weight":0.7,"rho":0,"max_goals":10,"freshness_hours":36}')$$);
 reset role;
 set local role service_role;
-select t.is('CR-4: the service role can add a version', $$with i as (insert into public.model_params (version, created_at, params) values ('p3', now() + interval '1 millisecond', '{"blend_weight":0.6,"rho":0,"max_goals":10,"margin":0.05,"freshness_hours":12}') returning 1) select count(*) from i$$, '1');
+select t.is('CR-4: the service role can add a version', $$with i as (insert into public.model_params (version, created_at, params) values ('p3', now() + interval '1 millisecond', '{"blend_weight":0.6,"rho":0,"max_goals":10,"freshness_hours":12}') returning 1) select count(*) from i$$, '1');
 reset role;
 delete from public.forecasts where false;
 
@@ -127,7 +127,7 @@ select t.is('CR-7: no market row: not fresh', $$select public.odds_are_fresh((se
 insert into public.odds_snapshots (fixture_id, source, bookmaker, prices, prices_hash, basis, last_seen_at)
   values ((select f from t.fx), 'derived', 'market', '{}', 'mk', 'pinnacle', now() - interval '30 hours');
 select t.is('CR-7: market row seen 30 h ago with freshness 12 h (newest version p3): not fresh', $$select public.odds_are_fresh((select f from t.fx))::text$$, 'false');
-insert into public.model_params (version, created_at, params) values ('p4', now() + interval '1 second', '{"blend_weight":0.7,"rho":0,"max_goals":10,"margin":0.05,"freshness_hours":36}');
+insert into public.model_params (version, created_at, params) values ('p4', now() + interval '1 second', '{"blend_weight":0.7,"rho":0,"max_goals":10,"freshness_hours":36}');
 select t.is('CR-7: with freshness 36 h (newest version p4): fresh', $$select public.odds_are_fresh((select f from t.fx))::text$$, 'true');
 update public.odds_snapshots set last_seen_at = now() - interval '40 hours' where bookmaker = 'market';
 select t.is('CR-7: seen 40 h ago: not fresh', $$select public.odds_are_fresh((select f from t.fx))::text$$, 'false');
