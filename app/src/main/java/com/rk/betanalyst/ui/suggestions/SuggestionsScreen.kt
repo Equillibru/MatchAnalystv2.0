@@ -19,6 +19,11 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -90,9 +95,9 @@ fun SuggestionsScreen(
             ui.error != null -> Column(Modifier.padding(16.dp)) { ErrorCard(ui.error ?: "") }
             ui.items.isEmpty() -> Column(Modifier.align(Alignment.Center)) {
                 EmptyState(
-                    "No picks yet",
-                    "Pick dates on the Scan tab, load matches and scan them. Every result has a single, a same-game builder and three multis.",
-                    "Go to Scan",
+                    "No matches yet",
+                    "Tap Scan for matches to pick dates, load matches and scan them. Every result has a single, a same-game builder and three multis.",
+                    "Scan for matches",
                     onGoScan,
                     Icons.Filled.Lightbulb,
                 )
@@ -108,15 +113,23 @@ fun SuggestionsScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     item(key = "filter") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = filter == 0, onClick = { filter = 0 }, label = { Text("Upcoming (${upcoming.size})") })
-                            FilterChip(selected = filter == 1, onClick = { filter = 1 }, label = { Text("Past (${past.size})") })
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(selected = filter == 0, onClick = { filter = 0 }, label = { Text("Upcoming (${upcoming.size})") })
+                                FilterChip(selected = filter == 1, onClick = { filter = 1 }, label = { Text("Past (${past.size})") })
+                            }
+                            // The old Scan tab lives here: a clearly labelled action, not a separate tab.
+                            OutlinedButton(onClick = onGoScan, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Scan for new matches")
+                            }
                         }
                     }
                     if (shown.isEmpty()) {
                         item(key = "empty") {
                             Text(
-                                if (filter == 0) "No upcoming picks. Run a scan for the next matches." else "No past picks yet.",
+                                if (filter == 0) "No upcoming matches. Tap Scan for new matches above." else "No past picks yet.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(vertical = 12.dp),

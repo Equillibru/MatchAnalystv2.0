@@ -102,10 +102,10 @@ private val STEPS = listOf(
         target = OnboardingTarget.TOURNAMENTS,
     ),
     Step(
-        title = "Run your first scan",
+        title = "Find your first matches",
         body = "Pick dates, tick the matches you care about and scan. Add the picks you like to the bet builder, " +
             "then place them in one tap and mark them Won or Lost on the Bets tab.",
-        action = "Open Scan",
+        action = "Open Matches",
         icon = Icons.Filled.Search,
         target = OnboardingTarget.SCAN,
     ),

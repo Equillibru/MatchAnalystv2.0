@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -90,6 +91,7 @@ object Routes {
     const val STATS = "stats"
     const val SETTINGS = "settings"
     const val ACCOUNT = "account"
+    const val PROFILE = "profile"
     fun detail(id: Long) = "suggestion/$id"
     /** Fixture ids contain ':' (e.g. "fd:123"), so they are URL-encoded; navigation decodes the argument. */
     fun match(suggestionId: Long, fixtureId: String) = "match/$suggestionId/${Uri.encode(fixtureId)}"
@@ -99,16 +101,16 @@ private data class Tab(val route: String, val label: String, val icon: ImageVect
 
 private val TABS = listOf(
     Tab(Routes.TOURNAMENTS, "Tournaments", Icons.Filled.EmojiEvents),
-    Tab(Routes.SCAN, "Scan", Icons.Filled.Search),
-    Tab(Routes.SUGGESTIONS, "Picks", Icons.Filled.Lightbulb),
+    Tab(Routes.SUGGESTIONS, "Matches", Icons.Filled.SportsSoccer),
     Tab(Routes.TRACKER, "Bets", Icons.Filled.Receipt),
     Tab(Routes.STATS, "Stats", Icons.Filled.Analytics),
 )
 
 private fun titleFor(route: String?): String = when (route) {
     Routes.TOURNAMENTS -> "Tournaments"
-    Routes.SCAN -> "Scan"
-    Routes.SUGGESTIONS -> "Suggestions"
+    Routes.SCAN -> "Scan for matches"
+    Routes.SUGGESTIONS -> "Matches"
+    Routes.PROFILE -> "You"
     Routes.DETAIL -> "Suggestion"
     Routes.MATCH -> "Match"
     Routes.TRACKER -> "Bets"
@@ -154,7 +156,8 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
         }
     }
 
-    val showBack = route == Routes.DETAIL || route == Routes.MATCH || route == Routes.SETTINGS || route == Routes.ACCOUNT
+    val showBack = route == Routes.DETAIL || route == Routes.MATCH || route == Routes.SETTINGS || route == Routes.ACCOUNT ||
+        route == Routes.SCAN || route == Routes.PROFILE
 
     val context = LocalContext.current
     val slipVm: SlipViewModel = viewModel(factory = AppVmFactory(container) { SlipViewModel(it) })
@@ -175,6 +178,7 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
                         active = activeTournament,
                         tournaments = tournaments,
                         onPick = { activeStore.set(it) },
+                        onCreateOrJoin = { nav.goTab(Routes.TOURNAMENTS) },
                     )
                 },
                 navigationIcon = {
@@ -185,14 +189,10 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
                     }
                 },
                 actions = {
-                    if (route != Routes.ACCOUNT) {
-                        IconButton(onClick = { nav.navigate(Routes.ACCOUNT) { launchSingleTop = true } }) {
-                            Icon(Icons.Filled.AccountCircle, contentDescription = "Account")
-                        }
-                    }
-                    if (route != Routes.SETTINGS) {
-                        IconButton(onClick = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } }) {
-                            Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                    // S4: one profile button; Account and Settings are entries on the screen it opens.
+                    if (route != Routes.PROFILE && route != Routes.ACCOUNT && route != Routes.SETTINGS) {
+                        IconButton(onClick = { nav.navigate(Routes.PROFILE) { launchSingleTop = true } }) {
+                            Icon(Icons.Filled.AccountCircle, contentDescription = "Profile, account and settings")
                         }
                     }
                 },
@@ -217,7 +217,7 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
             NavigationBar {
                 TABS.forEach { tab ->
                     val selected = route == tab.route ||
-                        (tab.route == Routes.SUGGESTIONS && (route == Routes.DETAIL || route == Routes.MATCH))
+                        (tab.route == Routes.SUGGESTIONS && (route == Routes.DETAIL || route == Routes.MATCH || route == Routes.SCAN))
                     NavigationBarItem(
                         selected = selected,
                         onClick = { nav.goTab(tab.route) },
@@ -249,7 +249,7 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
                 SuggestionsScreen(
                     container = container,
                     onOpen = { id -> nav.navigate(Routes.detail(id)) },
-                    onGoScan = { nav.goTab(Routes.SCAN) },
+                    onGoScan = { nav.navigate(Routes.SCAN) { launchSingleTop = true } },
                     onGoTournaments = { nav.goTab(Routes.TOURNAMENTS) },
                 )
             }
@@ -285,6 +285,12 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
                     onGoBets = { nav.goTab(Routes.TRACKER) },
                 )
             }
+            composable(Routes.PROFILE) {
+                ProfileScreen(
+                    onAccount = { nav.navigate(Routes.ACCOUNT) { launchSingleTop = true } },
+                    onSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } },
+                )
+            }
             composable(Routes.ACCOUNT) {
                 com.rk.betanalyst.v2.AccountScreen()
             }
@@ -317,7 +323,7 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
             when (target) {
                 OnboardingTarget.SETTINGS -> nav.navigate(Routes.SETTINGS) { launchSingleTop = true }
                 OnboardingTarget.TOURNAMENTS -> nav.goTab(Routes.TOURNAMENTS)
-                OnboardingTarget.SCAN -> nav.goTab(Routes.SCAN)
+                OnboardingTarget.SCAN -> nav.goTab(Routes.SUGGESTIONS)
                 null -> {}
             }
         }
@@ -331,33 +337,42 @@ private fun TitleWithSwitcher(
     active: Tournament?,
     tournaments: List<Tournament>,
     onPick: (Long) -> Unit,
+    onCreateOrJoin: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
-        Column(
-            modifier = if (tournaments.size > 1) Modifier.clickable { open = true } else Modifier,
-        ) {
+        Column {
             Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (active != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            // S4: the tournament chip is always visible and always tappable, even with one tournament.
+            androidx.compose.material3.Surface(
+                onClick = { open = true },
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                ) {
                     Text(
-                        active.name,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        active?.name ?: "No tournament",
+                        style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (tournaments.size > 1) {
-                        Icon(
-                            Icons.Filled.ArrowDropDown,
-                            contentDescription = "Switch tournament",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = "Switch tournament, or create or join one")
                 }
             }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("Create or join a tournament") },
+                onClick = {
+                    open = false
+                    onCreateOrJoin()
+                },
+            )
             tournaments.forEach { t ->
                 DropdownMenuItem(
                     text = { Text(t.name) },
@@ -373,5 +388,24 @@ private fun TitleWithSwitcher(
                 )
             }
         }
+    }
+}
+
+/** S4: the one screen behind the profile button, with Account and Settings as plain list entries. */
+@Composable
+private fun ProfileScreen(onAccount: () -> Unit, onSettings: () -> Unit) {
+    Column(Modifier.padding(vertical = 8.dp)) {
+        androidx.compose.material3.ListItem(
+            headlineContent = { Text("Account") },
+            supportingContent = { Text("Sign in with Google, your profile and the shared forecasts") },
+            leadingContent = { Icon(Icons.Filled.AccountCircle, contentDescription = null) },
+            modifier = Modifier.clickable(onClick = onAccount),
+        )
+        androidx.compose.material3.ListItem(
+            headlineContent = { Text("Settings") },
+            supportingContent = { Text("Keys, notifications and preferences") },
+            leadingContent = { Icon(Icons.Filled.Settings, contentDescription = null) },
+            modifier = Modifier.clickable(onClick = onSettings),
+        )
     }
 }
