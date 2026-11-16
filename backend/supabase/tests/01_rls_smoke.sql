@@ -131,7 +131,8 @@ select t.eq('B sees only tournament One', (select count(*) from public.tournamen
 select t.eq('B sees corrections of One (T7)', (select count(*) from public.corrections), 1);
 select t.eq('B sees no invites (creator only)', (select count(*) from public.invites), 0);
 select t.eq('B leaderboard has two rows (T6)', (select count(*) from public.get_leaderboard('10000000-0000-0000-0000-000000000001')), 2);
-select t.eq('B leaderboard shows A at 800', (select balance from public.get_leaderboard('10000000-0000-0000-0000-000000000001') where display_name = 'Alice')::bigint, 800);
+select t.eq('B leaderboard shows A at 900: the open stake of 100 is left out (S2)', (select balance from public.get_leaderboard('10000000-0000-0000-0000-000000000001') where display_name = 'Alice')::bigint, 900);
+select t.eq('B leaderboard shows that A has one open bet, nothing more (S2)', (select open_bets from public.get_leaderboard('10000000-0000-0000-0000-000000000001') where display_name = 'Alice'), 1);
 select t.eq('B gets nothing from tournament Two leaderboard', (select count(*) from public.get_leaderboard('10000000-0000-0000-0000-000000000002')), 0);
 
 -- ---- as C (in tournament Two with A; not in One) ----------------------------------------------

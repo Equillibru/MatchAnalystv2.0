@@ -27,12 +27,12 @@ create type public.forecast_kind as enum ('model', 'market', 'blend', 'shadow');
 create type public.tournament_status as enum ('open', 'closed');
 create type public.staking_rule as enum ('none', 'min_share_until_threshold');
 create type public.member_role as enum ('creator', 'member');
-create type public.bet_status as enum ('pending', 'won', 'lost', 'void', 'cashed_out');
+create type public.bet_status as enum ('pending', 'won', 'lost', 'void', 'cashed_out', 'cancelled');
 create type public.bet_origin as enum ('app', 'v1_import');
 create type public.leg_result as enum ('pending', 'won', 'lost', 'void');
 create type public.pricing_source as enum ('bookmaker', 'model');
 create type public.ledger_entry_type as enum
-  ('starting_balance', 'stake', 'payout', 'reversal', 'import_adjustment');
+  ('starting_balance', 'stake', 'stake_refund', 'payout', 'reversal', 'import_adjustment');
 create type public.settlement_trigger as enum ('auto', 'auto_void_48h', 'correction', 'import');
 create type public.correction_action as enum ('void_bet', 'resettle');
 create type public.share_audience as enum ('feed', 'link');
@@ -443,6 +443,7 @@ create table public.ledger_entries (
   check (case entry_type
            when 'starting_balance' then amount > 0 and bet_id is null
            when 'stake'            then amount < 0 and bet_id is not null
+           when 'stake_refund'     then amount > 0 and bet_id is not null
            when 'payout'           then amount >= 0 and bet_id is not null and settlement_id is not null
            when 'reversal'         then bet_id is not null and correction_id is not null
            else true
@@ -578,16 +579,32 @@ language sql stable security definer set search_path = '' as $$
 $$;
 comment on function private.is_blocked_between(uuid, uuid) is 'A4: has either user blocked the other?';
 
-create function private.bet_revealed(p_bet_id uuid) returns boolean
+create function private.leg_started(p_fixture_id bigint, p_kickoff_at_placement timestamptz, p_result public.leg_result)
+returns boolean
+language sql stable security definer set search_path = '' as $$
+  select p_result <> 'pending'
+      or case when p_fixture_id is null then p_kickoff_at_placement <= now()
+              else coalesce((select f.status in ('live', 'finished', 'abandoned')
+                                    or (f.status = 'scheduled' and f.kickoff_at <= now())
+                             from public.fixtures f where f.id = p_fixture_id), false)
+         end;
+$$;
+comment on function private.leg_started(bigint, timestamptz, public.leg_result) is
+  'S2, T4 (decisions of 15 Nov): the one definition of "this leg has kicked off", by the database clock. True when '
+  'the fixture is scheduled and its current kickoff time has passed, or the feed says it is live, finished or '
+  'abandoned, or the leg already has a result (for example voided after 48 hours). A postponed or cancelled '
+  'fixture has NOT kicked off, whatever its old time says: the leg stays hidden until the new kickoff or until '
+  'settlement voids it. Imported legs with no fixture use the kickoff time recorded at placement.';
+
+create function private.bet_started(p_bet_id uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.bet_legs l
-                 left join public.fixtures f on f.id = l.fixture_id
                  where l.bet_id = p_bet_id
-                   and coalesce(f.kickoff_at, l.kickoff_at_placement) <= now());
+                   and private.leg_started(l.fixture_id, l.kickoff_at_placement, l.result));
 $$;
-comment on function private.bet_revealed(uuid) is
-  'S2: has the first leg of this bet kicked off, by the database clock? Uses the fixture''s current kickoff '
-  'time, so a postponed match stays hidden.';
+comment on function private.bet_started(uuid) is
+  'S2, T4: has at least one leg of this bet kicked off? Until then the bet is "open": its owner may cancel it, '
+  'other members learn only that it exists, and its stake is left out of the leaderboard. From then it is locked.';
 
 create function private.can_see_bet(p_bet_id uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
@@ -600,7 +617,7 @@ language sql stable security definer set search_path = '' as $$
         -- S2 + decision 13 Nov: fellow members see a tournament bet from kickoff, whatever the sharing switch says
         or (b.tournament_id is not null
             and private.is_member(b.tournament_id)
-            and private.bet_revealed(b.id))
+            and private.bet_started(b.id))
         -- S1/S4/A4: a feed share, to people in a tournament with the sharer, not blocked either way,
         -- sharing still on, and (for a tournament bet) only from kickoff
         or (exists (select 1 from public.shares s
@@ -609,7 +626,7 @@ language sql stable security definer set search_path = '' as $$
                       and s.revoked_at is null and ps.sharing_enabled)
             and private.shares_tournament_with(b.user_id)
             and not private.is_blocked_between(b.user_id, (select auth.uid()))
-            and (b.tournament_id is null or private.bet_revealed(b.id)))
+            and (b.tournament_id is null or private.bet_started(b.id)))
       ));
 $$;
 comment on function private.can_see_bet(uuid) is
@@ -766,6 +783,7 @@ returns table (
   display_name   text,
   avatar_id      smallint,
   balance        numeric,
+  open_bets      bigint,
   settled_bets   bigint,
   won_bets       bigint,
   hit_rate       double precision,
@@ -775,36 +793,55 @@ returns table (
 )
 language sql stable security definer set search_path = '' as $$
   with allowed as (select private.is_member(p_tournament_id) as ok),
+  tb as (
+    select b.id, b.user_id, b.status, b.stake, b.payout, private.bet_started(b.id) as started
+    from public.bets b where b.tournament_id = p_tournament_id
+  ),
   bal as (
+    -- Ledger rows that belong to an open bet (no leg kicked off) or to a cancelled bet are left out for
+    -- EVERY viewer, the bet's owner included. Nothing in the result therefore depends on an open stake.
     select l.user_id, sum(l.amount) as balance
-    from public.ledger_entries l where l.tournament_id = p_tournament_id group by l.user_id
+    from public.ledger_entries l
+    left join tb on tb.id = l.bet_id
+    where l.tournament_id = p_tournament_id
+      and (l.bet_id is null or (tb.started and tb.status <> 'cancelled'))
+    group by l.user_id
   ),
   st as (
-    select b.user_id,
-           count(*) filter (where b.status in ('won', 'lost', 'cashed_out')) as settled_bets,
-           count(*) filter (where b.status = 'won') as won_bets,
-           coalesce(sum(b.stake)  filter (where b.status in ('won', 'lost', 'cashed_out')), 0) as staked,
-           coalesce(sum(b.payout) filter (where b.status in ('won', 'lost', 'cashed_out')), 0) as returned
-    from public.bets b where b.tournament_id = p_tournament_id group by b.user_id
+    select tb.user_id,
+           count(*) filter (where tb.status = 'pending' and not tb.started) as open_bets,
+           count(*) filter (where tb.status in ('won', 'lost')) as settled_bets,
+           count(*) filter (where tb.status = 'won') as won_bets,
+           coalesce(sum(tb.stake)  filter (where tb.status in ('won', 'lost')), 0) as staked,
+           coalesce(sum(tb.payout) filter (where tb.status in ('won', 'lost')), 0) as returned
+    from tb group by tb.user_id
+  ),
+  rows as (
+    select m.user_id, p.display_name, p.avatar_id,
+           coalesce(bal.balance, 0)::numeric(14,2) as balance,
+           coalesce(st.open_bets, 0) as open_bets,
+           coalesce(st.settled_bets, 0) as settled_bets, coalesce(st.won_bets, 0) as won_bets,
+           case when coalesce(st.settled_bets, 0) > 0 then st.won_bets::double precision / st.settled_bets end as hit_rate,
+           coalesce(st.staked, 0)::numeric(14,2) as staked, coalesce(st.returned, 0)::numeric(14,2) as returned,
+           case when coalesce(st.staked, 0) > 0 then ((st.returned - st.staked) / st.staked)::double precision end as return_pct
+    from public.tournament_members m
+    join public.profiles p on p.id = m.user_id
+    left join bal on bal.user_id = m.user_id
+    left join st on st.user_id = m.user_id
+    cross join allowed
+    where m.tournament_id = p_tournament_id and allowed.ok
   )
-  select rank() over (order by coalesce(bal.balance, 0) desc),
-         m.user_id, p.display_name, p.avatar_id,
-         coalesce(bal.balance, 0)::numeric(14,2),
-         coalesce(st.settled_bets, 0), coalesce(st.won_bets, 0),
-         case when coalesce(st.settled_bets, 0) > 0 then st.won_bets::double precision / st.settled_bets end,
-         coalesce(st.staked, 0)::numeric(14,2), coalesce(st.returned, 0)::numeric(14,2),
-         case when coalesce(st.staked, 0) > 0 then ((st.returned - st.staked) / st.staked)::double precision end
-  from public.tournament_members m
-  join public.profiles p on p.id = m.user_id
-  left join bal on bal.user_id = m.user_id
-  left join st on st.user_id = m.user_id
-  cross join allowed
-  where m.tournament_id = p_tournament_id and allowed.ok
-  order by 1, p.display_name;
+  select rank() over (order by r.balance desc), r.user_id, r.display_name, r.avatar_id, r.balance, r.open_bets,
+         r.settled_bets, r.won_bets, r.hit_rate, r.staked, r.returned, r.return_pct
+  from rows r
+  order by 1, r.return_pct desc nulls last, r.display_name;
 $$;
 comment on function public.get_leaderboard(uuid) is
-  'T6: leaderboard by balance with hit rate and return, for members only (returns no rows to anyone else). '
-  'It exposes each member''s balance but never the ledger rows or unrevealed bets behind it.';
+  'T6, S2 (decision of 15 Nov): leaderboard for members only (no rows to anyone else), identical for every member. '
+  'balance is the "locked" balance: the ledger sum without the stakes (and refunds) of bets no leg of which has '
+  'kicked off, so a hidden stake cannot be read or worked out from it; the stake comes off at the first kickoff, '
+  'the moment the bet locks. open_bets is the only thing shown about hidden bets: how many a member has. A member''s '
+  'own spendable balance, open stakes deducted, is in my_balances. Ties are ordered by return, then name.';
 
 -- ---------------------------------------------------------------------------------------------
 -- Privileges: start from nothing, then grant the minimum
@@ -820,7 +857,8 @@ alter default privileges in schema public revoke all on functions from public, a
 grant usage on schema private to authenticated;
 grant execute on function
   private.is_member(uuid), private.is_creator(uuid), private.shares_tournament_with(uuid),
-  private.is_blocked_between(uuid, uuid), private.bet_revealed(uuid), private.can_see_bet(uuid)
+  private.is_blocked_between(uuid, uuid), private.leg_started(bigint, timestamptz, public.leg_result),
+  private.bet_started(uuid), private.can_see_bet(uuid)
   to authenticated;
 grant execute on function public.get_leaderboard(uuid) to authenticated;
 
