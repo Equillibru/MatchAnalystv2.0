@@ -212,14 +212,14 @@ create table public.model_params (
   version     text primary key,
   created_at  timestamptz not null default now(),
   params      jsonb not null check (jsonb_typeof(params) = 'object'
-                and params ?& array['blend_weight', 'rho', 'max_goals', 'margin', 'freshness_hours']),
+                and params ?& array['blend_weight', 'rho', 'max_goals', 'freshness_hours'] and not params ? 'margin'),
   note        text
 );
 comment on table public.model_params is
-  'CR-4: versioned model parameters (blend_weight, rho, max_goals, margin, freshness_hours). Append-only: a change '
+  'CR-4: versioned model parameters (blend_weight, rho, max_goals, freshness_hours). Append-only: a change '
   'is a new version; forecasts keep the params_version they were made with. Readable by every signed-in user, '
-  'written by the service role only. margin duplicates app_config.model_margin on purpose: the forecast job '
-  'records the margin it used, the app reads the live value from app_config (open question for the Model agent).';
+  'written by the service role only. The margin is NOT here: app_config.model_margin is the one margin (owner decision of 16 Nov); '
+  'a params document with a margin key is refused.';
 
 -- Scoreline grid and market probabilities (CR-1, CR-2). Pure functions, no table access.
 create function private.grid_valid(g jsonb) returns boolean
@@ -1339,6 +1339,570 @@ comment on function public.get_visible_bets(uuid, uuid[]) is
   'are null until every leg has kicked off, because combined odds divided by the visible legs'' odds would give '
   'away the price of the hidden ones. A bet none of whose legs has kicked off is not returned at all.';
 
+-- =============================================================================================
+-- Round 3: pricing, placing, joining, settling, closing (T3, T4, T5, T6, B1–B6)
+-- =============================================================================================
+
+-- Does a leg win for an exact score? The single rule used by pricing (over grid cells) and settlement.
+create function private.leg_wins(p_market public.market_type, p_selection text, p_line numeric, hg int, ag int)
+returns boolean language sql immutable set search_path = '' as $$
+  select case p_market
+    when 'match_result'  then case p_selection when '1' then hg > ag when 'X' then hg = ag when '2' then hg < ag end
+    when 'double_chance' then case p_selection when '1X' then hg >= ag when '12' then hg <> ag when 'X2' then hg <= ag end
+    when 'btts'          then case p_selection when 'yes' then hg > 0 and ag > 0 when 'no' then hg = 0 or ag = 0 end
+    when 'total_goals'   then case p_selection when 'over' then hg + ag > p_line when 'under' then hg + ag < p_line end
+  end;
+$$;
+comment on function private.leg_wins(public.market_type, text, numeric, int, int) is
+  'B2, T5: does a leg win on this exact 90-minute score? Null for markets without a goal-grid rule (count markets).';
+
+create function private.grid_cells(g jsonb) returns table (hg int, ag int, n bigint)
+language sql immutable set search_path = '' as $$
+  select (h.i - 1)::int, (a.j - 1)::int, (a.v #>> '{}')::bigint
+  from jsonb_array_elements(g->'n') with ordinality as h(r, i)
+  cross join lateral jsonb_array_elements(h.r) with ordinality as a(v, j);
+$$;
+comment on function private.grid_cells(jsonb) is 'CR-1: the 121 cells of a scoreline grid as rows (home goals, away goals, units of 1e-9).';
+
+-- Probability of all given legs (a jsonb array of {market, selection, line}) winning together, from one grid.
+create function private.grid_joint(g jsonb, p_legs jsonb) returns numeric
+language sql immutable set search_path = '' as $$
+  select coalesce(sum(c.n), 0)::numeric / 1000000000
+  from private.grid_cells(g) c
+  where not exists (select 1 from jsonb_array_elements(p_legs) l
+                    where not coalesce(private.leg_wins((l->>'market')::public.market_type, l->>'selection',
+                                                        nullif(l->>'line', '')::numeric, c.hg, c.ag), false));
+$$;
+comment on function private.grid_joint(jsonb, jsonb) is
+  'B3: the joint probability of several legs of one match, the sum of the grid cells where every leg wins, over 1e9. '
+  'Zero means the legs contradict each other (B4).';
+
+create function private.fail(p_code text, p_errcode text, p_detail jsonb default null) returns void
+language plpgsql set search_path = '' as $$
+begin
+  raise exception '%', p_code using errcode = p_errcode, detail = coalesce(p_detail::text, '{}');
+end;
+$$;
+comment on function private.fail(text, text, jsonb) is 'Raises an API error: message = code, detail = json details.';
+
+-- Prices a slip. p_uid null = no tournament rules checked beyond the tournament id being null.
+create function private.price_legs(p_uid uuid, p_tournament_id uuid, p_legs jsonb) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  cfg public.app_config%rowtype;
+  t public.tournaments%rowtype;
+  v_n int; l jsonb; i int; v_market public.market_type; v_sel text; v_line numeric; v_side text;
+  v_fx public.fixtures%rowtype; v_keys text[] := '{}'; v_key text;
+  v_fixture_ids bigint[] := '{}'; v_grp int;
+  legs_out jsonb := '[]'; groups_out jsonb := '[]';
+  g record; v_fc public.forecasts%rowtype; v_odds_row public.odds_snapshots%rowtype;
+  v_glegs jsonb; v_p numeric; v_leg_p numeric; v_price numeric; v_src text; v_odds numeric; v_margin numeric;
+  v_comb_p numeric := 1; v_uncapped numeric := 1; v_cap numeric; v_final numeric;
+  v_path text[]; v_label text; v_ln int[];
+begin
+  select * into cfg from public.app_config;
+  v_n := case when jsonb_typeof(p_legs) = 'array' then jsonb_array_length(p_legs) else 0 end;
+  if v_n = 0 then perform private.fail('NO_LEGS', 'invalid_parameter_value'); end if;
+  if v_n > cfg.max_legs then
+    perform private.fail('TOO_MANY_LEGS', 'invalid_parameter_value', jsonb_build_object('max_legs', cfg.max_legs));
+  end if;
+  if p_tournament_id is not null then
+    select * into t from public.tournaments x where x.id = p_tournament_id;
+    if not found or not exists (select 1 from public.tournament_members m where m.tournament_id = p_tournament_id and m.user_id = p_uid) then
+      perform private.fail('NOT_FOUND', 'no_data_found');
+    end if;
+    v_cap := t.odds_cap;
+  else
+    v_cap := cfg.default_odds_cap;
+  end if;
+
+  -- 1. validate each leg and its fixture
+  if to_regclass('pg_temp.slip') is null then
+    create temp table slip (leg_no int, fixture_id bigint, market public.market_type, selection text,
+      line numeric, team_side text, grp int, fixture_label text, kickoff timestamptz) on commit drop;
+  end if;
+  delete from pg_temp.slip;
+  for i in 1..v_n loop
+    l := p_legs->(i - 1);
+    begin
+      v_market := (l->>'market')::public.market_type;
+      v_sel := l->>'selection';
+      v_line := nullif(l->>'line', '')::numeric;
+      v_side := nullif(l->>'team_side', '');
+    exception when others then
+      perform private.fail('INVALID_REQUEST', 'invalid_parameter_value', jsonb_build_object('leg_no', i));
+    end;
+    if (l->>'fixture_id') is null or (l->>'fixture_id') !~ '^[0-9]+$' then
+      perform private.fail('INVALID_REQUEST', 'invalid_parameter_value', jsonb_build_object('leg_no', i));
+    end if;
+    if not (case v_market
+              when 'match_result' then v_sel in ('1', 'X', '2') and v_line is null
+              when 'double_chance' then v_sel in ('1X', '12', 'X2') and v_line is null
+              when 'btts' then v_sel in ('yes', 'no') and v_line is null
+              when 'total_goals' then v_sel in ('over', 'under') and v_line is not null and v_line >= 0.5 and v_line <= 10.5
+              else false end) or v_side is not null then
+      if v_market in ('goalkeeper_saves', 'offsides') then
+        perform private.fail('MARKET_UNAVAILABLE', 'restrict_violation', jsonb_build_object('leg_no', i));
+      end if;
+      perform private.fail('INVALID_REQUEST', 'invalid_parameter_value', jsonb_build_object('leg_no', i));
+    end if;
+    v_key := (l->>'fixture_id') || '|' || v_market || '|' || v_sel || '|' || coalesce(v_line::text, '');
+    if v_key = any (v_keys) then
+      perform private.fail('DUPLICATE_LEG', 'invalid_parameter_value', jsonb_build_object('leg_nos', jsonb_build_array(array_position(v_keys, v_key), i)));
+    end if;
+    v_keys := v_keys || v_key;
+    select * into v_fx from public.fixtures f where f.id = (l->>'fixture_id')::bigint;
+    if not found then perform private.fail('NOT_FOUND', 'no_data_found'); end if;
+    -- kickoff lock against the real clock; a postponed or cancelled fixture cannot be bet on
+    if v_fx.status <> 'scheduled' or v_fx.started_at is not null or v_fx.kickoff_at <= clock_timestamp() then
+      perform private.fail('FIXTURE_STARTED', 'restrict_violation', jsonb_build_object('leg_no', i, 'fixture_id', v_fx.id));
+    end if;
+    if p_tournament_id is not null then
+      if not (v_market = any (t.allowed_markets)) then
+        perform private.fail('MARKET_NOT_ALLOWED', 'restrict_violation', jsonb_build_object('leg_no', i));
+      end if;
+      if not exists (select 1 from public.tournament_competitions tc
+                     where tc.tournament_id = t.id and tc.competition_id = v_fx.competition_id) then
+        perform private.fail('COMPETITION_NOT_ALLOWED', 'restrict_violation', jsonb_build_object('leg_no', i));
+      end if;
+      if v_fx.kickoff_at < t.starts_at or v_fx.kickoff_at > t.ends_at then
+        perform private.fail('FIXTURE_OUTSIDE_TOURNAMENT', 'restrict_violation', jsonb_build_object('leg_no', i));
+      end if;
+    end if;
+    if not (v_fx.id = any (v_fixture_ids)) then v_fixture_ids := v_fixture_ids || v_fx.id; end if;
+    insert into pg_temp.slip values (i, v_fx.id, v_market, v_sel, v_line, v_side, array_position(v_fixture_ids, v_fx.id),
+      (select ht.name || ' v ' || at.name from public.teams ht, public.teams at where ht.id = v_fx.home_team_id and at.id = v_fx.away_team_id),
+      v_fx.kickoff_at);
+  end loop;
+
+  -- 2. price each fixture group
+  for g in select s.grp, s.fixture_id from pg_temp.slip s group by s.grp, s.fixture_id order by s.grp loop
+    select * into v_fc from public.forecasts f
+     where f.fixture_id = g.fixture_id and f.kind = 'blend' and f.scoreline_table is not null
+     order by f.created_at desc, f.id desc limit 1;
+    if not found then
+      perform private.fail('MARKET_UNAVAILABLE', 'restrict_violation',
+        jsonb_build_object('leg_no', (select min(s.leg_no) from pg_temp.slip s where s.grp = g.grp)));
+    end if;
+    -- freshness (D4, D5): no fresh market odds row, no bet on this fixture
+    if not public.odds_are_fresh(g.fixture_id) then
+      perform private.fail('ODDS_STALE', 'restrict_violation', jsonb_build_object('fixture_id', g.fixture_id));
+    end if;
+    select * into v_odds_row from public.odds_snapshots o
+     where o.fixture_id = g.fixture_id and o.bookmaker = 'market' order by o.last_seen_at desc, o.id desc limit 1;
+    select jsonb_agg(jsonb_build_object('market', s.market, 'selection', s.selection, 'line', s.line) order by s.leg_no),
+           array_agg(s.leg_no order by s.leg_no)
+      into v_glegs, v_ln from pg_temp.slip s where s.grp = g.grp;
+    v_p := private.grid_joint(v_fc.scoreline_table, v_glegs);
+    if v_p = 0 then
+      perform private.fail('CONTRADICTORY_LEGS', 'restrict_violation',
+        jsonb_build_object('leg_nos', to_jsonb(v_ln), 'fixture_id', g.fixture_id));
+    end if;
+    v_src := 'model'; v_margin := cfg.model_margin; v_odds := null;
+    if array_length(v_ln, 1) = 1 then
+      select s.market, s.selection, s.line into v_market, v_sel, v_line from pg_temp.slip s where s.grp = g.grp;
+      v_path := case v_market when 'total_goals' then array[v_market::text, v_line::text, v_sel] else array[v_market::text, v_sel] end;
+      v_odds := nullif(v_odds_row.prices #>> v_path, '')::numeric;
+      if v_odds is not null and v_odds >= 1 then v_src := 'bookmaker'; v_margin := 0; v_price := v_odds; end if;
+    end if;
+    if v_src = 'model' then
+      v_price := round(greatest(1.01, (1 / v_p) * (1 - cfg.model_margin)), 4);
+    end if;
+    v_comb_p := v_comb_p * v_p;
+    v_uncapped := v_uncapped * v_price;
+    groups_out := groups_out || jsonb_build_object('price_group', g.grp, 'fixture_id', g.fixture_id, 'pricing_source', v_src,
+      'leg_nos', to_jsonb(v_ln), 'probability', v_p, 'odds', v_price, 'margin_applied', v_margin,
+      'forecast_id', v_fc.id, 'odds_snapshot_id', case when v_src = 'bookmaker' then v_odds_row.id end);
+  end loop;
+
+  -- 3. legs: each leg's own probability and the price of its group
+  for g in select s.* from pg_temp.slip s order by s.leg_no loop
+    v_leg_p := private.grid_joint((select f.scoreline_table from public.forecasts f
+                                    where f.id = (select (gr->>'forecast_id')::bigint from jsonb_array_elements(groups_out) gr where (gr->>'price_group')::int = g.grp)),
+                                  jsonb_build_array(jsonb_build_object('market', g.market, 'selection', g.selection, 'line', g.line)));
+    legs_out := legs_out || jsonb_build_object('leg_no', g.leg_no, 'fixture_id', g.fixture_id, 'fixture_label', g.fixture_label,
+      'kickoff_at', g.kickoff, 'market', g.market, 'selection', g.selection, 'line', g.line, 'price_group', g.grp,
+      'probability', v_leg_p,
+      'pricing_source', (select gr->>'pricing_source' from jsonb_array_elements(groups_out) gr where (gr->>'price_group')::int = g.grp),
+      'margin_applied', (select (gr->>'margin_applied')::numeric from jsonb_array_elements(groups_out) gr where (gr->>'price_group')::int = g.grp),
+      'forecast_id', (select (gr->>'forecast_id')::bigint from jsonb_array_elements(groups_out) gr where (gr->>'price_group')::int = g.grp),
+      'odds_snapshot_id', (select (gr->>'odds_snapshot_id')::bigint from jsonb_array_elements(groups_out) gr where (gr->>'price_group')::int = g.grp),
+      'odds', case when (select jsonb_array_length(gr->'leg_nos') from jsonb_array_elements(groups_out) gr where (gr->>'price_group')::int = g.grp) = 1
+                   then (select (gr->>'odds')::numeric from jsonb_array_elements(groups_out) gr where (gr->>'price_group')::int = g.grp)
+                   else round(greatest(1.01, (1 / v_leg_p) * (1 - cfg.model_margin)), 4) end);
+  end loop;
+
+  v_uncapped := round(v_uncapped, 4);
+  v_final := round(least(v_uncapped, v_cap), 4);
+  return jsonb_build_object('legs', legs_out, 'groups', groups_out,
+    'combined_probability', v_comb_p, 'uncapped_odds', v_uncapped, 'odds', v_final,
+    'odds_capped', v_uncapped > v_cap, 'odds_cap', v_cap);
+end;
+$$;
+comment on function private.price_legs(uuid, uuid, jsonb) is
+  'B1–B6: prices a slip of 1 to app_config.max_legs legs entirely on the server. Legs of one fixture form a group priced '
+  'together from that fixture''s newest blend grid (B3); a single-leg group whose selection is in the derived market odds '
+  'row is priced at that row''s odds, margin 0 (bookmaker); every other group at max(1.01, (1/p) x (1 - app_config.model_margin)) '
+  '(model). Fixtures without a blend grid or fresh market odds, started, postponed or cancelled fixtures, contradictory '
+  'groups (joint probability 0) and tournament rule breaches raise coded errors (message = code, detail = json). '
+  'Combined odds = product of group odds, capped at the tournament''s odds cap or app_config.default_odds_cap.';
+
+create function public.price_builder(p_legs jsonb, p_tournament_id uuid default null) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare v_uid uuid := (select auth.uid()); pr jsonb; v_bal numeric; t public.tournaments%rowtype; v_min numeric;
+begin
+  if v_uid is null then raise exception 'NOT_SIGNED_IN' using errcode = 'insufficient_privilege'; end if;
+  pr := private.price_legs(v_uid, p_tournament_id, p_legs);
+  if p_tournament_id is null then
+    return jsonb_build_object('price', pr, 'stake_limits', null);
+  end if;
+  select * into t from public.tournaments x where x.id = p_tournament_id;
+  select coalesce(sum(l.amount), 0) into v_bal from public.ledger_entries l where l.tournament_id = t.id and l.user_id = v_uid;
+  v_min := case when t.staking_rule = 'min_share_until_threshold' and v_bal < t.stake_threshold
+                then (ceil(t.min_stake_share * v_bal * 100) / 100)::numeric(14,2) else 0.01 end;
+  return jsonb_build_object('price', pr, 'stake_limits',
+    jsonb_build_object('balance', v_bal, 'min_stake', least(v_min, v_bal), 'max_stake', v_bal));
+end;
+$$;
+comment on function public.price_builder(jsonb, uuid) is
+  'B1–B6: what the server would charge for a slip right now (price, groups, legs) and the stake limits. Writes nothing. '
+  'The legs array holds {fixture_id, market, selection, line, team_side} objects. Errors as place_bet.';
+
+create function public.place_bet(p_client_request_id uuid, p_tournament_id uuid, p_legs jsonb, p_stake numeric,
+                                 p_expected_odds numeric, p_copied_from_bet_id uuid default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_uid uuid := (select auth.uid());
+  t public.tournaments%rowtype; pr jsonb; v_bal numeric; v_bet public.bets%rowtype; l jsonb; v_id uuid;
+  v_min numeric; v_desc text; v_leg_ids jsonb;
+begin
+  if v_uid is null then raise exception 'NOT_SIGNED_IN' using errcode = 'insufficient_privilege'; end if;
+  if p_client_request_id is null or p_expected_odds is null then
+    perform private.fail('INVALID_REQUEST', 'invalid_parameter_value');
+  end if;
+  -- a retry returns the original bet and writes nothing
+  select * into v_bet from public.bets b where b.user_id = v_uid and b.client_request_id = p_client_request_id;
+  if found then
+    return jsonb_build_object('bet_id', v_bet.id, 'status', v_bet.status, 'odds', v_bet.odds_at_placement, 'stake', v_bet.stake,
+      'balance', (select sum(x.amount) from public.ledger_entries x where x.tournament_id = v_bet.tournament_id and x.user_id = v_uid),
+      'replayed', true);
+  end if;
+  if p_tournament_id is not null then
+    -- the per-member lock, shared with cancel_bet
+    perform 1 from public.tournament_members m where m.tournament_id = p_tournament_id and m.user_id = v_uid for update;
+    if not found then perform private.fail('NOT_FOUND', 'no_data_found'); end if;
+    select * into t from public.tournaments x where x.id = p_tournament_id;
+    if t.status <> 'open' or clock_timestamp() < t.starts_at or clock_timestamp() >= t.ends_at then
+      perform private.fail('TOURNAMENT_NOT_OPEN', 'restrict_violation');
+    end if;
+    -- a second request with the same id may have finished while we waited for the lock
+    select * into v_bet from public.bets b where b.user_id = v_uid and b.client_request_id = p_client_request_id;
+    if found then
+      return jsonb_build_object('bet_id', v_bet.id, 'status', v_bet.status, 'odds', v_bet.odds_at_placement, 'stake', v_bet.stake,
+        'balance', (select sum(x.amount) from public.ledger_entries x where x.tournament_id = v_bet.tournament_id and x.user_id = v_uid),
+        'replayed', true);
+    end if;
+  end if;
+  pr := private.price_legs(v_uid, p_tournament_id, p_legs);
+  if round(p_expected_odds, 4) <> (pr->>'odds')::numeric then
+    perform private.fail('ODDS_CHANGED', 'restrict_violation', jsonb_build_object('price', pr));
+  end if;
+  if p_stake is not null and (p_stake <= 0 or p_stake <> round(p_stake, 2) or p_stake > 1000000000) then
+    perform private.fail('INVALID_STAKE', 'invalid_parameter_value');
+  end if;
+  if p_tournament_id is not null then
+    if p_stake is null then perform private.fail('INVALID_STAKE', 'invalid_parameter_value'); end if;
+    select coalesce(sum(x.amount), 0) into v_bal from public.ledger_entries x where x.tournament_id = t.id and x.user_id = v_uid;
+    if p_stake > v_bal then
+      perform private.fail('INSUFFICIENT_BALANCE', 'restrict_violation', jsonb_build_object('balance', v_bal));
+    end if;
+    if t.staking_rule = 'min_share_until_threshold' and v_bal < t.stake_threshold then
+      v_min := (ceil(t.min_stake_share * v_bal * 100) / 100)::numeric(14,2);
+      if p_stake < v_min then
+        perform private.fail('STAKE_BELOW_MINIMUM', 'restrict_violation', jsonb_build_object('min_stake', v_min, 'balance', v_bal));
+      end if;
+    end if;
+  end if;
+  if p_copied_from_bet_id is not null and not private.can_see_bet(p_copied_from_bet_id) then
+    perform private.fail('NOT_FOUND', 'no_data_found');
+  end if;
+
+  select string_agg(x->>'fixture_label' || ': ' || (x->>'market') || ' ' || (x->>'selection') || coalesce(' ' || (x->>'line'), ''), '; ' order by (x->>'leg_no')::int)
+    into v_desc from jsonb_array_elements(pr->'legs') x;
+  begin
+    insert into public.bets (user_id, tournament_id, client_request_id, description, stake, combined_probability, uncapped_odds,
+                             odds_at_placement, odds_capped, pricing_detail, copied_from_bet_id)
+    values (v_uid, p_tournament_id, p_client_request_id, coalesce(v_desc, ''), p_stake, (pr->>'combined_probability')::double precision,
+            (pr->>'uncapped_odds')::numeric, (pr->>'odds')::numeric, (pr->>'odds_capped')::boolean,
+            jsonb_build_object('groups', pr->'groups', 'odds_cap', pr->'odds_cap'), p_copied_from_bet_id)
+    returning id into v_id;
+  exception when unique_violation then
+    select * into v_bet from public.bets b where b.user_id = v_uid and b.client_request_id = p_client_request_id;
+    return jsonb_build_object('bet_id', v_bet.id, 'status', v_bet.status, 'odds', v_bet.odds_at_placement, 'stake', v_bet.stake,
+      'balance', null, 'replayed', true);
+  end;
+  for l in select * from jsonb_array_elements(pr->'legs') loop
+    insert into public.bet_legs (bet_id, leg_no, fixture_id, fixture_label, kickoff_at_placement, market, selection, line,
+                                 price_group, pricing_source, margin_applied, probability_at_placement, odds_at_placement,
+                                 forecast_id, odds_snapshot_id)
+    values (v_id, (l->>'leg_no')::int, (l->>'fixture_id')::bigint, l->>'fixture_label', (l->>'kickoff_at')::timestamptz,
+            (l->>'market')::public.market_type, l->>'selection', nullif(l->>'line', '')::numeric, (l->>'price_group')::int,
+            (l->>'pricing_source')::public.pricing_source, (l->>'margin_applied')::numeric, (l->>'probability')::double precision,
+            (l->>'odds')::numeric, nullif(l->>'forecast_id', '')::bigint, nullif(l->>'odds_snapshot_id', '')::bigint);
+  end loop;
+  if p_tournament_id is not null then
+    insert into public.ledger_entries (tournament_id, user_id, entry_type, amount, bet_id, idempotency_key)
+    values (p_tournament_id, v_uid, 'stake', -p_stake, v_id, 'stake:' || v_id);
+  end if;
+  return jsonb_build_object('bet_id', v_id, 'status', 'pending', 'odds', (pr->>'odds')::numeric, 'uncapped_odds', (pr->>'uncapped_odds')::numeric,
+    'odds_capped', (pr->>'odds_capped')::boolean, 'stake', p_stake, 'legs', pr->'legs', 'groups', pr->'groups',
+    'balance', case when p_tournament_id is not null then v_bal - p_stake end, 'replayed', false);
+end;
+$$;
+comment on function public.place_bet(uuid, uuid, jsonb, numeric, numeric, uuid) is
+  'T3, T4, B1–B6: places a bet. One transaction: idempotent on client_request_id; for a tournament bet takes the member '
+  'lock, checks the tournament is open, prices the slip itself (private.price_legs, nothing is taken from the app), '
+  'compares expected_odds (ODDS_CHANGED with the new price), checks the stake (INVALID_STAKE, INSUFFICIENT_BALANCE, '
+  'STAKE_BELOW_MINIMUM) and writes the bet, its legs and one stake ledger row. A practice bet (tournament null) skips the '
+  'tournament and stake checks and writes no ledger row. Errors: message = code, detail = json.';
+
+-- Joining (T1)
+create function public.join_tournament(p_code text) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_uid uuid := (select auth.uid());
+  inv public.invites%rowtype; t public.tournaments%rowtype; v_members int; v_start numeric; v_joined timestamptz;
+begin
+  if v_uid is null then raise exception 'NOT_SIGNED_IN' using errcode = 'insufficient_privilege'; end if;
+  select * into inv from public.invites i where i.code = upper(btrim(coalesce(p_code, ''))) for update;
+  if not found or inv.revoked_at is not null or (inv.expires_at is not null and inv.expires_at <= clock_timestamp()) then
+    perform private.fail('INVITE_NOT_FOUND', 'no_data_found');
+  end if;
+  select * into t from public.tournaments x where x.id = inv.tournament_id for update;
+  -- F-4: a tournament whose creator deleted their account issues no new members; same answer as a wrong code
+  if t.creator_id is null or exists (select 1 from public.profiles p where p.id = t.creator_id and p.deleted_at is not null)
+     or (inv.created_by is not null and exists (select 1 from public.profiles p where p.id = inv.created_by and p.deleted_at is not null)) then
+    perform private.fail('INVITE_NOT_FOUND', 'no_data_found');
+  end if;
+  select m.joined_at into v_joined from public.tournament_members m where m.tournament_id = t.id and m.user_id = v_uid;
+  if found then
+    return jsonb_build_object('tournament_id', t.id, 'already_member', true, 'joined_at', v_joined,
+      'balance', (select coalesce(sum(l.amount), 0) from public.ledger_entries l where l.tournament_id = t.id and l.user_id = v_uid));
+  end if;
+  if t.status <> 'open' then perform private.fail('TOURNAMENT_CLOSED', 'restrict_violation'); end if;
+  if clock_timestamp() >= t.ends_at then perform private.fail('TOURNAMENT_ENDED', 'restrict_violation'); end if;
+  if inv.max_uses is not null and inv.use_count >= inv.max_uses then perform private.fail('INVITE_USED_UP', 'restrict_violation'); end if;
+  select count(*) into v_members from public.tournament_members m where m.tournament_id = t.id;
+  if v_members >= 100 then perform private.fail('TOURNAMENT_FULL', 'restrict_violation'); end if;
+  insert into public.tournament_members (tournament_id, user_id, role, invite_id) values (t.id, v_uid, 'member', inv.id)
+    returning joined_at into v_joined;
+  insert into public.ledger_entries (tournament_id, user_id, entry_type, amount, idempotency_key)
+    values (t.id, v_uid, 'starting_balance', t.starting_balance, 'start:' || t.id || ':' || v_uid);
+  update public.invites set use_count = use_count + 1 where id = inv.id;
+  return jsonb_build_object('tournament_id', t.id, 'already_member', false, 'joined_at', v_joined, 'balance', t.starting_balance);
+end;
+$$;
+comment on function public.join_tournament(text) is
+  'T1: join with an invite code. One transaction: membership plus a starting_balance ledger row (key start:<tournament>:<user>), '
+  'use count raised. Joining twice returns the existing membership and credits nothing. A wrong, revoked or expired code, and '
+  'a code of a tournament whose creator deleted their account (F-4), all answer INVITE_NOT_FOUND. Other errors: '
+  'TOURNAMENT_CLOSED, TOURNAMENT_ENDED, INVITE_USED_UP, TOURNAMENT_FULL (100 members). Not implemented here: the rate '
+  'limit on wrong codes (a rolled-back call cannot count attempts; belongs in the edge function).';
+
+-- Settlement (T5)
+create function private.settle_legs(p_fixture_id bigint) returns int
+language plpgsql volatile security definer set search_path = '' as $$
+declare n int := 0; m int; v_hours int;
+begin
+  select void_after_hours into v_hours from public.app_config;
+  -- results from finished fixtures
+  with r as (
+    select l.id, private.leg_wins(l.market, l.selection, l.line, f.home_goals, f.away_goals) as won
+    from public.bet_legs l join public.fixtures f on f.id = l.fixture_id
+    where l.result = 'pending' and f.status = 'finished' and f.home_goals is not null and f.away_goals is not null
+      and (p_fixture_id is null or l.fixture_id = p_fixture_id))
+  update public.bet_legs l set result = case when r.won then 'won'::public.leg_result else 'lost'::public.leg_result end,
+                               result_at = clock_timestamp()
+  from r where l.id = r.id and r.won is not null;
+  get diagnostics m = row_count; n := n + m;
+  -- cancelled or abandoned fixtures
+  update public.bet_legs l set result = 'void', result_at = clock_timestamp(), void_reason = 'fixture_cancelled'
+  from public.fixtures f
+  where f.id = l.fixture_id and l.result = 'pending' and f.status in ('cancelled', 'abandoned')
+    and (p_fixture_id is null or l.fixture_id = p_fixture_id);
+  get diagnostics m = row_count; n := n + m;
+  -- 48 hours after the kickoff recorded at placement with no result: void (a long postponement ends here)
+  update public.bet_legs l set result = 'void', result_at = clock_timestamp(), void_reason = 'no_result_48h'
+  where l.result = 'pending' and l.fixture_id is not null
+    and clock_timestamp() >= l.kickoff_at_placement + make_interval(hours => v_hours)
+    and (p_fixture_id is null or l.fixture_id = p_fixture_id)
+    and not exists (select 1 from public.fixtures f where f.id = l.fixture_id and f.status = 'finished'
+                    and f.home_goals is not null and f.away_goals is not null);
+  get diagnostics m = row_count; n := n + m;
+  return n;
+end;
+$$;
+comment on function private.settle_legs(bigint) is
+  'T5: sets pending legs (of one fixture, or of all when null) won or lost from the 90-minute score, void when the fixture is '
+  'cancelled or abandoned, or void after void_after_hours from the kickoff recorded at placement with no result. A postponed '
+  'fixture has no result, so it runs into the 48-hour rule. Count markets stay pending. Safe to repeat.';
+
+create function private.settle_bet(p_bet_id uuid) returns text
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  b public.bets%rowtype; v_lost int; v_pending int; v_won int; v_void int; v_total int;
+  v_outcome public.bet_status; v_odds numeric; v_payout numeric; v_trigger public.settlement_trigger;
+  g jsonb; v_prod numeric; v_remaining jsonb; v_p numeric; v_grid jsonb; v_margin numeric; v_detail jsonb := '[]';
+  v_sid bigint; v_legs jsonb; v_cap numeric; v_stake numeric;
+begin
+  select * into b from public.bets x where x.id = p_bet_id for update;
+  if not found or b.status <> 'pending' or b.origin <> 'app' then return 'skipped'; end if;
+  select count(*), count(*) filter (where result = 'lost'), count(*) filter (where result = 'pending'),
+         count(*) filter (where result = 'won'), count(*) filter (where result = 'void')
+    into v_total, v_lost, v_pending, v_won, v_void from public.bet_legs where bet_id = b.id;
+  if v_total = 0 then return 'skipped'; end if;
+  if v_lost = 0 and v_pending > 0 then return 'waiting'; end if;
+  v_stake := coalesce(b.stake, 0);
+  if v_lost > 0 then
+    v_outcome := 'lost'; v_odds := b.odds_at_placement; v_payout := 0;
+  elsif v_won = 0 then
+    v_outcome := 'void'; v_odds := 1; v_payout := v_stake;
+  else
+    v_outcome := 'won';
+    if v_void = 0 then
+      v_odds := b.odds_at_placement;
+    else
+      -- re-price without the void legs, from the same forecast and the same margin recorded at placement
+      v_prod := 1;
+      for g in select * from jsonb_array_elements(b.pricing_detail->'groups') loop
+        select jsonb_agg(jsonb_build_object('market', l.market, 'selection', l.selection, 'line', l.line)),
+               max(l.margin_applied), max(l.forecast_id)
+          into v_remaining, v_margin, v_p
+          from public.bet_legs l
+         where l.bet_id = b.id and l.price_group = (g->>'price_group')::int and l.result <> 'void';
+        if v_remaining is null then
+          v_detail := v_detail || jsonb_build_object('price_group', g->'price_group', 'odds', 1, 'reason', 'all legs void');
+        elsif (select count(*) from public.bet_legs l where l.bet_id = b.id and l.price_group = (g->>'price_group')::int and l.result = 'void') = 0 then
+          v_prod := v_prod * (g->>'odds')::numeric;
+          v_detail := v_detail || jsonb_build_object('price_group', g->'price_group', 'odds', (g->>'odds')::numeric, 'reason', 'unchanged');
+        elsif g->>'pricing_source' = 'bookmaker' then
+          v_detail := v_detail || jsonb_build_object('price_group', g->'price_group', 'odds', 1, 'reason', 'bookmaker leg void');
+        else
+          select f.scoreline_table into v_grid from public.forecasts f where f.id = (g->>'forecast_id')::bigint;
+          v_p := private.grid_joint(v_grid, v_remaining);
+          v_odds := round(greatest(1.01, (1 / v_p) * (1 - v_margin)), 4);
+          v_prod := v_prod * v_odds;
+          v_detail := v_detail || jsonb_build_object('price_group', g->'price_group', 'odds', v_odds, 'probability', v_p, 'reason', 'repriced');
+        end if;
+      end loop;
+      v_cap := coalesce((b.pricing_detail->>'odds_cap')::numeric, (select default_odds_cap from public.app_config));
+      v_odds := round(greatest(1, least(v_prod, v_cap)), 4);
+    end if;
+    v_payout := round(v_stake * v_odds, 2);
+  end if;
+  v_trigger := case when exists (select 1 from public.bet_legs l where l.bet_id = b.id and l.void_reason = 'no_result_48h')
+                    then 'auto_void_48h' else 'auto' end;
+  select jsonb_agg(jsonb_build_object('leg_no', l.leg_no, 'market', l.market, 'selection', l.selection, 'line', l.line,
+                                      'result', l.result, 'void_reason', l.void_reason) order by l.leg_no)
+    into v_legs from public.bet_legs l where l.bet_id = b.id;
+  insert into public.settlements (bet_id, version, trigger, outcome, final_odds, payout, leg_results, reprice_detail)
+  values (b.id, 1, v_trigger, v_outcome, v_odds, v_payout, v_legs, case when v_void > 0 and v_outcome = 'won' then v_detail end)
+  on conflict (bet_id, version) do nothing returning id into v_sid;
+  if v_sid is null then return 'skipped'; end if;
+  if b.tournament_id is not null and v_payout > 0 then
+    insert into public.ledger_entries (tournament_id, user_id, entry_type, amount, bet_id, settlement_id, idempotency_key)
+    values (b.tournament_id, b.user_id, 'payout', v_payout, b.id, v_sid, 'payout:' || v_sid);
+  end if;
+  update public.bets set status = v_outcome, settled_odds = v_odds, payout = v_payout, settled_at = clock_timestamp() where id = b.id;
+  return v_outcome::text;
+end;
+$$;
+comment on function private.settle_bet(uuid) is
+  'T5: settles one pending bet if its outcome is certain: any lost leg loses it at once; all legs void voids it (stake back); '
+  'otherwise, when no leg is pending, it wins, re-priced without void legs from the same forecast and margin when needed '
+  '(a void bookmaker group counts as odds 1), final odds capped at the cap recorded at placement. One settlements row '
+  '(version 1), one payout ledger row keyed payout:<settlement id> for a tournament bet with payout > 0, then the bet is updated. '
+  'Locks the bet; a bet that is no longer pending is left alone, so repeating is harmless.';
+
+create function public.settle_fixture(p_fixture_id bigint) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare v_legs int; v_bets int := 0; b record; r text;
+begin
+  v_legs := private.settle_legs(p_fixture_id);
+  for b in select distinct l.bet_id from public.bet_legs l join public.bets x on x.id = l.bet_id
+           where l.fixture_id = p_fixture_id and x.status = 'pending' order by l.bet_id loop
+    r := private.settle_bet(b.bet_id);
+    if r in ('won', 'lost', 'void') then v_bets := v_bets + 1; end if;
+  end loop;
+  return jsonb_build_object('legs_settled', v_legs, 'bets_settled', v_bets);
+end;
+$$;
+comment on function public.settle_fixture(bigint) is
+  'T5: settles the pending legs of one fixture and then every pending bet that has a leg on it. Service role only. Idempotent.';
+
+create function public.settle_bets() returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare v_legs int; v_bets int := 0; b record; r text;
+begin
+  v_legs := private.settle_legs(null);
+  for b in select x.id from public.bets x where x.status = 'pending' and x.origin = 'app' order by x.placed_at, x.id loop
+    r := private.settle_bet(b.id);
+    if r in ('won', 'lost', 'void') then v_bets := v_bets + 1; end if;
+  end loop;
+  return jsonb_build_object('legs_settled', v_legs, 'bets_settled', v_bets);
+end;
+$$;
+comment on function public.settle_bets() is
+  'T5: the whole settlement run (job_settle): results for every fixture, cancelled/abandoned voids, the 48-hour rule, then every '
+  'pending bet. Service role only. Idempotent: a second run settles nothing new.';
+
+-- Closing (T6)
+create function public.close_tournament(p_tournament_id uuid) returns text
+language plpgsql volatile security definer set search_path = '' as $$
+declare t public.tournaments%rowtype;
+begin
+  select * into t from public.tournaments x where x.id = p_tournament_id for update;
+  if not found then return 'not_found'; end if;
+  if t.status = 'closed' then return 'already_closed'; end if;
+  if clock_timestamp() < t.ends_at then return 'not_ended'; end if;
+  if exists (select 1 from public.bets b where b.tournament_id = t.id and b.status = 'pending') then return 'pending_bets'; end if;
+  with bal as (
+    select m.user_id, coalesce(sum(l.amount), 0) as balance
+    from public.tournament_members m
+    left join public.ledger_entries l on l.tournament_id = m.tournament_id and l.user_id = m.user_id
+    where m.tournament_id = t.id group by m.user_id),
+  ranked as (select user_id, balance, rank() over (order by balance desc) as rk from bal)
+  update public.tournament_members m set final_rank = r.rk, final_balance = r.balance
+  from ranked r where m.tournament_id = t.id and m.user_id = r.user_id;
+  insert into public.trophies (tournament_id, user_id, final_rank, title, tournament_name)
+  select t.id, m.user_id, m.final_rank, p.title, t.name
+  from public.tournament_members m
+  join public.tournament_prizes p on p.tournament_id = m.tournament_id and p.final_rank = m.final_rank
+  join public.profiles pr on pr.id = m.user_id and pr.deleted_at is null
+  where m.tournament_id = t.id
+  on conflict (tournament_id, user_id) do nothing;
+  update public.tournaments set status = 'closed', closed_at = clock_timestamp() where id = t.id;
+  return 'closed';
+end;
+$$;
+comment on function public.close_tournament(uuid) is
+  'T6: closes an ended tournament with no pending bets: ranks members by ledger balance (equal balances share a rank), stores '
+  'final_rank and final_balance, awards the prize titles as trophies (not to deleted accounts), sets status closed. '
+  'Returns closed, already_closed, not_ended, pending_bets or not_found. No balance is credited. Service role only; repeatable.';
+
+create function public.close_due_tournaments() returns int
+language plpgsql volatile security definer set search_path = '' as $$
+declare n int := 0; t record;
+begin
+  for t in select id from public.tournaments where status = 'open' and ends_at <= clock_timestamp() loop
+    if public.close_tournament(t.id) = 'closed' then n := n + 1; end if;
+  end loop;
+  return n;
+end;
+$$;
+comment on function public.close_due_tournaments() is 'T6: job_close_tournaments: closes every ended tournament that can be closed. Service role only.';
+
 -- ---------------------------------------------------------------------------------------------
 -- Privileges: start from nothing, then grant the minimum
 -- ---------------------------------------------------------------------------------------------
@@ -1359,18 +1923,30 @@ grant execute on function
   to authenticated;
 -- private.leg_started_now / bet_started_now / fixture_has_started are internal: no grant to clients.
 grant execute on function public.get_leaderboard(uuid), public.get_visible_bets(uuid, uuid[]),
-  public.cancel_bet(uuid), public.odds_are_fresh(bigint) to authenticated;
+  public.cancel_bet(uuid), public.odds_are_fresh(bigint), public.price_builder(jsonb, uuid),
+  public.place_bet(uuid, uuid, jsonb, numeric, numeric, uuid), public.join_tournament(text) to authenticated;
 revoke all on function public.erase_user(uuid) from public, anon, authenticated;
 grant execute on function public.erase_user(uuid) to service_role;
+revoke all on function public.settle_fixture(bigint), public.settle_bets(), public.close_tournament(uuid),
+  public.close_due_tournaments() from public, anon, authenticated;
+grant execute on function public.settle_fixture(bigint), public.settle_bets(), public.close_tournament(uuid),
+  public.close_due_tournaments() to service_role;
 
 -- read-only for the app
 grant select on
   public.app_config, public.competitions, public.teams, public.fixtures, public.odds_snapshots,
   public.forecasts, public.current_forecasts, public.match_analyses, public.model_params,
   public.tournaments, public.tournament_competitions, public.tournament_prizes, public.tournament_members,
-  public.invites, public.bets, public.bet_legs, public.settlements, public.corrections,
-  public.ledger_entries, public.my_balances, public.trophies, public.shares, public.reports
+  public.invites, public.bets, public.settlements, public.corrections,
+  public.my_balances, public.trophies, public.shares, public.reports
   to authenticated;
+-- Review F-11: the sequential row ids of bet_legs and ledger_entries would show how much hidden activity there is, so the
+-- clients get every column except id. Legs are addressed as (bet_id, leg_no). A client must name its columns (no select *).
+grant select (bet_id, leg_no, fixture_id, legacy_fixture_ref, fixture_label, kickoff_at_placement, market, selection, line,
+  team_side, price_group, pricing_source, margin_applied, probability_at_placement, odds_at_placement, forecast_id,
+  odds_snapshot_id, result, result_at, void_reason) on public.bet_legs to authenticated;
+grant select (tournament_id, user_id, entry_type, amount, bet_id, settlement_id, correction_id, idempotency_key, created_at)
+  on public.ledger_entries to authenticated;
 -- the few direct writes
 grant select on public.profiles, public.profile_settings, public.blocks,
   public.assistant_settings, public.assistant_profiles to authenticated;
