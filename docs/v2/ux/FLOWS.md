@@ -1,15 +1,35 @@
 # Bet Analyst v2 — screen flows
 
-Owner: Product and UX agent. Phase 0 document. No app code is changed by this file.
+Owner: Product and UX agent. Phase 0 document, revised in phase 1. No app code is changed by this
+file.
+
+**Changed on 16 Nov** (owner decisions of 15 and 16 Nov; `docs/v2/PRD.md` is authoritative):
+
+- Sign-in is with Google only. The email link and the one-time code are removed (sections 1.3,
+  1.5, 2).
+- Cancelling a bet before it locks is decided, not a proposal: where the action is, the
+  confirmation, and what happens a moment too late (section 9.4).
+- A tournament bet is shown to other members pick by pick, each pick at its own kickoff. Before
+  that others see a count only. New table and a description of a partly shown bet (section 10.2);
+  feed card and bet detail follow it (10.3, 10.5).
+- The leaderboard does not show a stake until the bet's first match kicks off, and says so
+  (section 11.2).
+- Tournament bets cannot be copied by other members at all; copying stays for practice bets
+  (section 10.4).
+- Account deletion: tournament bets stay as "Deleted user", everything else goes, and the user is
+  told so before confirming (section 16).
+- New section 20, "Pilot": what phases 1 and 2 include on free data, what waits, how missing
+  information is worded, and how the age of odds is shown.
+- New open questions OQ-33 to OQ-39 are referenced where a flow follows their recommended default.
 
 This document describes, step by step, what a user sees and does in Bet Analyst v2. It builds on
 the v1.3 screens that exist in the repository today. Requirement ids (A1, M2, B4 and so on) refer
 to `docs/v2/PRD.md`. Exact wording for messages is in `COPY.md`; pass/fail tests are in
 `ACCEPTANCE.md`; decisions the PRD does not settle are in `OPEN_QUESTIONS.md` and are referenced
-here as OQ-4, OQ-5 and so on. Where a flow depends on such a decision, the flow follows the
+here as OQ-4, OQ-8 and so on. Where a flow depends on such a decision, the flow follows the
 recommended default and says so. Three questions (formerly OQ-1, OQ-2 and OQ-3) were settled by
-the owner on 13 Nov and are now in the PRD's Decisions table; the flows state them as decided
-behaviour.
+the owner on 13 Nov, and OQ-5, OQ-6 and OQ-14 on 15 Nov. They are in the PRD's Decisions table;
+the flows state them as decided behaviour.
 
 ## 0. Terms used in this document
 
@@ -31,7 +51,9 @@ behaviour.
 | Creator | The user who created a tournament. |
 | Member | A user who has joined a tournament. The creator is also a member. |
 | Balance | A member's virtual money in one tournament. It is kept on the server. |
-| Lock | The moment a bet can no longer be cancelled: the kickoff of its earliest leg, by server time (T4, OQ-5). |
+| Lock | The moment a bet can no longer be cancelled: the kickoff of its earliest leg, by server time (T4). Also called the bet's first kickoff. |
+| Reveal | The moment other members of a tournament can see one leg of a tournament bet: that leg's own kickoff, by server time (S2). Each leg has its own reveal. |
+| Pilot | Phases 1 and 2, run on free data sources before any paid data subscription (section 20). |
 | Void | A leg or bet that is cancelled. A void bet returns its stake. A void leg is removed and the bet is re-priced without it. |
 | Feed | A list of bets that members of your tournaments have shared. |
 | Practice bet | A bet placed outside any tournament. It has no balance behind it, is settled automatically, is private unless its owner shares it, and is not counted in the lifetime record (PRD Decisions). |
@@ -87,7 +109,7 @@ Routes are named here so that Mobile and Backend can refer to screens. Names are
 
 | Route | Screen | Status |
 | --- | --- | --- |
-| `welcome`, `signin`, `signin/check-email`, `signup/confirm`, `signup/profile` | First run and sign-in | New; replaces the v1.3 intro overlay |
+| `welcome`, `signup/confirm`, `signup/profile` | First run and sign-in | New; replaces the v1.3 intro overlay |
 | `matches` | Fixtures list | New; replaces `scan` and `suggestions` |
 | `match/{fixtureId}` | Match detail | Changed from `match/{sid}/{fid}`: the suggestion id is dropped |
 | `builder` (bottom sheet) | Bet builder | Changed from the v1.3 slip sheet |
@@ -148,7 +170,7 @@ encrypted store without asking, and the upgrade notice (section 2.7) says so.
 
 New Settings sections in v2:
 
-1. Account: email or Google account shown, Sign out, Delete account (section 16).
+1. Account: the Google account in use, Sign out, Delete account (section 16).
 2. Profile: display name, avatar (section 3).
 3. Assistant: the P1 settings and "What I learned about you" (section 14).
 4. Sharing and privacy: sharing on/off, copying on/off (section 10.6), Blocked users (section 15).
@@ -166,6 +188,8 @@ The plan delivers v2 in phases. The tab bar changes with them.
 | 3 | Matches, Tournaments, Feed, Bets, You | Builder, share, feed, copy. |
 | 4 | same | Assistant settings, "For you", patterns, written analysis, extra markets. |
 
+Phases 1 and 2 are the pilot. Section 20 says what the pilot shows and leaves out.
+
 ## 2. First run and sign-in (A1)
 
 Replaces: the v1.3 three-card intro (`ui/onboarding/Onboarding.kt`), whose cards say "Add your
@@ -180,27 +204,22 @@ that has confirmed age and accepted the terms.
 1. The user opens the app and is not signed in.
 2. The Welcome screen shows the app name, one line saying what the app is, and the simulation
    statement in full (`COPY.md` C1). The statement is on this screen, not behind a link.
-3. Two buttons: "Continue with Google" and "Continue with email".
+3. One button: "Continue with Google". There is no other way to sign in (owner decision,
+   15 Nov), no email field and no password.
 4. Links to Terms of use and Privacy notice open in-app reading screens.
 
-### 2.2 Sign in with email link
+### 2.2 (removed)
 
-1. The user taps "Continue with email" and types an email address.
-2. "Send link" is disabled until the text looks like an email address.
-3. On send, the "Check your email" screen shows the address used, "Open email app", "Send again"
-   (enabled after 60 seconds) and "Use a different address".
-4. The user opens the link in the email on the same phone. The app opens, signed in.
-5. If the link is expired, already used, or opened on a device without the app, the app (or the
-   fallback) shows the "link did not work" message with "Send a new link". A typed one-time code
-   as a fallback is recommended (OQ-6).
-6. The same flow serves new and returning users: there is no separate "register" form and no
-   password.
+Email-link sign-in and the typed one-time code were removed on 15 Nov. The number is kept so that
+later section numbers do not move.
 
 ### 2.3 Sign in with Google
 
-1. The user taps "Continue with Google". The Android account chooser appears.
+1. The user taps "Continue with Google". The Android account chooser appears. A phone with no
+   Google account gets Android's own "add account" step; the app adds nothing to it.
 2. On success the app is signed in. On cancel the user is back on Welcome with no error. On
-   failure a one-line error appears with "Try again".
+   failure a one-line error appears with "Try again" (`COPY.md` C22).
+3. The same button serves new and returning users: there is no separate "register" form.
 
 ### 2.4 Age confirmation and terms (new accounts only)
 
@@ -221,8 +240,8 @@ account that has not completed it.
 
 ### 2.5 First profile
 
-1. Display name field (3 to 20 characters, OQ-24), pre-filled from the Google name or the part of
-   the email before "@", and a grid of preset avatars with one preselected.
+1. Display name field (3 to 20 characters, OQ-24), pre-filled from the Google name, and a grid of
+   preset avatars with one preselected.
 2. "Done" saves and continues. This step cannot be skipped because a name and avatar are shown to
    other members.
 
@@ -406,7 +425,7 @@ Each row shows:
   immediately before it (M6, section 19);
 - the three match-result odds (home, draw, away) from the bookmaker, when the server has them;
 - the fetch time of those odds as a relative time ("odds 2 h ago"); tapping it shows the exact
-  time;
+  time. Section 20.4 says how older odds are labelled;
 - "No bookmaker odds" in place of the odds when there are none. The row is still tappable;
 - a small mark when the fixture's competition or all of its markets are not allowed in the active
   tournament.
@@ -571,7 +590,7 @@ Lost. v2 sends one bet to the server, which checks, prices, records and later se
    until your balance is above 100."
 3. The user taps "Place bet in {tournament}". A confirmation sheet shows the legs, payout odds,
    stake, possible return, the lock time ("You can cancel until {earliest kickoff}"), and when
-   others will see it ("Other members see this bet from kickoff").
+   others will see it (`COPY.md` C9: each pick when its match kicks off).
 4. "Confirm" sends the bet. The button shows progress and cannot be tapped twice.
 5. The server replies with one of:
    - Placed: the builder empties; a receipt shows bet id, odds recorded at placement (T4), stake
@@ -595,12 +614,42 @@ The balance shown anywhere in the app is the last value read from the server, wi
 it is older than a minute. There is no field, dialog or gesture in v2 that sets a balance. The
 v1.3 "Balance after (optional)" field and manual start-balance edits are removed.
 
-### 9.4 Before kickoff: cancel
+### 9.4 Cancelling a bet before it locks (T4)
 
-Until the lock (the kickoff of the earliest leg, by server time), bet detail shows "Cancel bet".
-Cancelling returns the stake and is recorded. There is no editing of a placed bet. After the lock
-the button is gone; if the user taps it at the last second and the server has already locked, the
-"this bet has locked" message is shown (OQ-5).
+Decided by the owner on 15 Nov: the owner of a bet can cancel it until its first leg kicks off, by
+server time, and the stake is returned.
+
+1. Who and when. Only the bet's owner, and only until the lock. For a bet with several matches the
+   lock is the earliest kickoff; once it has passed, the whole bet stays, including picks whose
+   matches are days away. Practice bets follow the same rule, with no balance to return (OQ-36).
+2. Where. On bet detail, as a "Cancel bet" button under the bet's details, with the line "You can
+   cancel until {lock time}." above it. The Bets list has no cancel control of its own: a bet
+   with status Open opens bet detail. The placement receipt reaches the same place through "View
+   bet". Nobody else is ever shown the button.
+3. Confirmation. Tapping "Cancel bet" opens a dialog (`COPY.md` C24) that names the stake and the
+   tournament it goes back to and says a cancelled bet cannot be restored. Buttons: "Cancel bet"
+   and "Keep bet". "Keep bet" and a tap outside close the dialog and change nothing.
+4. Result. The server cancels the bet and returns the full stake. Bet detail shows status
+   Cancelled and the new balance. The bet stays in the owner's Bets list as Cancelled, and both
+   the stake and its return stay on record. A cancelled bet does not count in the hit rate, the
+   bet count or the lifetime record.
+5. What others see. Nothing of the bet, before or after. The count of that member's bets not yet
+   shown goes down by one (sections 10.2 and 11.2). If the bet had been posted to the feed or
+   shared by link, the post is removed and the link shows "This bet is not available".
+6. A moment too late. The server decides by its own clock. If the first match has kicked off when
+   the request arrives, the server refuses it and nothing changes: the stake stays placed. The app
+   shows the "this bet has locked" message (`COPY.md` C24), closes the dialog, and reloads bet
+   detail with status Locked and no "Cancel bet" button. The message is a plain statement, not
+   an error: nothing went wrong.
+7. The button also goes away by itself when the lock passes while the screen is open. The
+   countdown follows server time (section 17, rule 2), so a wrong phone clock neither adds nor
+   removes time.
+8. No reply. If the phone gets no answer, the app does not assume either result. It shows
+   "Checking..." and asks the server for the bet's state before letting the user try again, as
+   for placement (section 9.1, step 6).
+9. Offline, the button is disabled (section 17, rule 3).
+10. There is no editing of a placed bet. To change a bet, the user cancels it and places a new
+    one at the current odds.
 
 ### 9.5 The Bets tab
 
@@ -647,20 +696,55 @@ New. v1.3 has no sharing.
 
 ### 10.2 What is visible, and when (S2)
 
-"Kickoff" for a bet means the kickoff of its earliest leg, by server time.
+Decided by the owner on 15 Nov. A tournament bet is shown to other members leg by leg. Each leg
+is revealed at its own kickoff, by server time. Until a leg's kickoff nobody but the owner
+receives that leg. Before the bet's first kickoff, others learn only that a bet exists, as part
+of a count.
 
-| Bet | Viewer | Before kickoff | From kickoff |
-| --- | --- | --- | --- |
-| Tournament bet, not shared | The owner | Everything | Everything |
-| Tournament bet, not shared | Another member of that tournament | Nothing. The member's bet list shows only "n open bets, hidden until kickoff". Legs, stake and odds are not sent to the phone. | Legs, odds, stake, status, on the member's bet list in that tournament. This is so whatever the owner's sharing setting is (PRD Decisions). Not in the feed. |
-| Tournament bet, shared to feed or link | Another member / link holder | A placeholder card: sharer's name and avatar, the tournament name, and "Hidden until kickoff at {time}". No legs, odds or stake. | The full bet, in the feed and by link. |
-| Tournament bet | A user who is not a member of that tournament | Nothing, even with the link. | With the link only, if shared; never through a leaderboard or member list (OQ-9). |
-| Practice bet, not shared | Anyone else | Nothing | Nothing |
-| Practice bet, shared | Feed audience / link holder | The full bet at once | The full bet |
-| Any bet | A user the owner has blocked, or who has blocked the owner | Nothing | Nothing through feed, link or profile (OQ-13) |
+| Bet | Viewer | Before the bet's first kickoff | From the first kickoff, while some legs have not kicked off | Once every leg has kicked off |
+| --- | --- | --- | --- | --- |
+| Tournament bet, shared or not | The owner | Everything | Everything | Everything |
+| Tournament bet, shared or not | Another member of that tournament | Only that it exists: it is counted in "{n} bets placed, not shown yet" on the member's bet list and in the leaderboard's open-bets count. No leg, fixture, kickoff time, stake, odds or time of placing. | A partly shown bet (below): the legs that have kicked off, and the stake (OQ-33). Not the other legs, the payout odds or the possible return. | The full bet: every leg, odds, stake, status. |
+| Tournament bet, posted to the feed or shared by link | Another member / link holder | A placeholder card: sharer's name and avatar, the tournament name, and the line that picks appear as their matches kick off. No kickoff time or countdown, because a time would point to the match (OQ-35). | The same partly shown bet, in the feed and by link. | The full bet, in the feed and by link. |
+| Tournament bet | A user who is not a member of that tournament | Nothing, even with the link. | With the link only, if shared, and only the same partly shown bet; never through a leaderboard or member list (OQ-9). | With the link only, if shared. |
+| Practice bet, not shared | Anyone else | Nothing | Nothing | Nothing |
+| Practice bet, shared | Feed audience / link holder | The full bet at once | The full bet | The full bet |
+| Any bet | A user the owner has blocked, or who has blocked the owner | Nothing | Nothing | Nothing through feed, link or profile (OQ-13) |
 
-The hiding is enforced by the server: before kickoff the server does not send the hidden fields.
-The app does not receive them and then hide them.
+Rules that follow from the decision:
+
+1. The owner's sharing switch does not change the second row. Members of a tournament see each
+   other's tournament bets in that tournament, leg by leg from each leg's kickoff, on the member's
+   bet list reached from the leaderboard (PRD Decisions, "Sharing switch", read with the 15 Nov
+   decision).
+2. Legs in the same match kick off together and are revealed together.
+3. A cancelled bet (section 9.4) is never revealed.
+4. The hiding is enforced by the server: until a leg's kickoff the server does not send that leg
+   to anyone but the owner, and until the bet's first kickoff it does not send the stake. The app
+   does not receive hidden fields and then hide them.
+5. A bet with one match has no partly shown state: it goes from counted to fully shown at its
+   kickoff. This is every bet in the pilot (section 20).
+
+#### What a partly shown bet looks like to another member
+
+The same layout is used on the member's bet list, on a feed card and on bet detail.
+
+1. Header: the owner's name and avatar, the tournament, and the bet's status (Locked, or Lost if
+   a shown pick has already lost).
+2. A count line: "{k} of {m} picks shown" (OQ-35).
+3. The shown picks, in kickoff order. Each has the fixture with both badges, the market and
+   selection, the odds recorded for that pick at placement (for picks in one match, the one price
+   of that group), and the pick's result: Waiting, Won, Lost or Void.
+4. One line for all the picks not yet shown: "{n} more picks. Each one appears when its match
+   kicks off." (`COPY.md` C9). There are no blank rows, no fixtures and no kickoff times for them.
+5. Stake: shown from the bet's first kickoff (OQ-33).
+6. Payout odds, combined probability and possible return: not shown. In their place the line
+   "Shown when every pick is shown." This is because the total price together with the shown
+   picks would give away the price of the hidden ones (OQ-33).
+7. No Copy button (section 10.4). The overflow keeps "View profile", "Report" and "Block".
+8. If the bet is already Lost, the picks not yet shown still stay hidden until their own kickoff.
+9. When the last pick kicks off, the count line and the hidden-picks line go, and the payout odds
+   and return appear.
 
 ### 10.3 The Feed tab
 
@@ -668,21 +752,27 @@ The app does not receive them and then hide them.
    "Practice", time shared, legs (fixture with both teams' small badges, section 19; selection), payout odds, combined probability at
    placement, stake as a share of the sharer's balance at placement for tournament bets (so
    members can compare risk without comparing wallets), status (Open, Locked, Won, Lost, Void).
+   For a tournament bet seen by another member, each of these appears only when section 10.2
+   allows it.
 2. A filter chip row: All, then one chip per tournament.
 3. Card actions: "Copy" (section 10.4) when allowed; overflow with "View profile", "Report",
    "Block".
 4. There are no comments, reactions or messages (PRD non-goal).
-5. Placeholder cards (10.2) show a countdown to kickoff and no actions except the overflow.
+5. Placeholder cards (10.2) show no picks, no time and no countdown, and no actions except the
+   overflow. A partly shown tournament bet uses the layout in 10.2.
 6. Empty state (`COPY.md` C11).
 
 ### 10.4 Copy (S3)
 
-Copying mainly serves practice bets. A tournament bet stays hidden until its first match kicks
-off, and a copy never includes a pick whose match has started, so a tournament bet always copies
-with fewer picks than the original, and a tournament bet with one match cannot be copied at all.
-The owner accepted this limit on 13 Nov (PRD Decisions, "Copying tournament bets"). The app must
-say this to the user in plain words at the moment it matters, never leave a missing button
-unexplained, and never suggest something went wrong.
+Copying is for practice bets. A tournament bet cannot be copied by another member, at any time.
+The reason is short: each pick of a tournament bet is shown to others only when its match kicks
+off (section 10.2), and a copy never includes a pick whose match has started (S3). So every pick
+another member can see is one that can no longer be copied, and the picks that could still be
+copied are ones they cannot see. This replaces the "Copy n of m picks" case that the earlier
+whole-bet reveal allowed for tournament bets. The PRD already accepts that copying mainly serves
+practice bets (Decisions, "Copying tournament bets"). The app says this in one plain line where
+the button would be, never leaves a missing button unexplained, and never suggests something
+went wrong.
 
 What each shared bet shows in place of, or beside, the Copy button:
 
@@ -690,18 +780,19 @@ What each shared bet shows in place of, or beside, the Copy button:
 | --- | --- |
 | Practice bet, no match started | "Copy". |
 | Practice bet, some matches started | "Copy {n} of {m} picks", with the line that started matches are left out. |
-| Tournament bet before its first kickoff (placeholder card) | No Copy button. The line "You can copy this from kickoff, with the picks whose matches have not started by then." |
-| Tournament bet from kickoff, some picks not started | "Copy {n} of {m} picks", with the explanation of why a tournament bet copies with fewer picks (`COPY.md` C9). |
-| Any bet whose every match has started | No Copy button. In its place the line that it cannot be copied and why; for a tournament bet the line also says that tournament bets only appear at kickoff (`COPY.md` C9). |
+| Practice bet, every match started | No Copy button. The line that it cannot be copied because every match has started. |
+| Tournament bet, at any time (placeholder, partly shown or fully shown) | No Copy button. One line: tournament bets cannot be copied, because each pick appears only when its match kicks off (`COPY.md` C9). |
 | Owner has turned copying off | No Copy button and the line "{name} has turned copying off." |
 
-Steps:
+The server applies the same rule: a copy request for another member's tournament bet returns no
+picks, whatever the app sends.
+
+Steps (practice bets):
 
 1. The user taps "Copy" or "Copy {n} of {m} picks" on a feed card or on a shared bet's detail.
 2. If picks will be left out, a sheet says so before anything is loaded: how many picks will be
-   copied, which are left out, and why. For a tournament bet the reason is given in full: the bet
-   was hidden until its first match started, and picks from matches that have started cannot be
-   copied. Buttons: "Copy {n} picks" and "Cancel".
+   copied, which are left out, and that their matches have started. Buttons: "Copy {n} picks" and
+   "Cancel".
 3. If the builder already holds legs, the app asks: "Replace the picks in your builder?" with
    Replace and Cancel.
 4. The remaining legs are loaded into the copier's builder. The server prices them at current
@@ -710,8 +801,8 @@ Steps:
    picks. The others had already started."
 5. If the last remaining match kicks off between showing the button and the tap, nothing is
    loaded and the "cannot be copied" message is shown.
-6. The stake is not copied. The copier chooses tournament and stake as for any bet; the
-   tournament's rules apply (section 9.2).
+6. The stake is not copied. The copier chooses tournament or Practice and a stake as for any bet;
+   a tournament's rules apply (section 9.2). A copied practice bet may be placed in a tournament.
 7. A bet placed from a copy shows "Copied from {name}" on its detail. The original owner sees a
    count "Copied n times" on their bet, not who copied.
 
@@ -721,7 +812,9 @@ One screen for the owner and for viewers. Each leg shows both team names with th
 (M6, section 19); this applies equally when the screen is opened from a share link. Owner sees: legs with status, odds at placement,
 stake, return, tournament, placed time, lock time, share state, Cancel (before lock), Share, any
 re-pricing or correction history. A viewer sees the same without Cancel and Share, and with Copy
-when allowed.
+when allowed. Another member viewing a tournament bet sees only what section 10.2 allows: the
+partly shown layout until every pick has kicked off, and never the lock time before the first
+kickoff.
 
 ### 10.6 Turning copying or sharing off (S4)
 
@@ -733,8 +826,8 @@ Settings, "Sharing and privacy", two switches, both on by default:
    feed, and their links stop working. The "copy" switch is shown disabled and off.
 
 What turning sharing off does not change is stated under the switch (`COPY.md` C10): members of a
-tournament can still see the user's bets in that tournament from kickoff, on the leaderboard's
-member view. This is the owner's decision of 13 Nov (PRD Decisions, "Sharing switch").
+tournament can still see the user's bets in that tournament, each pick from its kickoff, on the
+leaderboard's member view. This is the owner's decision of 13 Nov (PRD Decisions, "Sharing switch").
 
 ## 11. Leaderboard and prizes (T6)
 
@@ -749,17 +842,41 @@ Prizes; Members; Corrections log (section 12.3).
 ### 11.2 Leaderboard
 
 1. One row per member: rank, avatar, display name, balance, return, hit rate, and the number of
-   open bets.
+   open bets. The open-bets number counts bets not yet shown as well; it is the only thing the
+   row says about them.
 2. Order: balance, highest first. Ties share a rank and are listed by return, then by name.
 3. Return is balance minus starting balance, divided by starting balance, shown as a signed
    percentage. Hit rate is won bets divided by won plus lost bets; a member with no settled bets
    shows a dash.
 4. The viewer's own row is highlighted and pinned at the bottom when off screen.
-5. Tapping a row opens that member's bets in this tournament, subject to section 10.2. The
-   leaderboard rows themselves show people (avatars), not teams, so they carry no badges; the
-   member's bet list behind a row shows badges on every leg as the Bets tab does (section 19).
+5. Tapping a row opens that member's bets in this tournament, subject to section 10.2: bets and
+   picks that have kicked off, and above them the line "{n} bets placed, not shown yet" when there
+   are any. The leaderboard rows themselves show people (avatars), not teams, so they carry no
+   badges; the member's bet list behind a row shows badges on every shown pick as the Bets tab
+   does (section 19).
 6. The leaderboard reads from the server and shows "Updated {time}". Pull to refresh.
-7. Members who left or deleted their account stay listed, marked "left" or "Deleted user" (OQ-14).
+7. A member who deleted their account stays listed as "Deleted user" with a neutral avatar, with
+   the same balance, return, hit rate and bets (owner decision, 15 Nov; section 16). The row
+   opens the bets but no profile. A member who left stays listed, marked "left" (OQ-23).
+
+Stakes that are not yet shown (owner decision, 15 Nov: the leaderboard must not reveal a hidden
+stake):
+
+8. The balance on the leaderboard does not yet take off the stake of a bet whose first match has
+   not kicked off. The stake is taken off the leaderboard balance at that kickoff, when the bet
+   stops being cancellable and its first pick is shown. A balance, a return or a rank therefore
+   never moves because someone placed or cancelled a bet.
+9. Every row is worked out this way, the viewer's own included, so all members see the same
+   leaderboard (OQ-34).
+10. The leaderboard explains this in a fixed line under its title, always visible, not behind a
+    tap: "Stakes on bets that have not started are not shown yet. A balance changes when a bet's
+    first match kicks off." (`COPY.md` C26). An info button beside it opens a short sheet with
+    the same thing at more length.
+11. The viewer's own row carries a second line when it applies: "Available to stake: {amount}.
+    {amount} is on bets that have not started." The "Your balance" card on tournament home shows
+    the available balance, which is the one the builder checks stakes against (section 9.3).
+12. The server sends each member only the leaderboard balance of other members. It does not send
+    another member's available balance, hidden stake, or the time a bet was placed.
 
 ### 11.3 Prizes
 
@@ -949,22 +1066,38 @@ text).
 
 ## 16. Account deletion (A3)
 
-New.
+New. Decided by the owner on 15 Nov: a deleted user's tournament bets stay and are shown as
+"Deleted user"; everything else of theirs is removed.
 
 1. Settings, "Account", "Delete account".
-2. A screen lists what is deleted (profile, email, assistant settings and note, learned patterns,
-   feed posts and share links, practice bets) and what remains without the user's identity
-   (tournament bets and ledger entries, shown to other members as "Deleted user", because other
-   members' standings depend on them) (OQ-14).
+2. Before anything can be confirmed, one screen tells the user plainly, in this order
+   (`COPY.md` C22):
+   - What stays. The user's bets in tournaments stay: picks, stakes, results, the balance and the
+     place on each leaderboard. Other members see them under the name "Deleted user" instead of
+     the user's name and avatar. The reason is given in one sentence: other members' standings
+     and history depend on them.
+   - Open bets keep running. Bets not yet settled stay placed and settle as normal. After
+     deletion nobody can cancel them, so a user who wants one cancelled must do it first
+     (section 9.4).
+   - What is deleted for good: display name and avatar, the link to the Google account and its
+     email address, the lifetime record and trophies, assistant settings and note, what the
+     assistant learned, practice bets, feed posts and share links, and the list of blocked users.
+   - That deletion cannot be undone.
 3. If the user is the creator of a tournament that is not closed, the screen says the tournament
-   carries on and settles automatically but nobody will be able to make corrections.
-4. The user types the word DELETE to enable the button, then taps "Delete my account". For email
-   accounts a fresh sign-in may be requested first.
+   carries on and settles automatically but nobody will be able to make corrections (OQ-37).
+4. The user types the word DELETE to enable the button, then taps "Delete my account". A fresh
+   Google sign-in may be requested first.
 5. On success the app signs out, clears its local cache and unsent builder, and shows Welcome with
    a one-line confirmation.
-6. Deletion needs no email to the admin and no step outside the app.
-7. Signing in again with the same email or Google account creates a new, empty account that goes
-   through section 2.4 again.
+6. Deletion needs no message to the admin and no step outside the app.
+7. Signing in again with the same Google account creates a new, empty account that goes through
+   section 2.4 again. It is not joined to the old tournament rows.
+8. What other members see afterwards: wherever the user's name appeared with a tournament bet
+   (leaderboard row, the member's bet list, bet detail, the corrections log, a prize row on a
+   closed tournament) it reads "Deleted user" with a neutral avatar. It opens no profile and
+   offers no "Report" or "Block". The picks of an open bet are still revealed one by one at their
+   kickoffs, as for any member (section 10.2). A bet that someone copied earlier reads "Copied
+   from a deleted user".
 
 ## 17. Cross-cutting rules
 
@@ -981,6 +1114,8 @@ New.
 5. No screen contains a purchase, cash-out, real-world prize, bookmaker name used as a link,
    bookmaker link or advertisement.
 6. No notification is sent by v2 (OQ-18).
+9. In the pilot, information the free data sources do not supply is worded as in section 20.3,
+   and odds carry their age as in section 20.4.
 7. Money is shown in one neutral virtual unit throughout (OQ-16).
 
 ## 18. Summary: v1.3 screens in v2
@@ -1066,7 +1201,7 @@ sizes are used: small 20 dp, medium 24 dp, large 48 dp. The gap between a badge 
 | "Explain this price" panel (section 14.5) | Small | As in the builder's leg list. |
 | Bets tab list, and a member's bet list opened from the leaderboard (sections 9.5, 11.2) | Small | On each leg's fixture line, as in the builder. A bet with more than three legs shows three and "+ n more"; the hidden legs show their badges when the bet is opened. |
 | Bet detail, own or shared, including from a share link (section 10.5) | Medium | On each leg's fixture line. The final score, when shown, sits between the two names. |
-| Feed card (section 10.3) | Small | On each leg's fixture line, as in the Bets list. A "hidden until kickoff" placeholder card shows no teams and therefore no badges. |
+| Feed card (section 10.3) | Small | On each leg's fixture line, as in the Bets list. A placeholder card for a tournament bet with no pick shown yet has no teams and therefore no badges; a partly shown bet has badges on its shown picks only. |
 | Copy sheet listing picks that will be copied or left out (section 10.4) | Small | Before each team name. |
 | Leaderboard rows, tournament list, tournament home header (sections 11, 13) | None | These show people and tournaments, not teams. Competitions are shown as text; M6 does not ask for competition logos. |
 | Tournament rules and join preview (sections 4, 5) | None | Competitions only, as text. |
@@ -1075,3 +1210,89 @@ sizes are used: small 20 dp, medium 24 dp, large 48 dp. The gap between a badge 
 | My patterns tables (section 14.4) | None | Rows are markets and odds ranges, not teams. |
 | Corrections log entry (section 12.3) | None | One line of text; opening the bet shows badges. |
 | v1.3 archive of imported bets (OQ-17) | Small where the imported leg can be matched to a known team | Otherwise the placeholder. |
+
+## 20. Pilot (phases 1 and 2)
+
+Owner decision of 16 Nov: no paid data subscription until a pilot works. Phases 1 and 2 run on
+the free sources v1.3 already uses. The PRD lists the consequences: fewer competitions, slower
+odds updates, no injuries, lineups or match statistics, no saves or offsides markets, and a
+thinner written analysis. Which competitions are covered, how often odds are refreshed and which
+markets have bookmaker odds on the free sources is not in the repository: to be confirmed in
+phase 1 (OQ-39). Nothing below assumes an answer.
+
+Acceptance criteria that cannot be met in the pilot are tagged "after pilot" in `ACCEPTANCE.md`;
+pilot-only criteria are in its "Pilot" section.
+
+### 20.1 In the pilot
+
+| Flow or screen | Section | Phase | Notes for the pilot |
+| --- | --- | --- | --- |
+| Welcome, Google sign-in, age and terms, first profile, avatar | 2, 3 | 1 | As written. The third introduction card ("Build and share") is left out. |
+| Upgrade notice and import of v1.3 history | 2.7 | 1 | As written (OQ-17). |
+| Account deletion; block and report | 15, 16 | 1 | Block and report are reached from a profile or a leaderboard row. There is no feed card to reach them from. |
+| Fixtures list | 6 | 1 | Covered competitions only (20.3). Odds carry their age (20.4). "All matches" view only. |
+| Match detail: probabilities, odds, gap, form, ratings, break-even warning | 7 | 1 | The markets table shows the four first-release markets. Team news and the analysis are worded as in 20.3. |
+| Team badges and flags | 19 | 1 | Shown where the server has an image, the placeholder otherwise. Whether the free sources supply images: to be confirmed in phase 1 (OQ-32). |
+| Create a tournament, invite, join | 4, 5 | 2 | The allowed-markets field lists only the markets the server offers. |
+| Place a single bet, cancel it, the Bets tab, automatic settlement | 9 | 2 | One pick per bet. The pick is added from match detail or a fixture row and placed from the same sheet as in section 9.1. |
+| Leaderboard, a member's bets, prizes, creator corrections | 11, 12 | 2 | Reveal as in 10.2: with one pick per bet, a bet goes from counted to fully shown at its kickoff. Stakes as in 11.2. |
+
+### 20.2 Waiting until after the pilot
+
+| Flow or screen | Section | What the pilot shows instead |
+| --- | --- | --- |
+| Bet builder with more than one pick: single-match and multi-match bets, joint pricing, contradictory legs, model-priced bets | 8 | Single bets only: the sheet holds one pick, and several singles are placed one after another (OQ-27). A single is offered only on an outcome that has bookmaker odds (OQ-38). |
+| Sharing, the Feed tab, share links, copying, and the two sharing switches | 10.1, 10.3 to 10.6 | No Feed tab and no Share or Copy button. Settings, "Sharing and privacy" holds only Blocked users. |
+| Practice bets | 9, 10 | A bet needs a tournament. Before the user is in one, a tapped price explains that (OQ-38). |
+| Extra markets: goalkeeper saves, offsides | 4.2, 7 | Not listed anywhere: not in match detail, not in the tournament form. |
+| The assistant: settings, "For you", My patterns, "Explain this price", "What I learned about you", the assistant note | 14 | None of these screens or entries. Settings has no "Assistant" section. |
+| Injuries, lineups and match statistics; the full written analysis | 7 | The wording in 20.3. |
+
+A feature that waits is absent, not switched off: the pilot shows no disabled button, greyed tab
+or "coming soon" label for it. The app as a whole says once, in Settings, "About", that this is a
+pilot with fewer competitions and less match information (`COPY.md` C25).
+
+### 20.3 How missing information is worded
+
+Rules:
+
+1. Say what is missing in one plain sentence, once, in the place where the information would be.
+2. Use the normal text colour. No error colour, warning icon or "Retry": nothing has failed and
+   retrying would not help.
+3. Give no date and make no promise. "Not available yet" is enough.
+4. Never fill the gap with a guess. Section 17, rule 4 still holds.
+5. Missing information never blocks a screen: the rest of match detail works as usual.
+
+| Where | What the pilot shows | Wording (`COPY.md` C25) |
+| --- | --- | --- |
+| Match detail, the block for injuries and lineups | The heading "Team news" and one line. No player names, no empty lists. | "Team news is not available yet." |
+| Match detail, written analysis, when the server has one | The analysis, with the time it was written and one line under it saying what it is based on. | "Based on form, ratings and odds. Team news is not included yet." |
+| Match detail, written analysis, when the server has none | One line. | "No written analysis yet." |
+| Match detail, match statistics | No block and no line. v2 adds statistics only with the paid feed, so there is nothing to explain. | none |
+| Match detail, an outcome with no bookmaker odds | The model probability, with the odds, implied probability and gap left empty, and no "Add" button (OQ-38). | "No bookmaker odds yet." |
+| Fixtures list, a fixture with no bookmaker odds | As section 6.2: the row opens match detail; it has no price to tap. | "No bookmaker odds" |
+| Competition filter and the tournament form's competitions field | Only the competitions the server covers. The others are not listed and not greyed out. One line under the list. | "{n} competitions are covered for now." |
+| A team with no image | The neutral placeholder (section 19.2), with no message. | none |
+
+After the pilot the block for injuries and lineups returns to section 7.1: its line then means
+"none for this match yet", which is a different statement from "not available".
+
+### 20.4 Odds and their age
+
+1. Every bookmaker price is shown with the time the server fetched it (M1). This is the rule in
+   section 6.2; the pilot only makes it matter more, because odds are refreshed less often. How
+   often: to be confirmed in phase 1 (OQ-39).
+2. Fixture row: "odds {n} min ago" under an hour, otherwise the day and clock time in the phone's
+   time zone, "odds from Sat 14:05". Tapping shows the full date and time.
+3. The server tells the app when a price is older than its own refresh interval for that
+   competition. The app does not judge this itself. Such a price gets the longer label "Odds from
+   Sat 14:05. They may have changed." in normal text colour.
+4. Match detail repeats the fetch time in its header and labels its market table the same way.
+5. The confirmation sheet for a single bet shows "Odds fetched {time}" beside the price. The
+   server records the odds it holds at that moment (T4). If they differ from what the sheet
+   showed, the "price changed" step of section 9.1 applies; the bet is never placed silently at
+   another price.
+6. The app never calls odds "live" or "current" and never hides their age.
+7. Model probabilities carry the time the forecast was made (section 7.1), separately from the
+   odds time, so a user can see which of the two is older.
+

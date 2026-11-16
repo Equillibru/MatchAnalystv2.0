@@ -1,6 +1,19 @@
 # Bet Analyst v2 — key wording
 
-Owner: Product and UX agent. Phase 0 document.
+Owner: Product and UX agent. Phase 0 document, revised in phase 1.
+
+**Changed on 16 Nov** (owner decisions of 15 and 16 Nov):
+
+- C9 rewritten: a tournament bet is shown to others pick by pick, each at its own kickoff; new
+  lines for the count of bets not shown yet, for a partly shown bet, and for the placeholder,
+  which no longer names a kickoff time.
+- C9 "Copying": tournament bets cannot be copied; one line says why. Practice-bet wording kept.
+- C10: the fixed note under the Sharing switch follows the per-pick rule.
+- C22: email sign-in wording removed (Google only); the account-deletion warning now says plainly
+  what stays as "Deleted user", that open bets keep running, and what is deleted.
+- New C24 (cancelling a bet), C25 (pilot: missing information and the age of odds) and C26
+  (leaderboard: stakes not shown yet).
+- C7: the "locked while cancelling" line moved to C24.
 
 This file holds the wording that matters most: legal and safety statements, warnings, errors,
 explanations of who can see what, empty states, and the explanation of profiling. `FLOWS.md` and
@@ -168,7 +181,6 @@ Line in the totals block when any part is model-priced:
 | Pricing unavailable | `Price unavailable. Check your connection and try again.` Button: `Retry` |
 | No tournament selected | `Choose a tournament, or choose Practice.` |
 | Tournament ended | `{tournament} has ended. Bets can no longer be placed in it.` |
-| Bet refused: locked while cancelling | `This bet has locked because its first match has started. It can no longer be cancelled.` |
 | Unknown outcome after a lost connection | `Checking whether your bet was placed…` then either `Your bet was placed.` or `Your bet was not placed. Nothing was taken from your balance.` |
 | Placed | `Bet placed in {tournament}. Odds {odds}, stake {stake}. Balance now {balance}.` |
 | Practice saved | `Practice bet saved. It uses no balance, settles by itself after the match, and is not counted in your record. Only you can see it unless you share it.` |
@@ -191,21 +203,29 @@ Field help on the create form:
 
 ## C9 — Visibility explanations
 
-Placement confirmation, tournament bet:
+A tournament bet is shown to other members pick by pick, each pick when its match kicks off
+(`FLOWS.md` 10.2).
 
-> Other members of {tournament} can see this bet from kickoff ({time}). Until then only you can
-> see it.
+Placement confirmation, tournament bet with one match:
+
+> Other members of {tournament} see this bet when the match kicks off ({time}). Until then they
+> see only that you have placed a bet.
+
+Placement confirmation, tournament bet with several matches:
+
+> Other members of {tournament} see each pick when its match kicks off. Until then they see only
+> that you have placed a bet, and then only the picks that have started.
 
 Placement confirmation, practice bet:
 
 > Only you can see this bet unless you share it.
 
-Share sheet, tournament bet before kickoff:
+Share sheet, tournament bet with picks not yet shown:
 
-> Until kickoff ({time}) others see only that you shared a bet, not what is in it. From kickoff
-> they see the picks, odds and stake.
+> Others see each pick only when its match kicks off. Until the first kickoff they see that you
+> shared a bet, not what is in it or how much you staked.
 
-Share sheet, tournament bet after kickoff, or practice bet:
+Share sheet, tournament bet with every match started, or practice bet:
 
 > People who can see this will see the picks, odds and result straight away.
 
@@ -218,15 +238,35 @@ Share sheet, "Share link" help:
 
 > Anyone you send the link to can open it if they have a Bet Analyst account.
 
-Placeholder card in the feed and by link:
+Placeholder card in the feed and by link (no pick shown yet; no time is given):
 
-> {name} shared a bet in {tournament}. Hidden until kickoff at {time}.
+> {name} shared a bet in {tournament}. Each pick appears when its match kicks off.
 
-Another member's bet list before kickoff:
+Another member's bet list, bets with no pick shown yet (one bet / several):
 
-> {n} open bets. Hidden until kickoff.
+> 1 bet placed, not shown yet.
 
-Link that cannot be shown (deleted, unshared, blocked, not allowed):
+> {n} bets placed, not shown yet.
+
+Help under that line:
+
+> You see each pick when its match kicks off.
+
+Partly shown bet, count line:
+
+> {k} of {m} picks shown
+
+Partly shown bet, the picks not yet shown (one / several):
+
+> 1 more pick. It appears when its match kicks off.
+
+> {n} more picks. Each one appears when its match kicks off.
+
+Partly shown bet, in place of payout odds and return:
+
+> Shown when every pick is shown.
+
+Link that cannot be shown (deleted, unshared, cancelled, blocked, not allowed):
 
 > This bet is not available.
 
@@ -235,33 +275,21 @@ Link that cannot be shown (deleted, unshared, blocked, not allowed):
 Copy button when every pick can be copied: `Copy`. When some matches have started:
 `Copy {n} of {m} picks`.
 
-Line on a hidden tournament bet (before kickoff):
+In place of the Copy button on any tournament bet, at any time:
 
-> You can copy this from kickoff, with the picks whose matches have not started by then.
+> Tournament bets can't be copied. Each pick appears only when its match kicks off, and a pick
+> can't be copied after kickoff.
 
 Sheet before copying a practice bet with picks left out:
 
 > {n} of {m} picks can be copied. The other {k} are in matches that have started, and a pick
 > cannot be copied after kickoff.
 
-Sheet before copying a tournament bet (always has picks left out):
-
-> {n} of {m} picks can be copied.
->
-> A tournament bet stays hidden until its first match starts. By then that match is under way,
-> and a pick cannot be copied after kickoff. So a tournament bet always copies with fewer picks.
-
 Sheet buttons: `Copy {n} picks` · `Cancel`
 
 In place of the Copy button, practice bet, every match started:
 
 > This bet can't be copied. Every match in it has started.
-
-In place of the Copy button, tournament bet, every match started (including every tournament bet
-on a single match):
-
-> This bet can't be copied. Tournament bets only appear at kickoff, and every match in this one
-> has started.
 
 In place of the Copy button, owner has turned copying off:
 
@@ -279,6 +307,10 @@ If the last match starts between seeing the button and tapping it:
 
 > Every match in this bet has now started, so there is nothing to copy.
 
+On a bet copied from a user who has since deleted their account:
+
+> Copied from a deleted user.
+
 ## C10 — Sharing and copying switches (S4)
 
 Switch 1: `Let others copy my bets`
@@ -292,8 +324,8 @@ Switch 2: `Sharing`
 
 Fixed note under switch 2:
 
-> Members of a tournament can always see each other's bets in that tournament from kickoff. That
-> is part of playing in a tournament and is not changed by this setting.
+> Members of a tournament can always see each other's bets in that tournament, each pick from
+> its kickoff. That is part of playing in a tournament and is not changed by this setting.
 
 Where the Share button would be, when sharing is off:
 
@@ -541,13 +573,15 @@ With a prize:
 | Situation | Wording |
 | --- | --- |
 | Welcome line under the app name | `Football predictions and virtual-money tournaments with friends.` |
-| Email sent | `We sent a sign-in link to {email}. Open it on this phone.` |
-| Link did not work | `That link did not work. It may have expired or been used already.` Button: `Send a new link` |
+| Welcome button | `Continue with Google` |
 | Google sign-in failed | `Could not sign in with Google. Try again.` |
 | Upgrade notice from v1.3 | `Bet Analyst now runs as a shared service. Matches, predictions and tournaments come from the server, so the app no longer needs your API keys. The keys stored on this phone have been deleted. Scheduled scans and their alerts are gone.` |
 | Delete account, heading | `Delete your account` |
-| Delete account, what goes | `Deleted for good: your profile, your email address, your assistant settings and note, what the assistant learned, your shared posts and links, and your practice bets.` |
-| Delete account, what stays | `Kept without your name: your bets in tournaments, shown to other members as "Deleted user", because their standings depend on them.` |
+| Delete account, what stays (shown first) | `Your bets in tournaments stay. Other members will still see your picks, stakes, results and your place on the leaderboard, under the name "Deleted user" instead of yours. They stay because other members' standings depend on them.` |
+| Delete account, open bets | `Bets that have not settled keep running and settle as normal. After deletion nobody can cancel them. If you want to cancel one, do it before you delete your account.` |
+| Delete account, what goes | `Deleted for good: your name and avatar, the link to your Google account and its email address, your record and trophies, your assistant settings and note, what the assistant learned, your practice bets, your shared posts and links, and your list of blocked users.` |
+| Delete account, cannot be undone | `This cannot be undone. Signing in again later starts a new, empty account.` |
+| Name shown to others afterwards | `Deleted user` |
 | Delete account, creator warning | `You created {n} tournament(s) that are still running. They will carry on and settle automatically, but nobody will be able to correct a wrongly settled bet.` |
 | Delete account, confirm field | `Type DELETE to confirm.` |
 | Delete account, button | `Delete my account` |
@@ -564,3 +598,91 @@ Badges carry no visible wording. The team's name is always written out beside th
 | Missing or failed image | no message; the neutral placeholder is shown |
 
 There is no "image could not be loaded" text anywhere, and no setting for badges.
+
+## C24 — Cancelling a bet (T4)
+
+Line above the button on bet detail, before the bet locks:
+
+> You can cancel until {time}, when the first match kicks off.
+
+Button: `Cancel bet`
+
+Confirmation dialog, tournament bet:
+
+> Cancel this bet?
+>
+> Your stake of {stake} goes back to your balance in {tournament}. A cancelled bet cannot be
+> restored.
+
+Confirmation dialog, practice bet:
+
+> Cancel this bet?
+>
+> A cancelled bet cannot be restored.
+
+Buttons: `Cancel bet` · `Keep bet`
+
+After cancelling:
+
+> Bet cancelled. {stake} is back in your balance. Balance now {balance}.
+
+A moment too late (the first match kicked off before the server received the request):
+
+> This bet has locked because its first match has started. It can no longer be cancelled. Your
+> stake stays placed.
+
+No reply from the server:
+
+> Checking whether your bet was cancelled…
+
+then either `Bet cancelled.` or `Your bet was not cancelled. It is still placed.`
+
+Status pill: `Cancelled`. Line on a cancelled bet's detail:
+
+> You cancelled this bet on {date}. The stake was returned.
+
+## C25 — Pilot: missing information and the age of odds
+
+Used in phases 1 and 2 (`FLOWS.md` section 20). Normal text colour, no warning icon, no Retry.
+
+| Where | Wording |
+| --- | --- |
+| Match detail, block heading | `Team news` |
+| Match detail, no injuries or lineups in the pilot | `Team news is not available yet.` |
+| Match detail, under a written analysis | `Based on form, ratings and odds. Team news is not included yet.` |
+| Match detail, no written analysis | `No written analysis yet.` |
+| Match detail, outcome with no bookmaker odds | `No bookmaker odds yet.` |
+| Under the competition list | `{n} competitions are covered for now.` |
+| Tapping a price when the user is in no tournament | `Join or create a tournament to place a bet.` Button: `Tournaments` |
+| Settings, About | `This is a pilot. It covers fewer competitions and shows less match information than the full app will.` |
+| Odds age on a fixture row, under an hour | `odds {n} min ago` |
+| Odds age on a fixture row, older | `odds from {day} {time}` |
+| Odds older than the server's refresh interval | `Odds from {day} {time}. They may have changed.` |
+| Confirmation sheet, beside the price | `Odds fetched {day} {time}.` |
+
+The app does not use "live", "current" or "latest" for odds.
+
+After the pilot, "No injury or lineup data for this match yet." (C11) is used again: it says that
+one match has none, not that the app has no team news.
+
+## C26 — Leaderboard: stakes not shown yet (T6, S2)
+
+Fixed line under the leaderboard title:
+
+> Stakes on bets that have not started are not shown yet. A balance changes when a bet's first
+> match kicks off.
+
+Sheet behind the info button:
+
+> Why balances can lag
+>
+> When someone places a bet, their stake stays in the balance you see here until the bet's first
+> match kicks off. That way nobody can work out what others have staked before a match starts.
+> It is the same for every member, you included.
+
+Second line on your own row, when you have such bets:
+
+> Available to stake: {amount}. {staked} is on bets that have not started.
+
+Open-bets figure on a row (one / several): `1 open bet` · `{n} open bets`
+

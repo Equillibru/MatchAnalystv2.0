@@ -1,6 +1,17 @@
 # Bet Analyst v2 — open questions from Product and UX
 
-Owner: Product and UX agent. Phase 0 document.
+Owner: Product and UX agent. Phase 0 document, revised in phase 1.
+
+**Changed on 16 Nov** (owner decisions of 15 and 16 Nov):
+
+- OQ-5 (lock and cancellation), OQ-6 (email-link sign-in) and OQ-14 (account deletion) are
+  settled and moved to "Settled 15 Nov", with the two points the QA review raised as D-2 and D-3
+  (when a bet is revealed; what others see before then).
+- The copying limit accepted on 13 Nov is restated: with per-leg reveal a tournament bet cannot
+  be copied at all.
+- New section "Raised by the decisions of 15 and 16 Nov": OQ-33 to OQ-39, each with a recommended
+  default. The documents follow those defaults.
+- OQ-9 and OQ-32 reworded to match.
 
 These are decisions that `docs/v2/PRD.md` does not settle and that change what a screen shows or
 what a tester checks. Each has a recommended default and the reason. `FLOWS.md`, `ACCEPTANCE.md`
@@ -27,17 +38,133 @@ are retired and not reused.
 | OQ-3 | What is a "virtual prize" (T2, T6)? | A title typed by the creator per final rank, shown as a trophy on the winner's profile, with no balance value. |
 | (finding under OQ-5) | Tournament bets appear at kickoff (S2) and copies drop kicked-off legs (S3), so a tournament bet always copies with fewer legs and a one-match tournament bet cannot be copied. | Accepted for now as a known limit: copying mainly serves practice bets. The app explains the reason to the user wherever Copy is reduced or absent (`FLOWS.md` 10.4, `COPY.md` C9). |
 
-Still open inside the settled items, and listed below under their own numbers: who sees a shared
+## Settled 15 Nov
+
+The owner decided these on 15 Nov 2026 (PRD Decisions, "Decisions of 15 Nov"; requirements A1,
+A3, T4, S2). Their numbers are retired and not reused.
+
+| Was | Question | Decision |
+| --- | --- | --- |
+| OQ-5 | When does a bet lock, and can it be cancelled before then? | A bet locks when its first leg kicks off, by server time. Until then its owner can cancel it and the stake is returned. No editing. (`FLOWS.md` 9.4, `COPY.md` C24, criteria T4.4, T4.5, T4.8 to T4.14.) |
+| OQ-6 | Email-link sign-in on a directly installed app, with a one-time code as fallback | Dropped. Sign-in is with Google only: the backend's free tier cannot send the email. The email link, the code and their wording and criteria are removed. |
+| OQ-14 | What does deleting an account do to tournaments? | The user's tournament bets stay and are shown as "Deleted user". Everything else of theirs is removed. The deletion screen says so before the user confirms (`FLOWS.md` 16, `COPY.md` C22). Details the decision does not cover are in OQ-37. |
+| (QA review D-2) | Is a tournament bet with several matches revealed whole at its first kickoff? | No. It is revealed leg by leg, each leg at its own kickoff (`FLOWS.md` 10.2). |
+| (QA review D-3) | What do others see of a tournament bet before kickoff? | Only that a bet exists, as a count ("1 bet placed, not shown yet"). Never legs or stake. The leaderboard must not reveal a hidden stake (`FLOWS.md` 10.2, 11.2). |
+| (copying limit, 13 Nov) | How far can a tournament bet be copied under per-leg reveal? | Not at all by another member: a leg that is shown has kicked off, and a kicked-off leg cannot be copied. This follows from the two rules and adds nothing new; the PRD already accepts that copying mainly serves practice bets. The app says so in one line (`FLOWS.md` 10.4, `COPY.md` C9). Copying of practice bets is unchanged. |
+
+## Decided 16 Nov: pilot on free data
+
+Not one of the numbered questions, but it changes what is built first. Phases 1 and 2 run on the
+free sources: fewer competitions, slower odds updates, no injuries, lineups or match statistics,
+no saves or offsides markets, a thinner written analysis. The subscription is decided at the end
+of phase 2. `FLOWS.md` section 20 describes the pilot; `ACCEPTANCE.md` tags what waits. What it
+leaves open is in OQ-38 and OQ-39.
+
+## Still open inside the items settled on 13 Nov
+
+Listed below under their own numbers: who sees a shared
 practice bet in the feed (OQ-8); the length and number of prize titles, which follow the
 recommended 40 characters and 10 ranks until someone objects; whether practice bets have any
 limit on stake size, where the recommendation is none because nothing depends on it.
 
 ## The ones to decide next
 
-The questions marked High below now block the Backend-Mobile contract: OQ-4, OQ-5, OQ-11, OQ-14,
-OQ-26. OQ-32 (team images) blocks M6.
+The questions marked High now block the Backend-Mobile contract: OQ-4, OQ-11, OQ-26, and the new
+OQ-33 and OQ-34 (what the server sends of a partly shown bet and on the leaderboard). OQ-38
+decides what a pilot user can bet on and is needed before phase 2. OQ-32 (team images) blocks M6.
+
+## Raised by the decisions of 15 and 16 Nov
+
+`FLOWS.md`, `ACCEPTANCE.md` and `COPY.md` follow the recommended defaults below. None of these is
+a conflict between two decisions; each is a point the decisions leave unsaid.
+
+### OQ-33 (High) — A partly shown bet: when are the stake and the payout odds shown? (new)
+
+S2 says others never see a bet's "legs or stake" before the reveal, and the reveal is per leg. A
+stake and a payout price belong to the whole bet, not to a leg. **Recommended default:** the
+stake is shown from the bet's first kickoff, which is also when the bet can no longer be
+cancelled. The payout odds, combined probability and possible return are shown only when every
+leg has kicked off. Each shown leg carries its own odds at placement. Reason: the stake tells
+nothing about the hidden legs, and showing it at the lock lets the leaderboard catch up at a
+moment everyone can understand; the payout odds divided by the shown legs' odds would give away
+the price of the hidden legs. Alternative: hide the stake until the last leg kicks off, which
+keeps leaderboard balances behind for days on a long bet.
+
+### OQ-34 (High) — Which balance the leaderboard shows (new)
+
+The leaderboard must not reveal a hidden stake. **Recommended default:** every row, the viewer's
+own included, shows the balance without taking off stakes on bets whose first match has not
+kicked off; the stake comes off at that kickoff. All members therefore see the same table. The
+viewer additionally sees their own available balance. A fixed line on the leaderboard says that
+such stakes are not shown yet (`COPY.md` C26). Reason: one table for everyone, and no balance or
+rank moves because someone placed or cancelled a bet. Alternative: the viewer's own row shows
+the available balance, which makes each member's table differ from the others'. Note for
+Backend: this needs a second, member-visible balance figure beside the ledger balance.
+
+### OQ-35 (Medium) — How much a count may say (new)
+
+The decision allows a count of bets. Three details follow. **Recommended defaults:** (1) a partly
+shown bet says how many picks are still to come ("2 more picks"), because a number of picks names
+no match; (2) the feed placeholder for a shared tournament bet shows no kickoff time and no
+countdown, because a time can point to the match; (3) nothing shows when a hidden bet was placed.
+Reason: these keep to "a count, never legs or stake". QA's threat model preferred no counts at
+all; the owner chose a count, so QA should confirm that the number of hidden picks is acceptable.
+Alternative for (1): "More picks to come", with no number.
+
+### OQ-36 (Low) — Cancelling a practice bet (new)
+
+The decision says "a bet"; requirement T4 is about tournament bets. **Recommended default:** a
+practice bet can be cancelled by its owner under the same rule, until its first leg kicks off,
+with nothing returned because there is no balance. No limit on how many bets a user may cancel.
+Reason: one rule is easier to explain than two, and a cancelled practice bet affects nobody else.
+
+### OQ-37 (Medium) — Account deletion: what "everything else" covers (new)
+
+The decision keeps tournament bets as "Deleted user" and removes everything else. Points it does
+not name, with **recommended defaults:**
+
+1. A tournament the deleted user created, with other members in it: it stays and settles
+   automatically, the creator is shown as "Deleted user", and nobody can make corrections. Reason:
+   the kept bets need their tournament. Unresolved: whether the admin should be able to correct.
+2. The corrections that user made as creator stay in the log under "Deleted user" (T7 requires
+   the log to stay visible).
+3. Bets still open at deletion keep running and settle; they cannot be cancelled afterwards. The
+   deletion screen says so.
+4. A prize the deleted user had won stays on the tournament's prize list under "Deleted user";
+   the trophy on their profile goes with the profile.
+5. Two deleted members of one tournament are both shown as "Deleted user" and cannot be told
+   apart by name. Accepted as the simplest reading; a number ("Deleted user 2") is the
+   alternative.
+6. Reports made by or about the user are admin records, not shown in the app. Whether they are
+   removed is for Backend and QA to settle with the owner.
+
+### OQ-38 (High for phase 2) — What a pilot user can bet on (new)
+
+The pilot has single bets in tournaments. Two points are not decided. (1) Model-priced bets are
+part of the builder requirement B5, which waits; yet the free odds sources may carry bookmaker
+odds for few markets (to be confirmed in phase 1). (2) Practice bets belong to the sharing
+requirements, which wait. **Recommended defaults:** in the pilot a single can be placed only on
+an outcome that has bookmaker odds, and only in a tournament; model-priced singles and practice
+bets arrive with the builder. Reason: this keeps to the plan's phase order and adds nothing.
+Consequence the owner should weigh: if the free sources give odds for match result only, pilot
+tournaments are match-result tournaments. Alternative: allow model-priced singles (model price
+less the 5% margin) in phase 2, which needs the pricing rule of OQ-26 earlier.
+
+### OQ-39 (Medium) — Pilot coverage and odds age: to be confirmed in phase 1 (new)
+
+Not in the repository, and not assumed by any document here: which competitions the pilot
+covers; which markets have bookmaker odds; how often odds are refreshed within the free credits;
+whether the free sources supply team images (see OQ-32). **Recommended defaults for the screens:**
+the app lists only what the server reports as covered; the server, not the app, marks a price as
+older than its refresh interval, and the app then adds "They may have changed."; no screen
+states a number of competitions or a refresh time that the server did not send. Owner of the
+facts: Model and Data, in the pilot data plan.
 
 ### OQ-32 (High) — Team badges and flags: does the feed supply them, and in what form? (new, M6)
+
+Note, 16 Nov: the phase 0 data check has not run against the live feed, and the pilot uses the
+free sources. Whether those supply images is to be confirmed in phase 1; the placeholder covers
+every gap meanwhile.
 
 M6 says images "come from the data feed". The PRD's Decisions table says the phase 0 data check
 is to confirm that the feed supplies them, and that the right to show official badges must be
@@ -66,15 +193,6 @@ placeholder already covers every gap, and avoid building anything before the sou
 
 ## Accounts
 
-### OQ-6 (Medium) — Email-link sign-in on a directly installed app
-
-Opening an emailed link straight into an app that is not from a store depends on how links are
-verified for the build, which Mobile and Backend have not yet confirmed. **Recommended default:**
-keep the email link as the PRD says, and include a 6-digit code in the same email that can be
-typed into the app. Reason: the code works on any phone and when the email is read on another
-device; it is the same sign-in method, not a new one. Unverified: whether the chosen backend's
-email sign-in offers a code alongside the link.
-
 ### OQ-7 (Medium) — Form of the 18+ confirmation
 
 **Recommended default:** a self-declared checkbox with the time recorded; no date of birth, no
@@ -93,18 +211,6 @@ A1 requires acceptance of terms, and the Compliance section requires that profil
 but nobody is assigned to write the legal texts. **Recommended default:** the owner supplies or
 approves the two texts before phase 1 ends; the app stores the accepted version and asks again
 only when the version changes. `COPY.md` C16 is offered as the plain-words profiling section.
-
-### OQ-14 (High) — What deleting an account does to tournaments
-
-A3 says a user can delete "their account and data". T3 and the append-only ledger mean other
-members' standings depend on that user's bets.
-
-**Recommended default:** personal data is deleted (profile, email, settings, note, learned
-patterns, practice bets, feed posts, links). Tournament bets and ledger entries stay, detached
-from identity, shown as "Deleted user". If the user created a running tournament it continues and
-settles automatically; nobody can make corrections in it. Reason: removing the rows would change
-other people's history and break the ledger; keeping them without identity is the smallest
-retention that keeps tournaments correct. The owner should confirm this reading of "and data".
 
 ### OQ-13 (Medium) — What a block does between two members of the same tournament
 
@@ -208,21 +314,6 @@ with Backend against the budget.
 
 ## Tournaments
 
-### OQ-5 (High) — When a bet locks, and whether it can be cancelled before then
-
-T4 says a bet "locks at kickoff". For a multi-match bet there are several kickoffs, and the PRD
-does not say what is possible before the lock. **Recommended default:** a bet locks at the kickoff
-of its earliest leg; S2 visibility uses the same moment; before the lock the owner may cancel the
-bet (stake returned, recorded in the ledger) but not edit it. Reason: "locks" implies something
-is possible beforehand, and one moment for lock and visibility is easy to explain. Alternative: a
-bet is final when placed, and "lock" only means no bets after kickoff; this is simpler for the
-ledger and should be chosen if the owner did not intend cancellation.
-
-Consequence, accepted by the owner on 13 Nov (see "Settled 13 Nov"): because a tournament bet is
-hidden until its earliest kickoff, a copy (S3) of it always loses at least the earliest leg, and a
-one-match tournament bet cannot be copied. If the lock moment were changed by this question, that
-accepted limit would change with it.
-
 ### OQ-10 (Medium) — v1.3 tournament rules that T2 does not list
 
 The v1.3 form has goal balance, minimum and maximum single odds, "stake % above threshold",
@@ -294,7 +385,7 @@ that tournament.
 ### OQ-9 (Medium) — Who can open a share link
 
 **Recommended default:** a link opens only in the app, for a signed-in user. For a tournament bet
-it shows the placeholder until kickoff, to members and non-members alike. There is no public web
+it shows only what the per-leg reveal allows (`FLOWS.md` 10.2), to members and non-members alike. There is no public web
 view of a bet. Reason: the PRD has no web client, and an open web page showing bets would be the
 nearest thing in the product to public gambling content.
 
