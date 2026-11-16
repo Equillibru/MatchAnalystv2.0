@@ -165,8 +165,7 @@ Suggested build-file changes (not made, outside this task):
 
 ## Not done
 
-- "My model" row (Option A). Needs the server fixture to be mapped to the on-device model through team names
-  (`MlTeamResolver`) and the match-detail screen to be fed server fixtures, which is a larger change than this slice. Next.
+- ("My model" row: done in phase 1 task 2, below.)
 - Terms text and a real terms version; the checkbox is a placeholder for the A1 screen. The age/terms record depends on
   an `accept_terms` function that is not deployed (it is a Supabase Edge Function in the contract).
 - Account deletion, display-name/avatar editing, team badges (M6), cached offline copy of server data.
@@ -206,3 +205,97 @@ Audience, Test users). Do not uninstall the app (that would delete your v1.3 tou
 11. If anything fails, take a screenshot of the red message on the Account screen and send it to the project manager.
     Useful ones: "Google sign-in failed: ..." (Google or SHA-1 setup), "Sign-in refused (400/422): ..." (Supabase
     provider or nonce setting), "Server said 401/403 ..." (database access), "Profile: loading or not found".
+
+
+---
+
+# Phase 1, task 2: "My model" (Option A of HYBRID_OPTIONS)
+
+17 Nov 2026 · Mobile agent · branch `v2/p1-mobile-mymodel`
+
+## What changed
+
+- The v1.3 learning model (`engine/ml`, the two seed assets, `ml_state.json`) stays. `MIGRATION_INVENTORY.md` is updated:
+  every "retired" or "Server" row for them now says Kept, with a reversal section at the end.
+- Account screen, under each upcoming match that has a Shared forecast: a **My model** row with its explainer ("Learns on this
+  phone from finished matches. Not used for prices."), the phone model's home/draw/away, over 2.5 and both-teams-to-score, a
+  "Learned from {n} matches." line, the 5-point neutral sentence(s) and, under both rows, "Bets are priced from the shared
+  forecast." Wording is COPY C27 verbatim. No Add button, no colour, no sorting; nothing in any builder (there is none in the
+  app yet). No Add button exists on the Account screen at all.
+- States: covered (percentages), limited (percentages plus "Limited data here. Treat as rough."), not covered ("My model does
+  not cover this competition."), team not matched ("My model could not match one of these teams."), catching up ("My model
+  is catching up on {n} finished matches.", percentages hidden), loading ("..." in the My model row only), error ("My model
+  is not available right now."). One string is new and not in C27: "My model is not available for this match." (competition
+  identifiers disagree, bad kickoff time, or the model threw): UX to confirm or replace.
+- Mapping (new `v2/MyModel.kt`, class `MyModelMapper`): the server's football-data code, Odds API sport key and competition
+  name are each looked up in the model's alias table; all that resolve must agree (disagree = unavailable, none = not covered).
+  Server `pilot_status = out` and Romania are not covered; `limited` adds the tag. Teams use a new strict lookup
+  `MlEngine.resolveTeamExact`: exact normalised name, or exactly one alias entry in that competition's pool, and the team must
+  already be in the model. No fuzzy matching and no new cold-start teams, because a wrong guess would corrupt ratings or show a
+  wrong number. The prediction is re-checked: if the model's own resolution picked different keys, the row says team not matched.
+- Learning feed (new `v2/MyModelController.kt`): after the fixtures load, the phone reads finished fixtures with scores from the
+  server (read only, `status = finished`, kickoff after the last position; first run starts at the seed's date 2026-10-06),
+  looks up each one's pre-match server `market` odds row (bookmaker = market, newest row fetched at or before kickoff) and feeds
+  `MlEngine.updateAll` with match id `sv:<fixture id>` so a result is never counted twice. A week of overlap is re-read each
+  time to catch late results. Results with `score_basis = unverified`, unmapped competitions or unmatched teams are skipped.
+  A fixture's upcoming forecast uses the `market` row only if it was seen in the last 48 hours; otherwise the model-only set is
+  shown (same rule as v1.3: market-blended set when 1X2 prices exist).
+- Never sent to the server: `SupabaseApi` has only reads for this feature (fixtures, odds_snapshots) and no method takes a model
+  probability; My model numbers exist only in memory and in `ml_state.json`. Search `MlProbs` in `v2/SupabaseApi.kt`: no hits.
+- Tests: `MyModelTest` (19 cases): competition mapping (known, limited, out, Championship, Africa Cup, Romania, conflicting ids,
+  missing), team mapping (provider spellings, fuzzy and unknown rejected), forecast states, odds freshness, settled mapping,
+  learning once-only and effect, server parsers, the disagreement sentence (below 5, at 5, higher/lower, rounding on shown
+  percentages, fixed order) and a banned-words check. v1.3 tests and the 12 golden tests are untouched; `MlEngine` only gained
+  three additive methods.
+
+## Verified
+
+GitHub Actions "Android build" run 43978255943 (commit after the copy-test fix): green, `BUILD SUCCESSFUL in 1m 23s`, assembleDebug and testDebugUnitTest. The first run (43977580959) compiled the app but failed one of my own tests (banned-word check wrongly flagged the approved wording "available right now"); fixed in the test. Agents cannot open the APK or test reports, so the test count is not read.
+
+## Assumed (never run on a device or against the real server)
+
+- The server's `fixtures.status` value for a finished match is `finished`, `finished_at`/`score_basis` are filled by the result
+  job (a null `score_basis` is accepted; only `unverified` is skipped), and the embedded names are the football-data spelling.
+  If the server has no finished fixtures yet, "Learned from 0 matches." is correct, not a bug.
+- `odds_snapshots` rows with `bookmaker = market` are readable under RLS (policy `odds_snapshots_read`: yes, all signed-in users)
+  and `prices` has the documented shape.
+- PostgREST accepts `home_goals=not.is.null`, `fixture_id=in.(...)` with up to 80 ids and the embedded competition columns.
+- Competition columns `football_data_code`, `odds_api_sport_key`, `pilot_status` are filled by the seed (CR-5). If they are null the
+  mapping falls back to the name only; a name the model does not know shows "does not cover this competition".
+- Until the server has fixtures and forecasts the My model rows are not visible at all (they sit beside a Shared forecast).
+- UI on a real device (spacing, row height) is unseen.
+
+## Known limits and risks
+
+- Clubs missing from the seed (promoted or newly listed since 2026-10-06) show "could not match" and are not learned.
+- Double learning: while v1.3's provider keys and `SettlementWorker.teachModel` still exist, the same real match can be taught
+  once from the provider (id `m:<id>`) and once from the server (`sv:<id>`). Small effect; it disappears when the key-removal gate
+  retires the worker. Not changed here to keep v1.3 behaviour intact.
+- A reinstall (or clearing app data) loses what the phone learned; the first run after that re-learns from 2026-10-06.
+- Different phones start learning at different times, so numbers differ between phones by design.
+- "Learned from {n} matches" counts matches learned from the server by this phone since this feature was installed (not the
+  seed's history). C27 wording is literal, so "1 matches" appears for one match.
+- Not built: the "My model" screen (tapping the label), the "How to read this" entries, match detail with server forecasts (the
+  v1.3 match detail never shows server forecasts; the Account list is the only place server forecasts appear today), My model
+  in the assistant text or "For you" ordering (must stay off), and the tournament Rules line.
+
+## Owner: test "My model" on the Galaxy S22 Ultra
+
+Same install route as before (Actions page, newest green "Android build" for branch `v2/p1-mobile-mymodel`, download
+`bet-analyst-debug-apk`, unzip, tap `app-debug.apk`, Update; do not uninstall). The server needs fixtures with forecasts for
+anything to show; if it has none you will see "No upcoming matches on the server yet" and that is expected.
+
+1. Open Bet Analyst, tap the person icon (top right, next to the gear). If signed out, tick the box and sign in with Google.
+2. Wait a few seconds. Under "Upcoming matches" each match with a forecast shows "Shared forecast" and its numbers first.
+3. Under them look for "My model", the line "Learns on this phone from finished matches. Not used for prices.", then one of:
+   percentages; "My model is catching up on N finished matches." (first run only, then it switches to percentages);
+   "My model could not match one of these teams."; "My model does not cover this competition."
+4. Check each card: "Learned from N matches." under the percentages; "Bets are priced from the shared forecast." at the bottom of the
+   card; no "Add" button on any row.
+5. Find a match where the two Home/Draw/Away numbers differ by 5 points or more: a plain sentence "My model is N points higher
+   (or lower) than the shared forecast for ..." should appear in normal text colour. Where they differ by less, no sentence.
+6. Tap Refresh. The Shared forecast stays on screen; the My model row may show "..." briefly then return.
+7. Turn on airplane mode, close and reopen the app, open Account: sign-in persists but the match list needs internet, so the screen
+   shows the "No connection" message; that is as designed this slice. v1.3 screens still work offline.
+8. Close the app fully, reopen: "Learned from N matches." keeps its number (it is stored on the phone).
+9. Send the project manager a screenshot of one card for each state you see, and any red message.
