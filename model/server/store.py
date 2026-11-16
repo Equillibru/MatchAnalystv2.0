@@ -13,7 +13,10 @@ class StoreError(Exception):
 
 class SupabaseStore:
     def __init__(self, url, service_key, send=util.real_send, get=util.real_get):
-        self.base = url.rstrip("/") + "/rest/v1/"
+        u = url.strip().rstrip("/")
+        if u.endswith("/rest/v1"):  # tolerate the REST address being pasted as the project URL
+            u = u[: -len("/rest/v1")]
+        self.base = u + "/rest/v1/"
         self.h = {"apikey": service_key, "Authorization": "Bearer " + service_key}
         self.send, self.get = send, get
 
