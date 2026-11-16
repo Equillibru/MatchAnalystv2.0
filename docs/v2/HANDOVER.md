@@ -191,4 +191,4 @@ Repository secrets (names only; values never go in chat, in files or to agents):
 - Project URL: https://kjzxurdwedzorxdmnivj.supabase.co (REST base is /rest/v1/; Google callback is /auth/v1/callback)
 - Publishable key (public, safe to ship in the app): sb_publishable_c9f7yb4fK1XughDdkVHKMw_-EGocs2N
 - Secret key: held only in the GitHub secret SUPABASE_SERVICE_ROLE_KEY (owner is adding it). Never in the repo or chat. Region Frankfurt; free plan.
-- Schema NOT yet deployed (migration 0001_init.sql plus tests are validated on local PostgreSQL only).
+- Schema DEPLOYED 16 Nov 23:20 via the "Deploy database (Supabase migration)" workflow (29 tables, 32 policies, no table without RLS; post-check passed). Server PostgreSQL 17.12. Secrets set in GitHub: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_DB_URL (session pooler, user postgres.<ref>). Still to check by owner: Settings > API > Exposed schemas must not list private. Not yet seeded: model_params, competitions, admins.
