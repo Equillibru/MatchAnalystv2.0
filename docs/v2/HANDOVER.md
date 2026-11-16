@@ -192,3 +192,8 @@ Repository secrets (names only; values never go in chat, in files or to agents):
 - Publishable key (public, safe to ship in the app): sb_publishable_c9f7yb4fK1XughDdkVHKMw_-EGocs2N
 - Secret key: held only in the GitHub secret SUPABASE_SERVICE_ROLE_KEY (owner is adding it). Never in the repo or chat. Region Frankfurt; free plan.
 - Schema DEPLOYED 16 Nov 23:20 via the "Deploy database (Supabase migration)" workflow (29 tables, 32 policies, no table without RLS; post-check passed). Server PostgreSQL 17.12. Secrets set in GitHub: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_DB_URL (session pooler, user postgres.<ref>). Still to check by owner: Settings > API > Exposed schemas must not list private. Not yet seeded: model_params, competitions, admins.
+
+## Google sign-in (16 Nov)
+- Web OAuth client ID (public): 247163961247-36934ebpcpjpcuim0ntq8nd7jluvmg9h.apps.googleusercontent.com (client secret is in Supabase Auth > Google only)
+- Android client SHA-1 registered by owner: 88:71:1D:CF:51:B2:60:1F:A0:94:D1:0D:66:0B:D6:6A:C1:53:E0:74 (to verify against the CI build log; android.yml prints SHA1 of the fixed key since 16 Nov)
+- Package com.rk.betanalyst. Google consent screen in Testing mode: only listed test users can sign in.
