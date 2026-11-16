@@ -55,3 +55,8 @@ State on 16 Nov 2026. See `HANDOVER.md` for the full picture.
 - [ ] Phase 1, round 3: deploy schema; server model job; app signs in and reads from the server.
 - [ ] End of phase 2: subscription decision and the API-Football data check.
 - Phase 1 runs with at most two agents at a time (usage limits).
+
+### Project manager backlog: update 16 Nov (night)
+- Phase 1 round 2 done and merged: Model pilot data plan and server job design, QA review of round 1 (5 medium fixed), Backend fixes F-1..F-5 plus change requests CR-1..CR-9 (suites 86, 73, 34, 58 pass on local PostgreSQL), hybrid options (owner chose A).
+- Next: owner creates free Supabase project and Google sign-in; Backend: place_bet, join_tournament, settle, close; Model: server job; UX: label wording for "Shared forecast" / "My model"; Mobile: sign-in and server reading, keep on-device model (Option A).
+- Open: F-8 (kept id of deleted user), F-11 (no id columns in API), margin duplicated in model_params and app_config, freshness measured from last_seen_at.
