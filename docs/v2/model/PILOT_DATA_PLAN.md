@@ -105,6 +105,9 @@ spans three or more days. A UEFA match week counts as one week.
 That is 84% of the pool, with 16% spare. In spring, Sweden and Norway add about 2 x 4.3 x 3 + 2 x 4.3 x 2 = 43 calls (86 credits)
 and the spare disappears; the governor below then drops the third call for the lowest tier.
 
+The planner was implemented (`model/server/governor.py`) and run over a simulated month with 12 leagues (8 on football-data.org), 4 cups, a Monday night game in every league and 5 round-weekends:
+it planned **440 credits** (about 220 calls), more than the 421 above because that simulation is deliberately pessimistic (scores calls for Monday games, a fifth weekend). Spare: 60 credits. This is a simulation on made-up calendars, not a live month.
+
 ### 2.3 Credit governor (so the month cannot run dry)
 
 - Before each odds call the job reads the remaining credits (the response header `x-requests-remaining`, and its own count in
