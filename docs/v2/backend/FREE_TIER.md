@@ -5,12 +5,16 @@ I did not open a Supabase account or project. Each fact names the Supabase page 
 "Unverified" means I could not confirm it from a Supabase page. Size and volume estimates are my
 own arithmetic, not measurements, and are labelled as estimates.
 
+**Changed on 16 Nov:** sign-in by email link is no longer a requirement (owner decision of
+15 Nov: Google sign-in only). The summary row and point 1 under "What this means for the plan"
+were rewritten to say so. No Supabase fact was re-read or changed.
+
 ## Summary
 
 | Question | Answer |
 | --- | --- |
 | Can the backend cost nothing at friends scale? | Yes for database, functions and sign-in volume, with the conditions below. |
-| Is any requirement not met by the free tier as it stands? | **Yes, one: A1 "sign in with email link".** Supabase's built-in email sender delivers only to the project's own team members and is limited to 2 emails an hour. Email-link sign-in for friends needs a separate email provider connected by SMTP (a new third-party account; its cost is unverified), or A1 is reduced to Google sign-in. Owner decision needed. |
+| Is any requirement not met by the free tier as it stands? | **No, since 15 Nov.** The first PRD asked for sign-in by email link, which the free tier cannot serve: Supabase's built-in email sender delivers only to the project's own team members and is limited to 2 emails an hour. The owner decided on 15 Nov that sign-in is Google only (A1), so nothing in the app sends email. |
 | Biggest operational risks | No automatic backups; the project is paused after a week of low activity; logs kept for one day. |
 
 ## Facts from Supabase's pages
@@ -36,9 +40,9 @@ own arithmetic, not measurements, and are labelled as estimates.
 
 ## What this means for the plan
 
-**1. Email-link sign-in (A1) — not met as it stands.** See the summary. Google sign-in does not
-send email through Supabase, so it is not affected by the email limit (setting it up needs a
-Google Cloud project; whether that has any cost is unverified).
+**1. Sign-in (A1) — Google only, decided 15 Nov.** Email-link sign-in was dropped because of the
+built-in email limit above. Google sign-in does not send email through Supabase, so it is not
+affected (setting it up needs a Google Cloud project; whether that has any cost is unverified).
 
 **2. Backups — the nightly export is not optional.** With no automatic backups, the "nightly
 ledger export" in the plan is the only backup. Proposal: a scheduled GitHub Actions workflow in

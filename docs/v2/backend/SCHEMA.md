@@ -1,4 +1,16 @@
-# Bet Analyst v2 — database schema explained (draft, phase 0)
+# Bet Analyst v2 — database schema explained (draft)
+
+**Changed on 16 Nov** (owner decisions of 15 Nov; review findings B-1 to B-4). The migration was
+edited in place, since nothing is deployed.
+
+- Reveal is leg by leg: `private.leg_started`, `bet_started`, `bet_visibility`, `can_see_leg`
+  replace `bet_revealed`; new read function `get_visible_bets`.
+- `get_leaderboard` leaves out the stakes of open bets and returns `open_bets` and `is_deleted`.
+- Cancel: `cancel_bet`; bet status `cancelled`, `bets.cancelled_at`, ledger type `stake_refund`.
+- Account deletion: `erase_user` and a trigger on `auth.users`; `profiles.deleted_at`;
+  `profiles.id` no longer cascades from `auth.users`; tournament bets can never be deleted.
+- The append-only triggers have no exception; the `betanalyst.account_deletion` flag is gone.
+- `private.is_blocked_between(a, b)` became `private.is_blocked_with(other)`.
 
 The schema is `backend/supabase/migrations/0001_init.sql`: 28 tables, 2 views, 31 access
 policies, in one Postgres schema. It is a draft; nothing is deployed. Requirement ids refer to
@@ -54,26 +66,59 @@ both a grant and a policy to touch anything.
 | Rule to enforce | How it is enforced |
 | --- | --- |
 | A user reads and edits only their own profile settings | `profile_settings`: select and update policies on `user_id = auth.uid()`; the update grant covers only the two switches, so the age and terms timestamps can only be set by the server. `profiles`: update policy on own row, grant covers only name and avatar. |
-| Balances and ledger rows cannot be written by clients (T3) | `ledger_entries` has a select grant only and a select policy only. There is no stored balance to edit. A trigger also refuses UPDATE and TRUNCATE on the ledger for every role, server included, and refuses DELETE except during account deletion. `bets`, `bet_legs`, `settlements`, `tournaments`, `tournament_members` likewise have no client write grant or policy. |
-| A tournament bet is invisible to other members until kickoff by server time (S2); the owner always sees it | `bets`, `bet_legs` and `settlements` are read through one function, `private.can_see_bet`. Owner: always. Fellow member: only when a leg's fixture has `kickoff_at <= now()` on the database clock. The current fixture kickoff is used, so a postponed match stays hidden. |
+| Balances and ledger rows cannot be written by clients (T3) | `ledger_entries` has a select grant only and a select policy only. There is no stored balance to edit. A trigger also refuses UPDATE, DELETE and TRUNCATE on the ledger for every role, server included, with no exception. `bets`, `bet_legs`, `settlements`, `tournaments`, `tournament_members` likewise have no client write grant or policy. |
+| A tournament bet opens to other members leg by leg, each leg at its own kickoff by server time (S2); the owner always sees it | One function, `private.bet_visibility`, answers `full`, `partial` or `none` for the caller. `bets` and `settlements` need `full` (every leg kicked off). `bet_legs` needs `full`, or `partial` and that leg kicked off. While `partial`, stake, status and the number of hidden legs come from `get_visible_bets`, which never returns the combined odds. "Kicked off" is `private.leg_started`: fixture `scheduled` with `kickoff_at <= now()`, or `live`/`finished`/`abandoned`, or the leg has a result. A postponed or cancelled fixture has not kicked off. |
+| Before the first kickoff others learn only that a bet exists; the leaderboard does not reveal a hidden stake (S2) | `get_leaderboard` sums the ledger without the rows of bets that have no kicked-off leg (and of cancelled bets), for every viewer, and returns `open_bets`, a count per member. Other members' ledger rows are not readable. The feed does not list the share of a tournament bet before its first kickoff. |
+| A bet can be cancelled by its owner until its first leg kicks off (T4) | `cancel_bet` runs with the owner's id from `auth.uid()`, uses the same `bet_started` test that reveals the bet, and writes a `stake_refund` row. Clients still have no write grant on `bets` or the ledger. |
+| A deleted user's tournament history is kept and anonymised (A3) | `erase_user` deletes personal rows and blanks the profile; triggers refuse any UPDATE or DELETE on the ledger and corrections, any UPDATE on settlements, and the DELETE of a tournament bet. |
 | Non-members see nothing of a tournament | Policies on `tournaments`, `tournament_competitions`, `tournament_prizes`, `tournament_members` and `corrections` all test membership. `invites` are visible to the creator only. `get_leaderboard` returns no rows to a non-member. |
-| Blocked users do not see each other's shared bets (A4) | The feed branch of `can_see_bet` and the `shares` policy both require that neither user has blocked the other. A user can see whom they blocked, never who blocked them. |
-| Sharing switch (S4) | A feed share only grants access while the sharer's `sharing_enabled` is true; switching it off also marks the user's shares revoked. The tournament-member branch does not look at the switch, so members always see each other's tournament bets from kickoff. |
+| Blocked users do not see each other's shared bets (A4) | The feed branch of `bet_visibility`, which the `shares` policy also uses, requires that neither user has blocked the other. A user can see whom they blocked, never who blocked them. |
+| Sharing switch (S4) | A feed share only grants access while the sharer's `sharing_enabled` is true; switching it off also marks the user's shares revoked. The tournament-member branch does not look at the switch, so members always see each other's tournament bets, leg by leg, from kickoff. |
 | Same probabilities for everyone (M5) | Forecast rows have no user dimension and one read policy for all; the `shadow` forecast is excluded from client reads. |
 
 Reasoning behind the less obvious choices:
 
-- **Other members' ledger rows are hidden, their balance is not.** A `stake` row appears the
-  moment a bet is placed; showing it would reveal that a hidden bet exists and its size. So a
-  member reads only their own rows, and the leaderboard function returns balances only.
-  A falling balance still tells others that a bet was placed, which a leaderboard cannot avoid.
+- **The leaderboard shows the locked balance, the same to everyone.** A `stake` row is written the
+  moment a bet is placed. In the phase 0 draft the leaderboard summed every row, so a member
+  watching it saw another's balance fall by exactly the hidden stake (review B-1). Now the sum
+  leaves out the rows of open bets, for every viewer including the bet's owner, so the function's
+  output does not depend on any open stake at all; that is what the test proves by comparing two
+  worlds. The stake comes off at the bet's first kickoff, when the bet locks and the stake is
+  shown anyway. The alternative, hiding it from other members only, would give each member a
+  different board and ranking; the chosen rule gives one board. The cost: a member's own row can
+  be higher than what they can spend. `my_balances` is the spendable figure, and the app should
+  show the difference as "in open bets". This choice should be confirmed with the owner.
+- **Only a count is shown about hidden bets** (`open_bets`). The count drops when a bet locks or
+  is cancelled, so others can tell that one of the two happened, not which bet or how much.
+- **Why stake and hidden-leg count are safe to show from the first kickoff, and combined odds are
+  not.** See the table and reasoning in `API_CONTRACT.md` section 1. In short: the combined odds
+  divided by the visible legs' odds is the price of the hidden legs.
+- **Postponed fixtures.** A leg on a `postponed` or `cancelled` fixture has not kicked off even
+  if its old time has passed: it stays hidden, its bet (if no other leg has started) stays open
+  and can still be cancelled, and its stake stays off the leaderboard. It is revealed when the
+  rescheduled match kicks off or when settlement voids the leg after 48 hours. The rule is
+  computed from the fixture's current `status` and `kickoff_at`, not stored, so if the feed is
+  late in marking a postponement the leg shows from the old time until the feed catches up, and
+  then hides again; what was seen in between cannot be unseen (review B-6, still open, low).
+- **One test for "locked", "revealed" and "counted".** A bet can be cancelled exactly as long as
+  nobody else can see any of it and its stake is off the leaderboard. There is no moment at which
+  a bet is visible but can still be withdrawn, or hidden but already deducted.
+- **Server time is the start of the request's transaction** (`now()`), for reads and for
+  `cancel_bet` alike. Requests are short, so this is the same instant in practice.
 - **A block does not hide tournament bets.** Inside a tournament both people joined, bets and the
   leaderboard stay visible from kickoff, otherwise the leaderboard could not be checked. Blocks
   act on the feed and on links. This should be confirmed.
-- **"Kickoff" for a bet with several matches is the first kickoff.** From then the whole bet is
-  visible, including legs of later matches, which another member could still back. The stricter
-  alternative (reveal each leg at its own kickoff, or the bet at its last kickoff) is a small
-  change to one function. This should be confirmed.
+- **Account deletion keeps the row ids.** Ledger rows, bets and memberships point at the user's
+  id. Giving them a new id would mean updating ledger rows, which is exactly what review B-3 said
+  must be impossible. So the profile row stays as a placeholder under the same id, with the name
+  replaced by "Deleted user", and everything personal is deleted around it. The id is random and
+  nothing links it to a sign-in record afterwards. If the same id were ever issued again at
+  sign-up (not expected; unverified), creating the profile would fail rather than revive the row.
+- **A tournament whose creator is deleted has no creator.** `tournaments.creator_id` and the
+  member's `creator` role still point at the placeholder, which nobody can sign in as, so
+  `private.is_creator` is false for everyone. Whether to pass the role on is an open question.
+- **Tournaments cannot be deleted** once they have a ledger row, which is from creation: the
+  cascade would hit the append-only trigger. That is intended.
 - **Link shares are not readable from the table.** Tokens are resolved by a server function, so
   they cannot be listed or guessed through the data API.
 - **Helper functions run with the owner's rights.** The policy on `bets` needs to read
@@ -93,12 +138,14 @@ select sum(amount) from ledger_entries where tournament_id = $1 and user_id = $2
 | --- | --- | --- | --- |
 | `starting_balance` | + | Creating or joining a tournament | `start:<tournament id>:<user id>` |
 | `stake` | − | Placing a tournament bet | `stake:<bet id>` |
+| `stake_refund` | + | The owner cancelling an open bet (T4): the stake back, as a new row | `cancel:<bet id>` |
 | `payout` | + | Settling a won bet (stake × final odds) or a void bet (stake back) | `payout:<settlement id>` |
 | `reversal` | ± | A creator's correction: new payout − old payout | `reversal:<correction id>` |
 | `import_adjustment` | ± | One-time v1.3 import only (section 5) | `import:<…>` |
 
-The view `my_balances` gives the caller their own balances; `get_leaderboard` gives all members'
-balances to members. `place_bet` locks the member's `tournament_members` row before it sums the
+The view `my_balances` gives the caller their own spendable balances by that sum.
+`get_leaderboard` gives members the locked balance of every member: the same sum without the rows
+of bets none of whose legs has kicked off (section 2). `place_bet` locks the member's `tournament_members` row before it sums the
 ledger, so two simultaneous bets from the same user cannot both pass the balance check.
 Practice bets never appear in the ledger. Check constraints tie the sign of the amount to the
 entry type.
@@ -117,9 +164,11 @@ The settle job can be run twice, overlap with itself, or crash halfway without p
 
 A correction (T7) never edits history. It adds a settlement with the next version, one `reversal`
 ledger entry for the difference, and a `corrections` row readable by all members. Triggers refuse
-UPDATE and DELETE on `settlements`, `corrections` and `ledger_entries`. The single exception is
-account deletion (A3): the delete function sets a transaction-local flag that lets the cascade
-remove that user's rows.
+UPDATE and DELETE on `corrections` and `ledger_entries` and UPDATE on `settlements`, for every
+role and with no flag to switch them off. A settlement row can be deleted in one case only: with
+the practice bet it belongs to, when that bet's owner deletes their account; a tournament bet
+cannot be deleted at all. Cancelling a bet (T4) follows the same pattern as a correction: a new
+`stake_refund` row, never a change to the `stake` row.
 
 ## 5. One-time import of the owner's v1.3 history
 

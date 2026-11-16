@@ -27,12 +27,12 @@ create type public.forecast_kind as enum ('model', 'market', 'blend', 'shadow');
 create type public.tournament_status as enum ('open', 'closed');
 create type public.staking_rule as enum ('none', 'min_share_until_threshold');
 create type public.member_role as enum ('creator', 'member');
-create type public.bet_status as enum ('pending', 'won', 'lost', 'void', 'cashed_out');
+create type public.bet_status as enum ('pending', 'won', 'lost', 'void', 'cashed_out', 'cancelled');
 create type public.bet_origin as enum ('app', 'v1_import');
 create type public.leg_result as enum ('pending', 'won', 'lost', 'void');
 create type public.pricing_source as enum ('bookmaker', 'model');
 create type public.ledger_entry_type as enum
-  ('starting_balance', 'stake', 'payout', 'reversal', 'import_adjustment');
+  ('starting_balance', 'stake', 'stake_refund', 'payout', 'reversal', 'import_adjustment');
 create type public.settlement_trigger as enum ('auto', 'auto_void_48h', 'correction', 'import');
 create type public.correction_action as enum ('void_bet', 'resettle');
 create type public.share_audience as enum ('feed', 'link');
@@ -63,14 +63,20 @@ insert into public.app_config default values;
 -- Accounts and profiles (A1, A2, A4, S4)
 -- ---------------------------------------------------------------------------------------------
 create table public.profiles (
-  id            uuid primary key references auth.users (id) on delete cascade,
+  id            uuid primary key,
   display_name  text not null check (char_length(btrim(display_name)) between 2 and 24),
   avatar_id     smallint not null default 1 check (avatar_id between 1 and 64),
-  created_at    timestamptz not null default now()
+  created_at    timestamptz not null default now(),
+  deleted_at    timestamptz,
+  check (deleted_at is not null or lower(btrim(display_name)) <> 'deleted user')
 );
 comment on table public.profiles is
-  'A2: the part of a profile other people may see — display name and preset avatar id (no uploads). '
-  'A3: deleted with the account (cascade from auth.users). The lifetime record is computed, not stored.';
+  'A2: the part of a profile other people may see — display name and preset avatar id (no uploads). id equals '
+  'the auth.users id but is deliberately NOT a foreign key with cascade. A3 (decision of 15 Nov): when an account '
+  'is deleted, erase_user removes this row unless the user was ever in a tournament; then the row stays as an '
+  'anonymous placeholder (display_name ''Deleted user'', avatar 1, deleted_at set) so that kept tournament bets and '
+  'ledger rows still point at something, without any of them being updated. A live user cannot take the name '
+  '''Deleted user''. The lifetime record is computed, not stored.';
 
 create table public.profile_settings (
   user_id            uuid primary key references public.profiles (id) on delete cascade,
@@ -155,8 +161,8 @@ create table public.fixtures (
   check (home_team_id <> away_team_id)
 );
 comment on table public.fixtures is
-  'M1: fixtures of covered competitions. kickoff_at is the single source for the kickoff lock (T4) and '
-  'bet visibility (S2), always compared with the database clock. T5: home_goals/away_goals are the '
+  'M1: fixtures of covered competitions. kickoff_at and status together decide the kickoff lock (T4) and '
+  'bet visibility (S2), always against the database clock (private.leg_started); a postponed fixture has not kicked off. T5: home_goals/away_goals are the '
   '90-minute result used for settlement; match_stats carries per-team counts (saves, offsides) for count markets.';
 create index fixtures_kickoff_idx on public.fixtures (kickoff_at);
 create index fixtures_competition_kickoff_idx on public.fixtures (competition_id, kickoff_at);
@@ -339,16 +345,19 @@ create table public.bets (
   payout                numeric(14,2) check (payout >= 0),
   placed_at             timestamptz not null default now(),
   settled_at            timestamptz,
+  cancelled_at          timestamptz,
   copied_from_bet_id    uuid references public.bets (id) on delete set null,
   legacy                jsonb,
   unique (user_id, client_request_id),
-  check (tournament_id is null or stake is not null)
+  check (tournament_id is null or stake is not null),
+  check ((status = 'cancelled') = (cancelled_at is not null))
 );
 comment on table public.bets is
   'T3, T4: a bet with the odds recorded at placement (and the uncapped price when the B6 cap bit). '
   'tournament_id null = practice bet: no balance, no ledger rows, settled automatically, private unless shared, '
-  'excluded from the lifetime record (owner decision 13 Nov). S2: other members cannot read a tournament bet '
-  'until its first leg has kicked off by the database clock. client_request_id makes placement idempotent. '
+  'excluded from the lifetime record (owner decision 13 Nov). S2 (decision of 15 Nov): other members read a '
+  'tournament bet leg by leg, each leg from its own kickoff by the database clock, and the bet row itself only '
+  'when all legs have kicked off. T4: the owner may cancel until the first kickoff (cancel_bet). client_request_id makes placement idempotent. '
   'origin = v1_import and legacy hold the owner''s imported v1.3 history. Written only by server functions.';
 create index bets_user_idx on public.bets (user_id, placed_at desc);
 create index bets_tournament_idx on public.bets (tournament_id, placed_at desc);
@@ -415,7 +424,7 @@ create table public.corrections (
   id                      bigint generated always as identity primary key,
   tournament_id           uuid not null references public.tournaments (id) on delete cascade,
   bet_id                  uuid not null references public.bets (id) on delete cascade,
-  actor_id                uuid references public.profiles (id) on delete set null,
+  actor_id                uuid references public.profiles (id),
   action                  public.correction_action not null,
   reason                  text not null check (char_length(btrim(reason)) between 3 and 280),
   previous_settlement_id  bigint references public.settlements (id) on delete set null,
@@ -443,6 +452,7 @@ create table public.ledger_entries (
   check (case entry_type
            when 'starting_balance' then amount > 0 and bet_id is null
            when 'stake'            then amount < 0 and bet_id is not null
+           when 'stake_refund'     then amount > 0 and bet_id is not null
            when 'payout'           then amount >= 0 and bet_id is not null and settlement_id is not null
            when 'reversal'         then bet_id is not null and correction_id is not null
            else true
@@ -450,8 +460,9 @@ create table public.ledger_entries (
 );
 comment on table public.ledger_entries is
   'T3: the append-only ledger. A balance is never stored; it is the sum of a member''s entries in a tournament. '
-  'Clients have no write privilege and no write policy; a trigger refuses UPDATE and TRUNCATE for every role, and '
-  'DELETE except as part of account deletion (A3). idempotency_key (for example stake:<bet id>, '
+  'Clients have no write privilege and no write policy; a trigger refuses UPDATE, DELETE and TRUNCATE for every '
+  'role, with no exception: account deletion (A3) keeps these rows and anonymises the profile they point at, and a '
+  'cancelled bet (T4) gets a compensating stake_refund row. idempotency_key (for example stake:<bet id>, '
   'payout:<settlement id>) makes every server write repeatable without double counting (T5). '
   'Practice bets never produce ledger rows.';
 create index ledger_member_idx on public.ledger_entries (tournament_id, user_id);
@@ -489,7 +500,7 @@ create table public.shares (
 );
 comment on table public.shares is
   'S1: a bet shared to the feed (seen by people who are in a tournament with the sharer) or by link. '
-  'S2: a shared tournament bet still stays hidden until kickoff. S4: turning sharing off revokes the rows '
+  'S2: a shared tournament bet is still revealed only leg by leg from kickoff. S4: turning sharing off revokes the rows '
   '(trigger) and blocks new ones. A4: blocked users never see each other''s shares. The feed is this table '
   'read through its access policy.';
 create index shares_user_idx on public.shares (user_id, created_at desc);
@@ -570,50 +581,99 @@ $$;
 comment on function private.shares_tournament_with(uuid) is
   'S1: is the caller in at least one tournament with this user (the feed audience)?';
 
-create function private.is_blocked_between(p_a uuid, p_b uuid) returns boolean
+create function private.is_blocked_with(p_other uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.blocks b
-                 where (b.blocker_id = p_a and b.blocked_id = p_b)
-                    or (b.blocker_id = p_b and b.blocked_id = p_a));
+                 where (b.blocker_id = (select auth.uid()) and b.blocked_id = p_other)
+                    or (b.blocker_id = p_other and b.blocked_id = (select auth.uid())));
 $$;
-comment on function private.is_blocked_between(uuid, uuid) is 'A4: has either user blocked the other?';
+comment on function private.is_blocked_with(uuid) is
+  'A4: is there a block, in either direction, between the caller and this user? Takes only the other user''s id '
+  '(review B-4): a caller cannot ask about a pair of other people.';
 
-create function private.bet_revealed(p_bet_id uuid) returns boolean
+create function private.leg_started(p_fixture_id bigint, p_kickoff_at_placement timestamptz, p_result public.leg_result)
+returns boolean
+language sql stable security definer set search_path = '' as $$
+  select p_result <> 'pending'
+      or case when p_fixture_id is null then p_kickoff_at_placement <= now()
+              else coalesce((select f.status in ('live', 'finished', 'abandoned')
+                                    or (f.status = 'scheduled' and f.kickoff_at <= now())
+                             from public.fixtures f where f.id = p_fixture_id), false)
+         end;
+$$;
+comment on function private.leg_started(bigint, timestamptz, public.leg_result) is
+  'S2, T4 (decisions of 15 Nov): the one definition of "this leg has kicked off", by the database clock. True when '
+  'the fixture is scheduled and its current kickoff time has passed, or the feed says it is live, finished or '
+  'abandoned, or the leg already has a result (for example voided after 48 hours). A postponed or cancelled '
+  'fixture has NOT kicked off, whatever its old time says: the leg stays hidden until the new kickoff or until '
+  'settlement voids it. Imported legs with no fixture use the kickoff time recorded at placement.';
+
+create function private.bet_started(p_bet_id uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.bet_legs l
-                 left join public.fixtures f on f.id = l.fixture_id
                  where l.bet_id = p_bet_id
-                   and coalesce(f.kickoff_at, l.kickoff_at_placement) <= now());
+                   and private.leg_started(l.fixture_id, l.kickoff_at_placement, l.result));
 $$;
-comment on function private.bet_revealed(uuid) is
-  'S2: has the first leg of this bet kicked off, by the database clock? Uses the fixture''s current kickoff '
-  'time, so a postponed match stays hidden.';
+comment on function private.bet_started(uuid) is
+  'S2, T4: has at least one leg of this bet kicked off? Until then the bet is "open": its owner may cancel it, '
+  'other members learn only that it exists, and its stake is left out of the leaderboard. From then it is locked.';
+
+create function private.bet_visibility(p_bet_id uuid) returns text
+language sql stable security definer set search_path = '' as $$
+  select case
+           -- the owner always sees their own bet in full
+           when b.user_id = (select auth.uid()) then 'full'
+           -- T4: a cancelled bet is never shown to anyone else
+           when b.status = 'cancelled' then 'none'
+           -- audience: fellow members of the bet's tournament (whatever the sharing switch says), or
+           -- S1/S4/A4 readers of a live feed share: in a tournament with the sharer, not blocked either way
+           when not (   (b.tournament_id is not null and private.is_member(b.tournament_id))
+                     or (exists (select 1 from public.shares s
+                                 join public.profile_settings ps on ps.user_id = s.user_id
+                                 where s.bet_id = b.id and s.audience = 'feed'
+                                   and s.revoked_at is null and ps.sharing_enabled)
+                         and private.shares_tournament_with(b.user_id)
+                         and not private.is_blocked_with(b.user_id))) then 'none'
+           -- a shared practice bet has nothing to hide
+           when b.tournament_id is null then 'full'
+           -- S2: a tournament bet opens leg by leg
+           when n.started = 0 then 'none'
+           when n.started < n.total then 'partial'
+           else 'full'
+         end
+  from public.bets b
+  cross join lateral (
+    select count(*) as total,
+           count(*) filter (where private.leg_started(l.fixture_id, l.kickoff_at_placement, l.result)) as started
+    from public.bet_legs l where l.bet_id = b.id) n
+  where b.id = p_bet_id;
+$$;
+comment on function private.bet_visibility(uuid) is
+  'S1, S2, S4, A4, T4: the one place that decides how much of a bet the caller may read. full = the bet row, all '
+  'legs and settlements. partial = a tournament bet some but not all of whose legs have kicked off: the caller may '
+  'read the kicked-off legs and the summary from get_visible_bets (stake, status, number of hidden legs), not the '
+  'bet row. none (or null for an unknown id) = nothing; before the first kickoff a bet shows only in the '
+  'leaderboard''s open_bets count.';
 
 create function private.can_see_bet(p_bet_id uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
-  select exists (
-    select 1 from public.bets b
-    where b.id = p_bet_id
-      and (
-        -- the owner always sees their own bet
-        b.user_id = (select auth.uid())
-        -- S2 + decision 13 Nov: fellow members see a tournament bet from kickoff, whatever the sharing switch says
-        or (b.tournament_id is not null
-            and private.is_member(b.tournament_id)
-            and private.bet_revealed(b.id))
-        -- S1/S4/A4: a feed share, to people in a tournament with the sharer, not blocked either way,
-        -- sharing still on, and (for a tournament bet) only from kickoff
-        or (exists (select 1 from public.shares s
-                    join public.profile_settings ps on ps.user_id = s.user_id
-                    where s.bet_id = b.id and s.audience = 'feed'
-                      and s.revoked_at is null and ps.sharing_enabled)
-            and private.shares_tournament_with(b.user_id)
-            and not private.is_blocked_between(b.user_id, (select auth.uid()))
-            and (b.tournament_id is null or private.bet_revealed(b.id)))
-      ));
+  select coalesce(private.bet_visibility(p_bet_id) = 'full', false);
 $$;
 comment on function private.can_see_bet(uuid) is
-  'S1, S2, S4, A4: the one place that decides whether the caller may read a bet, its legs and its settlements.';
+  'S2: may the caller read the whole bet row (combined odds, pricing detail, description) and its settlements? '
+  'For other people''s tournament bets only once every leg has kicked off.';
+
+create function private.can_see_leg(p_bet_id uuid, p_fixture_id bigint, p_kickoff_at_placement timestamptz,
+                                    p_result public.leg_result) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select case private.bet_visibility(p_bet_id)
+           when 'full' then true
+           when 'partial' then private.leg_started(p_fixture_id, p_kickoff_at_placement, p_result)
+           else false
+         end;
+$$;
+comment on function private.can_see_leg(uuid, bigint, timestamptz, public.leg_result) is
+  'S2 (decision of 15 Nov): a leg of someone else''s tournament bet is readable from its own kickoff, not before.';
 
 -- ---------------------------------------------------------------------------------------------
 -- Triggers
@@ -636,29 +696,96 @@ create trigger on_auth_user_created after insert on auth.users
 create function private.forbid_change() returns trigger
 language plpgsql set search_path = '' as $$
 begin
-  -- DELETE is allowed only while an account is being deleted (A3); the delete_account server
-  -- function sets this flag for its own transaction with set_config(..., true).
-  -- (UPDATE is let through under the same flag because deleting a profile sets references such as
-  -- corrections.actor_id to null.)
-  if coalesce(current_setting('betanalyst.account_deletion', true), '') = 'on' then
-    if tg_op = 'DELETE' then return old; end if;
-    if tg_op = 'UPDATE' then return new; end if;
-  end if;
   raise exception '% is append-only: % is not allowed', tg_table_name, tg_op
     using errcode = 'restrict_violation';
 end;
 $$;
 comment on function private.forbid_change() is
-  'T3, T5, T7: keeps the ledger, settlements and corrections append-only for every role, including the server.';
+  'T3, T7: keeps the ledger and the corrections log append-only for every role, including the server. There is no '
+  'flag or setting that switches it off (review B-3).';
+
+create function private.forbid_settlement_change() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  -- The only delete let through is the cascade from a bet that is already gone, and only practice
+  -- bets can be deleted at all (private.forbid_tournament_bet_delete).
+  if tg_op = 'DELETE' and not exists (select 1 from public.bets b where b.id = old.bet_id) then
+    return old;
+  end if;
+  raise exception '% is append-only: % is not allowed', tg_table_name, tg_op
+    using errcode = 'restrict_violation';
+end;
+$$;
+comment on function private.forbid_settlement_change() is
+  'T5: settlements are never updated. A settlement row disappears only together with a deleted practice bet (A3).';
+
+create function private.forbid_tournament_bet_delete() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if old.tournament_id is not null then
+    raise exception 'a tournament bet is never deleted' using errcode = 'restrict_violation';
+  end if;
+  return old;
+end;
+$$;
+comment on function private.forbid_tournament_bet_delete() is
+  'A3, T3: tournament bets are kept for good (anonymised when their owner leaves). Only practice bets can be deleted.';
 
 create trigger ledger_entries_append_only before update or delete on public.ledger_entries
   for each row execute function private.forbid_change();
 create trigger ledger_entries_no_truncate before truncate on public.ledger_entries
   for each statement execute function private.forbid_change();
 create trigger settlements_append_only before update or delete on public.settlements
-  for each row execute function private.forbid_change();
+  for each row execute function private.forbid_settlement_change();
 create trigger corrections_append_only before update or delete on public.corrections
   for each row execute function private.forbid_change();
+create trigger bets_keep_tournament_bets before delete on public.bets
+  for each row execute function private.forbid_tournament_bet_delete();
+
+-- Account deletion (A3, decision of 15 Nov)
+create function public.erase_user(p_user_id uuid) returns text
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from public.profiles p where p.id = p_user_id) then
+    return 'not_found';
+  end if;
+  delete from public.shares where user_id = p_user_id;
+  delete from public.blocks where blocker_id = p_user_id or blocked_id = p_user_id;
+  delete from public.reports where reporter_id = p_user_id or reported_user_id = p_user_id;
+  delete from public.assistant_profiles where user_id = p_user_id;
+  delete from public.assistant_settings where user_id = p_user_id;
+  delete from public.trophies where user_id = p_user_id;
+  delete from public.admins where user_id = p_user_id;
+  delete from public.bets where user_id = p_user_id and tournament_id is null;   -- practice bets, legs, settlements
+  delete from public.profile_settings where user_id = p_user_id;
+  if exists (select 1 from public.tournament_members m where m.user_id = p_user_id) then
+    update public.profiles set display_name = 'Deleted user', avatar_id = 1, deleted_at = now()
+    where id = p_user_id and deleted_at is null;
+    return 'anonymised';
+  end if;
+  delete from public.profiles where id = p_user_id;
+  return 'deleted';
+end;
+$$;
+comment on function public.erase_user(uuid) is
+  'A3 (decision of 15 Nov): removes a user''s personal data in one transaction — shares, blocks (both directions), '
+  'reports by and about them, assistant settings and learned profile, trophies, practice bets, switches and '
+  'confirmations. Tournament memberships, tournament bets, their settlements, corrections and every ledger row are '
+  'KEPT untouched; the profile row they point at is blanked to ''Deleted user''. A user who was never in a '
+  'tournament is removed entirely. Safe to repeat. Server only; it also runs automatically when the auth.users '
+  'row is deleted.';
+
+create function private.handle_user_deleted() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.erase_user(old.id);
+  return old;
+end;
+$$;
+comment on function private.handle_user_deleted() is
+  'A3: whichever way a sign-in account is removed (server function, dashboard), the same erasure runs.';
+create trigger on_auth_user_deleted after delete on auth.users
+  for each row execute function private.handle_user_deleted();
 
 create function private.freeze_tournament_rules() returns trigger
 language plpgsql set search_path = '' as $$
@@ -759,13 +886,67 @@ create view public.current_forecasts with (security_invoker = true) as
 comment on view public.current_forecasts is
   'M2, M5: the latest forecast per fixture and kind — the same rows for every user.';
 
+create function public.cancel_bet(p_bet_id uuid)
+returns table (bet_id uuid, status public.bet_status, refunded numeric, balance numeric, already_cancelled boolean)
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_bet public.bets%rowtype;
+  v_already boolean := false;
+begin
+  if v_uid is null then
+    raise exception 'NOT_SIGNED_IN' using errcode = 'insufficient_privilege';
+  end if;
+  -- Someone else's bet and an unknown id give the same answer.
+  select * into v_bet from public.bets b where b.id = p_bet_id and b.user_id = v_uid;
+  if not found then
+    raise exception 'NOT_FOUND' using errcode = 'no_data_found';
+  end if;
+  if v_bet.tournament_id is not null then
+    -- same per-member lock as place_bet, so a cancel and a placement cannot interleave
+    perform 1 from public.tournament_members m
+     where m.tournament_id = v_bet.tournament_id and m.user_id = v_uid for update;
+  end if;
+  select * into v_bet from public.bets b where b.id = p_bet_id for update;
+
+  if v_bet.status = 'cancelled' then
+    v_already := true;                       -- a repeated call changes nothing
+  elsif v_bet.origin <> 'app' or v_bet.status <> 'pending' or private.bet_started(v_bet.id) then
+    raise exception 'BET_LOCKED' using errcode = 'restrict_violation',
+      detail = 'A bet can be cancelled only until its first match kicks off.';
+  else
+    update public.bets b set status = 'cancelled', cancelled_at = now() where b.id = v_bet.id;
+    update public.shares s set revoked_at = now() where s.bet_id = v_bet.id and s.revoked_at is null;
+    if v_bet.tournament_id is not null then
+      insert into public.ledger_entries (tournament_id, user_id, entry_type, amount, bet_id, idempotency_key)
+      values (v_bet.tournament_id, v_uid, 'stake_refund', v_bet.stake, v_bet.id, 'cancel:' || v_bet.id);
+    end if;
+  end if;
+
+  return query
+    select v_bet.id, 'cancelled'::public.bet_status,
+           case when v_bet.tournament_id is not null then v_bet.stake end,
+           (select sum(l.amount)::numeric(14,2) from public.ledger_entries l
+             where l.tournament_id = v_bet.tournament_id and l.user_id = v_uid),
+           v_already;
+end;
+$$;
+comment on function public.cancel_bet(uuid) is
+  'T4 (decision of 15 Nov): the owner of a bet may cancel it until its first leg kicks off by the database clock '
+  '(private.bet_started, the same test that reveals it to others). The bet becomes cancelled, its shares are '
+  'withdrawn, and for a tournament bet the stake comes back as a new stake_refund ledger row; the original stake '
+  'row is never touched. After the first kickoff, or once settled, it raises BET_LOCKED. Repeating the call adds '
+  'no second refund. Returns the caller''s balance in that tournament (null for a practice bet).';
+
 create function public.get_leaderboard(p_tournament_id uuid)
 returns table (
   rank           bigint,
   user_id        uuid,
   display_name   text,
   avatar_id      smallint,
+  is_deleted     boolean,
   balance        numeric,
+  open_bets      bigint,
   settled_bets   bigint,
   won_bets       bigint,
   hit_rate       double precision,
@@ -775,36 +956,97 @@ returns table (
 )
 language sql stable security definer set search_path = '' as $$
   with allowed as (select private.is_member(p_tournament_id) as ok),
+  tb as (
+    select b.id, b.user_id, b.status, b.stake, b.payout, private.bet_started(b.id) as started
+    from public.bets b where b.tournament_id = p_tournament_id
+  ),
   bal as (
+    -- Ledger rows that belong to an open bet (no leg kicked off) or to a cancelled bet are left out for
+    -- EVERY viewer, the bet's owner included. Nothing in the result therefore depends on an open stake.
     select l.user_id, sum(l.amount) as balance
-    from public.ledger_entries l where l.tournament_id = p_tournament_id group by l.user_id
+    from public.ledger_entries l
+    left join tb on tb.id = l.bet_id
+    where l.tournament_id = p_tournament_id
+      and (l.bet_id is null or (tb.started and tb.status <> 'cancelled'))
+    group by l.user_id
   ),
   st as (
-    select b.user_id,
-           count(*) filter (where b.status in ('won', 'lost', 'cashed_out')) as settled_bets,
-           count(*) filter (where b.status = 'won') as won_bets,
-           coalesce(sum(b.stake)  filter (where b.status in ('won', 'lost', 'cashed_out')), 0) as staked,
-           coalesce(sum(b.payout) filter (where b.status in ('won', 'lost', 'cashed_out')), 0) as returned
-    from public.bets b where b.tournament_id = p_tournament_id group by b.user_id
+    select tb.user_id,
+           count(*) filter (where tb.status = 'pending' and not tb.started) as open_bets,
+           count(*) filter (where tb.status in ('won', 'lost')) as settled_bets,
+           count(*) filter (where tb.status = 'won') as won_bets,
+           coalesce(sum(tb.stake)  filter (where tb.status in ('won', 'lost')), 0) as staked,
+           coalesce(sum(tb.payout) filter (where tb.status in ('won', 'lost')), 0) as returned
+    from tb group by tb.user_id
+  ),
+  rows as (
+    select m.user_id, p.display_name, p.avatar_id, p.deleted_at is not null as is_deleted,
+           coalesce(bal.balance, 0)::numeric(14,2) as balance,
+           coalesce(st.open_bets, 0) as open_bets,
+           coalesce(st.settled_bets, 0) as settled_bets, coalesce(st.won_bets, 0) as won_bets,
+           case when coalesce(st.settled_bets, 0) > 0 then st.won_bets::double precision / st.settled_bets end as hit_rate,
+           coalesce(st.staked, 0)::numeric(14,2) as staked, coalesce(st.returned, 0)::numeric(14,2) as returned,
+           case when coalesce(st.staked, 0) > 0 then ((st.returned - st.staked) / st.staked)::double precision end as return_pct
+    from public.tournament_members m
+    join public.profiles p on p.id = m.user_id
+    left join bal on bal.user_id = m.user_id
+    left join st on st.user_id = m.user_id
+    cross join allowed
+    where m.tournament_id = p_tournament_id and allowed.ok
   )
-  select rank() over (order by coalesce(bal.balance, 0) desc),
-         m.user_id, p.display_name, p.avatar_id,
-         coalesce(bal.balance, 0)::numeric(14,2),
-         coalesce(st.settled_bets, 0), coalesce(st.won_bets, 0),
-         case when coalesce(st.settled_bets, 0) > 0 then st.won_bets::double precision / st.settled_bets end,
-         coalesce(st.staked, 0)::numeric(14,2), coalesce(st.returned, 0)::numeric(14,2),
-         case when coalesce(st.staked, 0) > 0 then ((st.returned - st.staked) / st.staked)::double precision end
-  from public.tournament_members m
-  join public.profiles p on p.id = m.user_id
-  left join bal on bal.user_id = m.user_id
-  left join st on st.user_id = m.user_id
-  cross join allowed
-  where m.tournament_id = p_tournament_id and allowed.ok
-  order by 1, p.display_name;
+  select rank() over (order by r.balance desc), r.user_id, r.display_name, r.avatar_id, r.is_deleted, r.balance, r.open_bets,
+         r.settled_bets, r.won_bets, r.hit_rate, r.staked, r.returned, r.return_pct
+  from rows r
+  order by 1, r.return_pct desc nulls last, r.display_name;
 $$;
 comment on function public.get_leaderboard(uuid) is
-  'T6: leaderboard by balance with hit rate and return, for members only (returns no rows to anyone else). '
-  'It exposes each member''s balance but never the ledger rows or unrevealed bets behind it.';
+  'T6, S2 (decision of 15 Nov): leaderboard for members only (no rows to anyone else), identical for every member. '
+  'balance is the "locked" balance: the ledger sum without the stakes (and refunds) of bets no leg of which has '
+  'kicked off, so a hidden stake cannot be read or worked out from it; the stake comes off at the first kickoff, '
+  'the moment the bet locks. open_bets is the only thing shown about hidden bets: how many a member has. A member''s '
+  'own spendable balance, open stakes deducted, is in my_balances. Ties are ordered by return, then name. '
+  'A3: a deleted member stays on the board as ''Deleted user'' with is_deleted true.';
+
+create function public.get_visible_bets(p_tournament_id uuid default null, p_bet_ids uuid[] default null)
+returns table (
+  bet_id             uuid,
+  user_id            uuid,
+  tournament_id      uuid,
+  visibility         text,
+  status             public.bet_status,
+  stake              numeric,
+  legs_total         integer,
+  legs_hidden        integer,
+  odds_at_placement  numeric,
+  payout             numeric,
+  placed_at          timestamptz
+)
+language sql stable security definer set search_path = '' as $$
+  select b.id, b.user_id, b.tournament_id, v.visibility, b.status, b.stake,
+         n.total::integer,
+         case when v.visibility = 'full' then 0 else (n.total - n.started)::integer end,
+         case when v.visibility = 'full' then b.odds_at_placement end,
+         case when v.visibility = 'full' then b.payout end,
+         case when v.visibility = 'full' then b.placed_at end
+  from public.bets b
+  cross join lateral (select private.bet_visibility(b.id) as visibility) v
+  cross join lateral (
+    select count(*) as total,
+           count(*) filter (where private.leg_started(l.fixture_id, l.kickoff_at_placement, l.result)) as started
+    from public.bet_legs l where l.bet_id = b.id) n
+  where (select auth.uid()) is not null
+    and (p_tournament_id is null or b.tournament_id = p_tournament_id)
+    and (p_bet_ids is null or b.id = any (p_bet_ids))
+    and v.visibility in ('full', 'partial')
+  order by b.placed_at desc;
+$$;
+comment on function public.get_visible_bets(uuid, uuid[]) is
+  'S2 (decision of 15 Nov): one summary row per bet the caller may see in full or in part, optionally narrowed to '
+  'a tournament or a list of bet ids (the feed). It is the only way to read anything about a partly revealed bet '
+  'other than its kicked-off legs. For such a bet it gives the stake (already off the leaderboard balance since '
+  'the first kickoff), the status and how many legs are still hidden; combined odds, payout and placement time '
+  'are null until every leg has kicked off, because combined odds divided by the visible legs'' odds would give '
+  'away the price of the hidden ones. A bet none of whose legs has kicked off is not returned at all.';
 
 -- ---------------------------------------------------------------------------------------------
 -- Privileges: start from nothing, then grant the minimum
@@ -820,9 +1062,14 @@ alter default privileges in schema public revoke all on functions from public, a
 grant usage on schema private to authenticated;
 grant execute on function
   private.is_member(uuid), private.is_creator(uuid), private.shares_tournament_with(uuid),
-  private.is_blocked_between(uuid, uuid), private.bet_revealed(uuid), private.can_see_bet(uuid)
+  private.is_blocked_with(uuid), private.leg_started(bigint, timestamptz, public.leg_result),
+  private.bet_started(uuid), private.bet_visibility(uuid), private.can_see_bet(uuid),
+  private.can_see_leg(uuid, bigint, timestamptz, public.leg_result)
   to authenticated;
-grant execute on function public.get_leaderboard(uuid) to authenticated;
+grant execute on function public.get_leaderboard(uuid), public.get_visible_bets(uuid, uuid[]),
+  public.cancel_bet(uuid) to authenticated;
+revoke all on function public.erase_user(uuid) from public, anon, authenticated;
+grant execute on function public.erase_user(uuid) to service_role;
 
 -- read-only for the app
 grant select on
@@ -946,14 +1193,18 @@ comment on policy invites_read_creator on public.invites is
 create policy bets_read on public.bets for select to authenticated
   using (user_id = (select auth.uid()) or private.can_see_bet(id));
 comment on policy bets_read on public.bets is
-  'S2: the owner always; fellow tournament members only from kickoff by server time; S1/S4/A4: feed shares to '
-  'people in a tournament with the sharer, unless blocked or sharing is off. No write policy exists: T3, T4.';
+  'S2: the owner always. Fellow tournament members read the bet row only once EVERY leg has kicked off by server '
+  'time; while some legs are still hidden they get the summary from get_visible_bets instead, and before the first '
+  'kickoff nothing but a count. S1/S4/A4: feed shares to people in a tournament with the sharer, unless blocked or '
+  'sharing is off, under the same leg-by-leg rule. No write policy exists: T3, T4.';
 create policy bet_legs_read on public.bet_legs for select to authenticated
-  using (private.can_see_bet(bet_id));
-comment on policy bet_legs_read on public.bet_legs is 'S2: legs follow exactly the visibility of their bet.';
+  using (private.can_see_leg(bet_id, fixture_id, kickoff_at_placement, result));
+comment on policy bet_legs_read on public.bet_legs is
+  'S2 (decision of 15 Nov): each leg of someone else''s tournament bet becomes readable at its own kickoff.';
 create policy settlements_read on public.settlements for select to authenticated
   using (private.can_see_bet(bet_id));
-comment on policy settlements_read on public.settlements is 'T5, S2: settlements follow the visibility of their bet.';
+comment on policy settlements_read on public.settlements is
+  'T5, S2: a settlement lists every leg, so it follows the visibility of the whole bet.';
 create policy corrections_read_members on public.corrections for select to authenticated
   using (private.is_member(tournament_id));
 comment on policy corrections_read_members on public.corrections is
@@ -973,11 +1224,12 @@ comment on policy trophies_read on public.trophies is
 -- Shares and reports
 create policy shares_read on public.shares for select to authenticated
   using (user_id = (select auth.uid())
-         or (audience = 'feed' and revoked_at is null and private.can_see_bet(bet_id)
-             and not private.is_blocked_between(user_id, (select auth.uid()))));
+         or (audience = 'feed' and revoked_at is null
+             and private.bet_visibility(bet_id) in ('full', 'partial')));
 comment on policy shares_read on public.shares is
-  'S1, S2, S4, A4: the feed — a share appears only when the bet behind it is visible to the reader and neither '
-  'side has blocked the other. Link shares are resolved by the server function, never listed.';
+  'S1, S2, S4, A4: the feed — a share appears only when at least part of the bet behind it is visible to the '
+  'reader (for a tournament bet: from its first kickoff, never before) and neither side has blocked the other. '
+  'Link shares are resolved by the server function, never listed.';
 create policy reports_read_own on public.reports for select to authenticated
   using (reporter_id = (select auth.uid()));
 comment on policy reports_read_own on public.reports is

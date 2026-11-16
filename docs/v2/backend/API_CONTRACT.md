@@ -1,6 +1,21 @@
-# Bet Analyst v2 — API contract (draft, phase 0)
+# Bet Analyst v2 — API contract (draft)
 
 Status: draft for review by the Mobile, Model and QA agents. Nothing here is deployed.
+
+**Changed on 16 Nov** (owner decisions of 15 Nov; review findings B-1, B-2, B-3)
+
+- Sign-in is Google only (A1). No function or job sends email.
+- New: `cancel_bet` (4.14). A bet can be cancelled by its owner until its first leg kicks off.
+  Bet status gains `cancelled`; the ledger gains `stake_refund`.
+- Tournament bets are revealed **leg by leg**. New object `BetSummary` and new read
+  `get_visible_bets` (section 2); `list_feed`, `get_shared_bet` and `copy_bet` follow the same rule.
+- Before a bet's first kickoff other members get **only a count**: `open_bets` in `get_leaderboard`.
+- `get_leaderboard` `balance` no longer includes the stakes of open bets, for any viewer; new
+  fields `open_bets` and `is_deleted`; ties ordered by return, then name.
+- One definition of "kicked off" (section 1, Time), including postponed fixtures.
+- `delete_account` keeps tournament bets and ledger rows and shows the user as "Deleted user".
+- Implemented in the migration and tested locally: `get_leaderboard`, `get_visible_bets`,
+  `cancel_bet`, the erasure behind `delete_account`. Everything else is still text only.
 Requirement ids refer to `docs/v2/PRD.md`. Table and column names refer to
 `backend/supabase/migrations/0001_init.sql`.
 
@@ -64,6 +79,20 @@ Errors any function may return:
 **Time.** Kickoff locks and visibility are decided by the database clock only. The phone's clock
 is never trusted. Every function response includes `server_time: time`.
 
+**"Kicked off".** One definition is used for placing, cancelling, revealing and the leaderboard
+(`private.leg_started` in the migration). A leg has kicked off when any of these holds:
+
+- its fixture's `status` is `scheduled` and the fixture's current `kickoff_at` ≤ the database clock;
+- its fixture's `status` is `live`, `finished` or `abandoned`;
+- the leg already has a result (`won`, `lost` or `void`).
+
+A **postponed or cancelled fixture has not kicked off**, whatever its old time says. A leg on it
+stays hidden and does not lock the bet until the match gets a new time and that time passes, or
+until settlement voids the leg (48-hour rule, section 5); a voided leg counts as kicked off.
+A bet is **open** while none of its legs has kicked off, and **locked** from then on.
+Known gap: if a match is postponed but the feed still shows it as `scheduled` at the old time,
+its legs are treated as kicked off until the feed catches up (review B-6).
+
 **Shared objects**
 
 ```jsonc
@@ -110,10 +139,41 @@ is never trusted. Every function response includes `server_time: time`.
   "stake": 100.00,                  // money | null (practice bets may have no stake)
   "odds_at_placement": 4.6250, "uncapped_odds": 4.6250, "odds_capped": false,
   "combined_probability": 0.2101,
-  "status": "pending",              // pending | won | lost | void | cashed_out (cashed_out: imported v1.3 history only)
+  "status": "pending",              // pending | won | lost | void | cancelled | cashed_out (cashed_out: imported v1.3 history only)
   "settled_odds": null, "payout": null, "placed_at": time, "settled_at": null,
+  "cancelled_at": null,             // time when status is cancelled (T4)
   "copied_from_bet_id": null, "legs": [BetLeg] }
+
+// BetSummary — what another person gets of a tournament bet while some of its legs are still hidden (S2)
+{ "bet_id": uuid, "user_id": uuid, "tournament_id": uuid,
+  "visibility": "partial",          // "partial" | "full"
+  "status": "pending",              // pending | lost (a partly hidden bet cannot be won or void)
+  "stake": 250.00,
+  "legs_total": 2, "legs_hidden": 1,
+  "odds_at_placement": null,        // null while visibility is "partial"
+  "payout": null, "placed_at": null,// null while visibility is "partial"
+  "legs": [BetLeg] }                // only the legs that have kicked off
+
+// User as shown to others. A deleted account (A3) keeps its user_id inside tournaments and is always:
+{ "user_id": uuid, "display_name": "Deleted user", "avatar_id": 1, "is_deleted": true }
 ```
+
+**What others see of a tournament bet (S2, decisions of 15 Nov).** The owner always sees the whole bet.
+
+| Moment | Fellow members (and feed readers, if shared) see |
+| --- | --- |
+| Before the first leg kicks off | Nothing of the bet. Only `open_bets`, a count per member, in the leaderboard. No legs, no stake, no odds, no time of placement, no feed item |
+| From the first kickoff until the last | The legs that have kicked off, each with its own selection, odds and result; the stake; the status; how many legs are still hidden (`BetSummary`). The stake leaves the leaderboard balance at the same moment |
+| Once every leg has kicked off | The whole `Bet`, with combined odds, description and settlements |
+| Cancelled bet | Nothing, ever |
+
+Why the middle row does not give away hidden legs: the stake is one number chosen by the bettor
+and says nothing about a selection; the count of hidden legs names no match. The combined odds,
+combined probability, description, pricing detail, payout and settlement are withheld because
+each of them would: combined odds divided by the visible legs' odds is the price of the hidden
+ones, and with public odds that narrows down the selections. Placement time is withheld because
+it hints at which odds were taken. A bet that loses on an early leg shows as `lost` with the
+later legs still hidden until their own kickoffs.
 
 ## 2. Table reads
 
@@ -127,15 +187,16 @@ The app may `select` from these; row-level security decides the rows. Embedding
 | `current_forecasts` (view) | Latest forecast per fixture and kind (`model`, `market`, `blend`); never `shadow` | M2, M5 |
 | `match_analyses` | All rows | M3 |
 | `app_config` | The single row of limits | B1, B5, B6 |
-| `profiles` | Own row; name and avatar of people the caller shares a tournament with | A2 |
+| `profiles` | Own row; name and avatar of people the caller shares a tournament with. A deleted member's row has `display_name` "Deleted user", `avatar_id` 1 and `deleted_at` set | A2, A3 |
 | `profile_settings`, `assistant_settings`, `assistant_profiles` | Own row only | A1, S4, P1, P5 |
 | `tournaments`, `tournament_competitions`, `tournament_prizes`, `tournament_members` | Only for tournaments the caller is in | T1, T2 |
 | `invites` | Only as creator of the tournament | T1 |
-| `bets`, `bet_legs`, `settlements` | Own; fellow members' tournament bets from kickoff; feed-shared bets | S2 |
+| `bets`, `settlements` | Own; fellow members' tournament bets once **every** leg has kicked off; feed-shared bets under the same rule (a shared practice bet at once). Never someone else's cancelled bet | S2, T4 |
+| `bet_legs` | Own; each leg of a fellow member's (or feed-shared) tournament bet from **its own** kickoff | S2 |
 | `corrections` | For tournaments the caller is in | T7 |
 | `ledger_entries`, `my_balances` (view) | Own rows only | T3 |
 | `trophies` | Own, and those of people the caller shares a tournament with | T6 |
-| `shares` | Own; visible feed shares | S1 |
+| `shares` | Own; feed shares of bets at least partly visible to the caller (a tournament bet: from its first kickoff) | S1, S2 |
 | `blocks` | Rows the caller created | A4 |
 | `reports` | Rows the caller created | A4 |
 
@@ -153,19 +214,45 @@ The app may `select` from these; row-level security decides the rows. Embedding
 probability of home `h`, away `a` goals, the last index meaning "that many or more", all cells
 summing to 1. **This shape is a proposal to be agreed with the Model agent, who produces it.**
 
-One read is a database function, called as `POST /rest/v1/rpc/get_leaderboard`:
+Two reads are database functions.
+
+`POST /rest/v1/rpc/get_leaderboard`:
 
 ```jsonc
 // request
 { "p_tournament_id": uuid }
-// response: array, empty if the caller is not a member (T6)
-[{ "rank": 1, "user_id": uuid, "display_name": "Alice", "avatar_id": 4, "balance": 1250.00,
+// response: array, empty if the caller is not a member (T6). The same rows for every member.
+[{ "rank": 1, "user_id": uuid, "display_name": "Alice", "avatar_id": 4, "is_deleted": false,
+   "balance": 1250.00,          // locked balance, see below
+   "open_bets": 2,              // how many bets this member has that no one else can see yet (S2)
    "settled_bets": 12, "won_bets": 7, "hit_rate": 0.5833, // number | null when no settled bets
    "staked": 900.00, "returned": 1150.00, "return_pct": 0.2778 }] // number | null
 ```
 
-Balance is stakes-deducted: a pending bet's stake has already left the balance. Voided bets are
-not counted in `settled_bets`, `hit_rate` or `return_pct`.
+`balance` is the **locked balance**: the ledger sum leaving out the stake (and any refund) of
+every bet that is still open, that is, none of whose legs has kicked off. A stake comes off this
+number at the bet's first kickoff, the moment the bet can no longer be cancelled and its stake
+becomes visible anyway. So the leaderboard cannot be used to read or work out a hidden stake.
+The rule is the same for every viewer, the member's own row included: one board, one ranking.
+A member's own **spendable** balance, with their open stakes deducted, is `my_balances`; the
+difference between the two is "in open bets". `open_bets` is the only thing ever shown about
+hidden bets. Voided and cancelled bets are not counted in `settled_bets`, `hit_rate` or
+`return_pct`. Ties in `rank` are listed by `return_pct` (highest first, none last), then name.
+
+`POST /rest/v1/rpc/get_visible_bets` — "list tournament bets":
+
+```jsonc
+// request: both optional. p_tournament_id narrows to one tournament; p_bet_ids to given bets (the feed uses this)
+{ "p_tournament_id": uuid | null, "p_bet_ids": [uuid] | null }
+// response: one row per bet the caller may see in full or in part, newest first; own bets included
+[{ "bet_id": uuid, "user_id": uuid, "tournament_id": uuid | null, "visibility": "partial", // "partial" | "full"
+   "status": "pending", "stake": 250.00, "legs_total": 2, "legs_hidden": 1,
+   "odds_at_placement": null, "payout": null, "placed_at": null }]   // filled when visibility is "full"
+```
+A bet none of whose legs has kicked off is not in the list (for anyone but its owner), and
+neither is someone else's cancelled bet. The app builds a `BetSummary` from a row plus the legs it
+can read in `bet_legs`; for a `full` row it may read `bets` directly. To show a member's bets in
+a tournament: this list, and above it "n open bets, hidden until kickoff" from `open_bets`.
 
 ## 3. Direct writes
 
@@ -178,7 +265,7 @@ not counted in `settled_bets`, `hit_rate` or `return_pct`.
 | `blocks` | insert / delete own rows | `blocker_id` (must be the caller), `blocked_id` | A4 |
 
 Setting `sharing_enabled` to false withdraws the user's existing feed posts and links at once
-(S4). It does not hide tournament bets from fellow members: those are always visible from kickoff.
+(S4). It does not hide tournament bets from fellow members: those are always revealed leg by leg from kickoff.
 A block hides each side's shared bets from the other; it does not hide tournament bets or
 leaderboard rows inside a tournament both are in.
 
@@ -187,6 +274,9 @@ leaderboard rows inside a tournament both are in.
 All are `POST /functions/v1/<name>`. "Errors" lists the codes beyond section 1.
 
 ### 4.1 `accept_terms` (A1)
+
+Sign-in itself is Google only (decision of 15 Nov) and is handled by Supabase Auth, not by a
+function here. There is no email-link or password sign-in.
 
 ```jsonc
 // request
@@ -328,7 +418,8 @@ Checks, in this order, inside one database transaction that first locks the memb
 
 1. Everything `price_builder` checks (same error codes).
 2. Tournament is `open` and `starts_at ≤ now < ends_at` → else `409 TOURNAMENT_NOT_OPEN`.
-3. **Kickoff lock**: every leg's `kickoff_at > now()` on the database clock → else `409 FIXTURE_STARTED`.
+3. **Kickoff lock**: every leg's fixture is `scheduled` with `kickoff_at > now()` on the database
+   clock (no leg has kicked off, and no leg is on a postponed or cancelled fixture) → else `409 FIXTURE_STARTED`.
 4. **Odds snapshot**: if the server's `odds` ≠ `expected_odds` → `409 ODDS_CHANGED` with
    `details.price` = the new `Price`; nothing is placed and the app asks the user to confirm again.
 5. Stake has at most 2 decimals and is > 0 → else `400 INVALID_STAKE`.
@@ -340,8 +431,8 @@ Checks, in this order, inside one database transaction that first locks the memb
    snapshot per leg) and one `stake` ledger entry of `−stake`.
 
 A repeated `client_request_id` returns the original bet with **200** and writes nothing.
-A practice bet skips checks 2, 6 and 7 and writes no ledger entry. A placed bet cannot be edited
-or cancelled (see open questions in `HANDOFF.md`).
+A practice bet skips checks 2, 6 and 7 and writes no ledger entry. A placed bet cannot be edited.
+Its owner can cancel it until its first leg kicks off (`cancel_bet`, 4.14).
 
 ### 4.7 `share_bet`, `unshare_bet`, `get_shared_bet` (S1, S2, S4)
 
@@ -350,7 +441,8 @@ or cancelled (see open questions in `HANDOFF.md`).
 { "bet_id": uuid, "audience": "feed" }      // "feed" | "link"
 // response 201 (200 if it already existed)
 { "share": { "id": uuid, "bet_id": uuid, "audience": "feed", "link": null, "created_at": time,
-             "visible_from": time | null },  // for a tournament bet before kickoff: the first kickoff (S2)
+             "visible_from": time | null },  // for a tournament bet before kickoff: the first kickoff (S2);
+                                             // returned to the sharer only, who knows their own bet
   "server_time": time }
 // for audience "link": "link": "betanalyst://bet/<token>"
 
@@ -360,12 +452,16 @@ or cancelled (see open questions in `HANDOFF.md`).
 // get_shared_bet request (opening a link; the opener must be signed in)
 { "token": "…" }
 // response 200
-{ "sharer": { "user_id": uuid, "display_name": "Alice", "avatar_id": 4 }, "bet": Bet, "can_copy": true, "server_time": time }
+{ "sharer": { "user_id": uuid, "display_name": "Alice", "avatar_id": 4 },
+  "bet": Bet | BetSummary,   // BetSummary while some legs of a tournament bet are still hidden
+  "can_copy": true, "server_time": time }
 ```
 Errors: `share_bet` — `403 NOT_OWNER`, `409 SHARING_DISABLED` (the caller's switch is off).
 `get_shared_bet` — `404 NOT_FOUND` for an unknown or revoked token, when the sharer has turned
-sharing off, when either side has blocked the other, **and** for a tournament bet whose first leg
-has not kicked off.
+sharing off, when either side has blocked the other, for a cancelled bet, **and** for a tournament
+bet whose first leg has not kicked off. From the first kickoff a tournament bet is returned as a
+`BetSummary` with its kicked-off legs only, and as a full `Bet` once every leg has kicked off.
+Cancelling a bet revokes its shares.
 
 ### 4.8 `list_feed` (S1, S2)
 
@@ -377,12 +473,17 @@ has not kicked off.
 // response 200
 { "items": [ { "share_id": uuid, "shared_at": time,
                "sharer": { "user_id": uuid, "display_name": "Alice", "avatar_id": 4 },
-               "bet": Bet, "can_copy": true } ],
+               "bet": Bet | BetSummary, "can_copy": true } ],
   "next_before": time | null, "server_time": time }
 ```
-The feed contains feed shares only. It never contains a tournament bet before kickoff, a share by
-or to a blocked user, or a share by someone whose sharing is off. The caller's own shares are
-included. `can_copy` is false when the sharer's copy switch is off or every leg has kicked off.
+The feed contains feed shares only. It never contains a tournament bet before its first kickoff
+(there is **no placeholder item**: the sharer's name with a kickoff time would point at the match),
+a cancelled bet, a share by or to a blocked user, or a share by someone whose sharing is off.
+A tournament bet enters the feed at its first kickoff as a `BetSummary` carrying only the legs
+that have kicked off, gains each further leg at that leg's kickoff, and becomes a full `Bet` at
+the last one. A shared practice bet is a full `Bet` from the start. The caller's own shares are
+included, always in full. `can_copy` is false when the sharer's copy switch is off or every leg
+has kicked off.
 Errors: `404 NOT_FOUND` (tournament the caller is not in).
 
 ### 4.9 `copy_bet` (S3, S4)
@@ -406,8 +507,10 @@ Copy places nothing. The app loads `legs` into the builder; the user then calls 
 `copied_from_bet_id` = `source_bet_id`. "Nothing to copy" is a normal 200 result, not an error.
 Errors: `404 NOT_FOUND` (bet not visible to the caller), `409 COPY_DISABLED` (owner's copy switch
 is off).
-Known limit accepted by the owner: tournament bets appear at kickoff, so their copies usually have
-dropped legs; copying mainly serves practice bets.
+Copy works only from what the caller can see. Legs of a tournament bet that are still hidden are
+neither copied nor listed in `dropped`; a bet with no visible leg is `404 NOT_FOUND`.
+Known limit accepted by the owner: a tournament leg appears at its own kickoff, when it can no
+longer be bet, so a copied tournament bet has nothing left to place; copying serves practice bets.
 
 ### 4.10 `correct_bet` (T7)
 
@@ -424,6 +527,11 @@ against the results now in the database (for a score the feed corrected later). 
 `settlements` row with a higher version is added, one `reversal` ledger entry equal to
 new payout − old payout is written for the bet's owner, and a `corrections` row is logged that
 every member can read. Nothing is ever edited or deleted. A balance may go below zero as a result.
+**If the creator has deleted their account** the tournament carries on, but nobody holds the
+creator role: no member can call `correct_bet` in it (`403 NOT_CREATOR` for everyone). Draft
+position, **open question for the owner**: leave it so (a wrong settlement in such a tournament
+can only be fixed by the app's admin working on the server), or pass the creator role to the
+longest-standing remaining member.
 Errors: `403 NOT_CREATOR`, `409 BET_NOT_SETTLED`, `409 TOURNAMENT_CLOSED`,
 `409 NO_CHANGE` (the correction would leave the payout as it is), `404 NOT_FOUND` (practice bet,
 or not in the creator's tournament).
@@ -460,7 +568,8 @@ daily email) is not designed yet. Errors: `400 CANNOT_REPORT_SELF`, `404 NOT_FOU
 ```
 The lifetime record counts settled (won or lost) **tournament** bets only. Practice bets and
 voided bets are excluded. `tournaments_won` counts rank-1 finishes in closed tournaments.
-Errors: `404 NOT_FOUND` unless the caller is that user or shares a tournament with them.
+Errors: `404 NOT_FOUND` unless the caller is that user or shares a tournament with them, and
+always for a deleted user (their profile is gone; only the "Deleted user" label remains).
 
 ### 4.13 `delete_account` (A3)
 
@@ -470,11 +579,59 @@ Errors: `404 NOT_FOUND` unless the caller is that user or shares a tournament wi
 // response 200
 { "deleted": true, "server_time": time }
 ```
-Deletes the sign-in account and, by cascade, the profile, settings, assistant data, blocks,
-shares, trophies, memberships, bets, legs, settlements and ledger entries of the user. Reports
-keep their text with the user ids removed. Tournaments the user created stay for the other
-members with no creator (no further corrections are possible in them). The user disappears from
-leaderboards. The access token stops working. Errors: `400 CONFIRMATION_REQUIRED`.
+Deletes the sign-in account (the user's Google sign-in link to this app). Deleting the
+`auth.users` row runs `erase_user` in the database, in the same transaction (A3, decision of 15 Nov):
+
+| Removed | Kept, anonymised |
+| --- | --- |
+| Display name and avatar, age and terms confirmation, sharing and copy switches | Tournament memberships with final rank and balance |
+| Assistant settings and everything the assistant learned | Tournament bets, their legs and settlements |
+| Practice bets with their legs and settlements | Every ledger row, unchanged |
+| Feed shares and links | Corrections made by or to the user |
+| Blocks in both directions | The tournaments the user created |
+| Reports made by the user and reports about the user | |
+| Trophies; admin flag | |
+
+Kept rows still carry the old `user_id`, which now points at a placeholder profile shown
+everywhere as "Deleted user" (`is_deleted: true`). No ledger, settlement or bet row is updated
+or deleted for this; the ledger has no exception to append-only. A user who was never in a
+tournament is removed entirely. The user's still-open tournament bets stay and settle normally.
+Tournaments the user created carry on; see `correct_bet` (4.10) for who can correct. The access
+token stops working. Errors: `400 CONFIRMATION_REQUIRED`.
+
+Not verified: that a trigger on Supabase's real `auth.users` is permitted and fires on deletion
+through the admin interface (tested on a local stand-in only). If it does not, the function must
+call `erase_user` itself before deleting the sign-in account; it is safe to call twice.
+For review by QA and the owner: the kept `user_id` is a random identifier with no sign-in record,
+name or email left behind it, but it is the same identifier the user had while active.
+
+### 4.14 `cancel_bet` (T4)
+
+Implemented as a database function: `POST /rest/v1/rpc/cancel_bet`.
+
+```jsonc
+// request
+{ "p_bet_id": uuid }
+// response 200: one row
+[{ "bet_id": uuid, "status": "cancelled",
+   "refunded": 100.00,          // money | null for a practice bet
+   "balance": 900.00,           // caller's spendable balance in that tournament afterwards | null for a practice bet
+   "already_cancelled": false }]
+```
+Only the bet's owner, and only while the bet is **open**: `pending`, placed in the app, and no leg
+kicked off by the database clock (section 1; a leg on a postponed fixture does not lock the bet).
+In one transaction, under the same per-member lock as `place_bet`: the bet's `status` becomes
+`cancelled` with `cancelled_at`; for a tournament bet one `stake_refund` ledger entry of `+stake`
+is added, keyed `cancel:<bet id>` (the original `stake` entry is never changed or removed); the
+bet's shares are revoked. Calling again returns `already_cancelled: true` and writes nothing.
+A cancelled bet is never shown to anyone else, is ignored by settlement, the leaderboard
+statistics and the lifetime record, and drops out of the owner's `open_bets` count.
+
+Errors, raised by the database with these messages: `BET_LOCKED` (a leg has kicked off, or the bet
+is settled or imported), `NOT_FOUND` (unknown bet or not the caller's; never distinguished),
+`NOT_SIGNED_IN`. Which HTTP status the data API gives each of them was not checked; the app
+should switch on the message until a wrapper maps them to the section 1 error body
+(`409 BET_LOCKED`, `404 NOT_FOUND`).
 
 ## 5. Scheduled jobs
 
@@ -497,7 +654,7 @@ allowance supports. Calls are logged in `api_spend_log`.
 
 ### `job_settle` (T5)
 
-For every `pending` leg whose fixture is `finished` with goals present: set the leg `won` or
+For every `pending` leg of a `pending` bet (cancelled bets are skipped) whose fixture is `finished` with goals present: set the leg `won` or
 `lost` from the 90-minute score (count markets from `match_stats`; a missing statistic leaves the
 leg pending).
 
@@ -526,5 +683,6 @@ Practice bets are settled the same way with no ledger entry.
 For each `open` tournament with `now ≥ ends_at` and no `pending` bets (the 48-hour rule
 guarantees this within about 2 days of `ends_at`): rank members by balance, highest first, equal
 balances sharing a rank; store `final_rank` and `final_balance` on each membership; for every
-rank that has a prize title insert a `trophies` row for each member at that rank; set `status` =
+rank that has a prize title insert a `trophies` row for each member at that rank who has not
+deleted their account (a deleted member keeps the rank, shown as "Deleted user"); set `status` =
 `closed`, `closed_at` = now. **No balance is credited** — a prize is a title shown as a trophy.
