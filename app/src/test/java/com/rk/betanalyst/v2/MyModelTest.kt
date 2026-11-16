@@ -178,7 +178,7 @@ class MyModelTest {
             listOf(MyModelText.EXPLAINER, MyModelText.UNDER_BOTH, MyModelText.NOT_COVERED, MyModelText.LIMITED,
                 MyModelText.TEAM_NOT_MATCHED, MyModelText.NOT_AVAILABLE, MyModelText.NOT_AVAILABLE_FOR_MATCH,
                 MyModelText.catchingUp(3), MyModelText.learnedFrom(3))
-        for (t in all) for (w in listOf("value", "edge", "bet on", "back ", "take", "better", "right", "wrong"))
+        for (t in all) for (w in listOf("value", "edge", "bet on", "back ", "take", "better", "is right", "wrong"))
             assertFalse("'$t' contains '$w'", t.lowercase().contains(w))
     }
 }

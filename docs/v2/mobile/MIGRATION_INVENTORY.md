@@ -22,7 +22,7 @@ unsent bet slip. Holds no provider keys; cannot change a balance."
 | `data` | 9 | Split | Room becomes a read cache plus slip; key storage, learned state and on-device tracker are retired |
 | `data.remote` | 9 | Server | Every provider call lives here; replaced by one backend client |
 | `engine` | 18 | Server | Probabilities must be identical for all users (M5), so the model runs on the server |
-| `engine.ml` | 6 | Server | Per-phone learning is retired (PRD decision); one shared server model |
+| `engine.ml` | 6 | **Kept (reversed 16 Nov)** | Per-phone learning stays as "My model", display only, never used for prices (HYBRID_OPTIONS Option A). The server has its own shared model |
 | `ai` | 3 | Server | Claude is called server-side only, under the server's cap |
 | `work` | 6 | Split | Scan and settlement workers go to the server; a small notification/refresh shell may stay |
 | `ui.*` | 29 | Split | Screens stay; anything that edits keys, balances or results on the device changes |
@@ -126,8 +126,8 @@ carry a text `matchLabel` ("Georgia v Hungary") instead of team ids (`Selection`
 | `SharedPreferences` `ai_settings`, `ai_research_cache` | — | AI limits, spend estimate, cached research | Retired |
 | `SharedPreferences` `settlement`, `work_scheduler` | — | Dedupe keys, schedule bookkeeping | Retired |
 | `SharedPreferences` `ui_scan_options`, `ui_onboarding` | — | Last scan options per tournament; onboarding done flag | Scan options retired or become server settings (P1); onboarding flag stays |
-| File `filesDir/ml_state.json` | — | On-phone learned ratings | Retired; delete the file on upgrade |
-| Assets `assets/ml/model_weights.json`, `team_aliases.json` | 65 KB + 91 KB | Seed model and aliases | Retired from the APK (model lives on the server) |
+| File `filesDir/ml_state.json` | — | On-phone learned ratings | **KEPT (reversed 16 Nov, owner decision D1 / Option A).** The only copy of what this phone has learned; do not delete on upgrade |
+| Assets `assets/ml/model_weights.json`, `team_aliases.json` | 65 KB + 91 KB | Seed model and aliases | **KEPT (reversed 16 Nov).** Seed of "My model"; the server's own model is separate |
 | **Memory only** `ui/slip/BetSlip.kt` `BetSlipStore` | Kotlin `object` with a `MutableStateFlow<List<SlipItem>>` | The bet slip | **Must become persistent** (below) |
 
 The bet slip: `BetSlipStore` is a process-wide singleton, documented in the file as "in memory; cleared when the
@@ -168,7 +168,7 @@ What remains on the device in v2:
 | `data/EncryptedSettingsStore.kt` | Split | Store stays for small settings; all four key entries and the model name are removed and wiped |
 | `data/RoomTrackerRepository.kt` | Server | Bets and balances are decided by the server; a cache-backed reader replaces it |
 | `data/RoomScanRepository.kt` | Retired | Scans, schedules and learned params no longer exist on the device |
-| `data/MlFileStateStore.kt` | Retired | On-phone learned model state |
+| `data/MlFileStateStore.kt` | **Kept (reversed 16 Nov)** | On-phone learned model state |
 | `data/FakeFootballGateway.kt` | Split | Not wired into the app today; worth keeping only as a fake for UI previews and tests |
 
 ### `data.remote`
@@ -211,12 +211,12 @@ Kotlin code remains valuable as the reference the server implementation is teste
 | `engine/OddsMath.kt` | Split | Server prices; the app may keep the small helpers for display (implied probability, combined odds preview) |
 | `engine/EngineFlags.kt` | Split | Flag codes are part of the contract; `ui/suggestions/Explain.kt` needs them to word warnings such as "Below break-even" (M4) |
 | `engine/Fmt.kt` | Server | Internal formatting for engine reason text |
-| `engine/ml/MlEngine.kt` | Server | Learning ratings model |
-| `engine/ml/LearningPredictionEngine.kt` | Server | Blend of engine and ratings model |
-| `engine/ml/MlMath.kt` | Server | Model maths |
-| `engine/ml/MlJson.kt` | Server | Model state codec |
-| `engine/ml/MlTeamResolver.kt` | Server | Team alias resolution |
-| `engine/ml/MlTypes.kt` | Server | Model types, including the `MlStateStore` interface |
+| `engine/ml/MlEngine.kt` | **Kept on the phone** (My model; reversed 16 Nov) | Learning ratings model |
+| `engine/ml/LearningPredictionEngine.kt` | **Kept on the phone** (My model; reversed 16 Nov) | Blend of engine and ratings model |
+| `engine/ml/MlMath.kt` | **Kept on the phone** (My model; reversed 16 Nov) | Model maths |
+| `engine/ml/MlJson.kt` | **Kept on the phone** (My model; reversed 16 Nov) | Model state codec |
+| `engine/ml/MlTeamResolver.kt` | **Kept on the phone** (My model; reversed 16 Nov) | Team alias resolution |
+| `engine/ml/MlTypes.kt` | **Kept on the phone** (My model; reversed 16 Nov) | Model types, including the `MlStateStore` interface |
 
 ### `ai`
 
@@ -376,3 +376,14 @@ removed, and the v1.3 history import (A1–A4, M1–M6).
 | Offline and stale data | v1.3 worked offline from Room; v2 shows server data | Cache with visible fetch time (M1 already asks for it) |
 | New libraries (auth, backend client, image loading) cannot be tried locally | Version conflicts with Kotlin 2.2.10 / AGP 9.1.1 / Compose BOM 2024.09.03 surface only in CI | Add one dependency per change so a red build points at one cause |
 | Official badge rights | PRD flags this before any public release | Keep the placeholder path first-class so badges can be switched off server-side |
+
+
+## Reversal of 16 Nov (owner decision D1, Option A): on-device learning model stays
+
+Rows above that said "retired" or "Server" for `engine/ml/*`, `ml_state.json`, `MlFileStateStore` and the two seed assets are
+reversed: they stay in the APK. What changed in v2: the phone's model is fed by server results (read only), shown as
+"My model" under the Shared forecast, and nothing it produces is sent to the server or used for a price. New files:
+`v2/MyModel.kt` (mapping, disagreement text), `v2/MyModelController.kt` (feed and forecasts). `MlEngine` gained
+`knownCompetition`, `resolveTeamExact` and `hasSeen` (additive). The old form engine, `SettlementWorker.teachModel`
+and the provider-key path are unchanged and still retire with the key-removal gate; after that the server feed is the
+only teacher.
