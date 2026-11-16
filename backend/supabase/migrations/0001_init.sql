@@ -155,8 +155,8 @@ create table public.fixtures (
   check (home_team_id <> away_team_id)
 );
 comment on table public.fixtures is
-  'M1: fixtures of covered competitions. kickoff_at is the single source for the kickoff lock (T4) and '
-  'bet visibility (S2), always compared with the database clock. T5: home_goals/away_goals are the '
+  'M1: fixtures of covered competitions. kickoff_at and status together decide the kickoff lock (T4) and '
+  'bet visibility (S2), always against the database clock (private.leg_started); a postponed fixture has not kicked off. T5: home_goals/away_goals are the '
   '90-minute result used for settlement; match_stats carries per-team counts (saves, offsides) for count markets.';
 create index fixtures_kickoff_idx on public.fixtures (kickoff_at);
 create index fixtures_competition_kickoff_idx on public.fixtures (competition_id, kickoff_at);
@@ -347,8 +347,9 @@ create table public.bets (
 comment on table public.bets is
   'T3, T4: a bet with the odds recorded at placement (and the uncapped price when the B6 cap bit). '
   'tournament_id null = practice bet: no balance, no ledger rows, settled automatically, private unless shared, '
-  'excluded from the lifetime record (owner decision 13 Nov). S2: other members cannot read a tournament bet '
-  'until its first leg has kicked off by the database clock. client_request_id makes placement idempotent. '
+  'excluded from the lifetime record (owner decision 13 Nov). S2 (decision of 15 Nov): other members read a '
+  'tournament bet leg by leg, each leg from its own kickoff by the database clock, and the bet row itself only '
+  'when all legs have kicked off. T4: the owner may cancel until the first kickoff (cancel_bet). client_request_id makes placement idempotent. '
   'origin = v1_import and legacy hold the owner''s imported v1.3 history. Written only by server functions.';
 create index bets_user_idx on public.bets (user_id, placed_at desc);
 create index bets_tournament_idx on public.bets (tournament_id, placed_at desc);
@@ -490,7 +491,7 @@ create table public.shares (
 );
 comment on table public.shares is
   'S1: a bet shared to the feed (seen by people who are in a tournament with the sharer) or by link. '
-  'S2: a shared tournament bet still stays hidden until kickoff. S4: turning sharing off revokes the rows '
+  'S2: a shared tournament bet is still revealed only leg by leg from kickoff. S4: turning sharing off revokes the rows '
   '(trigger) and blocks new ones. A4: blocked users never see each other''s shares. The feed is this table '
   'read through its access policy.';
 create index shares_user_idx on public.shares (user_id, created_at desc);
@@ -571,13 +572,15 @@ $$;
 comment on function private.shares_tournament_with(uuid) is
   'S1: is the caller in at least one tournament with this user (the feed audience)?';
 
-create function private.is_blocked_between(p_a uuid, p_b uuid) returns boolean
+create function private.is_blocked_with(p_other uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.blocks b
-                 where (b.blocker_id = p_a and b.blocked_id = p_b)
-                    or (b.blocker_id = p_b and b.blocked_id = p_a));
+                 where (b.blocker_id = (select auth.uid()) and b.blocked_id = p_other)
+                    or (b.blocker_id = p_other and b.blocked_id = (select auth.uid())));
 $$;
-comment on function private.is_blocked_between(uuid, uuid) is 'A4: has either user blocked the other?';
+comment on function private.is_blocked_with(uuid) is
+  'A4: is there a block, in either direction, between the caller and this user? Takes only the other user''s id '
+  '(review B-4): a caller cannot ask about a pair of other people.';
 
 create function private.leg_started(p_fixture_id bigint, p_kickoff_at_placement timestamptz, p_result public.leg_result)
 returns boolean
@@ -606,31 +609,62 @@ comment on function private.bet_started(uuid) is
   'S2, T4: has at least one leg of this bet kicked off? Until then the bet is "open": its owner may cancel it, '
   'other members learn only that it exists, and its stake is left out of the leaderboard. From then it is locked.';
 
+create function private.bet_visibility(p_bet_id uuid) returns text
+language sql stable security definer set search_path = '' as $$
+  select case
+           -- the owner always sees their own bet in full
+           when b.user_id = (select auth.uid()) then 'full'
+           -- T4: a cancelled bet is never shown to anyone else
+           when b.status = 'cancelled' then 'none'
+           -- audience: fellow members of the bet's tournament (whatever the sharing switch says), or
+           -- S1/S4/A4 readers of a live feed share: in a tournament with the sharer, not blocked either way
+           when not (   (b.tournament_id is not null and private.is_member(b.tournament_id))
+                     or (exists (select 1 from public.shares s
+                                 join public.profile_settings ps on ps.user_id = s.user_id
+                                 where s.bet_id = b.id and s.audience = 'feed'
+                                   and s.revoked_at is null and ps.sharing_enabled)
+                         and private.shares_tournament_with(b.user_id)
+                         and not private.is_blocked_with(b.user_id))) then 'none'
+           -- a shared practice bet has nothing to hide
+           when b.tournament_id is null then 'full'
+           -- S2: a tournament bet opens leg by leg
+           when n.started = 0 then 'none'
+           when n.started < n.total then 'partial'
+           else 'full'
+         end
+  from public.bets b
+  cross join lateral (
+    select count(*) as total,
+           count(*) filter (where private.leg_started(l.fixture_id, l.kickoff_at_placement, l.result)) as started
+    from public.bet_legs l where l.bet_id = b.id) n
+  where b.id = p_bet_id;
+$$;
+comment on function private.bet_visibility(uuid) is
+  'S1, S2, S4, A4, T4: the one place that decides how much of a bet the caller may read. full = the bet row, all '
+  'legs and settlements. partial = a tournament bet some but not all of whose legs have kicked off: the caller may '
+  'read the kicked-off legs and the summary from get_visible_bets (stake, status, number of hidden legs), not the '
+  'bet row. none (or null for an unknown id) = nothing; before the first kickoff a bet shows only in the '
+  'leaderboard''s open_bets count.';
+
 create function private.can_see_bet(p_bet_id uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
-  select exists (
-    select 1 from public.bets b
-    where b.id = p_bet_id
-      and (
-        -- the owner always sees their own bet
-        b.user_id = (select auth.uid())
-        -- S2 + decision 13 Nov: fellow members see a tournament bet from kickoff, whatever the sharing switch says
-        or (b.tournament_id is not null
-            and private.is_member(b.tournament_id)
-            and private.bet_started(b.id))
-        -- S1/S4/A4: a feed share, to people in a tournament with the sharer, not blocked either way,
-        -- sharing still on, and (for a tournament bet) only from kickoff
-        or (exists (select 1 from public.shares s
-                    join public.profile_settings ps on ps.user_id = s.user_id
-                    where s.bet_id = b.id and s.audience = 'feed'
-                      and s.revoked_at is null and ps.sharing_enabled)
-            and private.shares_tournament_with(b.user_id)
-            and not private.is_blocked_between(b.user_id, (select auth.uid()))
-            and (b.tournament_id is null or private.bet_started(b.id)))
-      ));
+  select coalesce(private.bet_visibility(p_bet_id) = 'full', false);
 $$;
 comment on function private.can_see_bet(uuid) is
-  'S1, S2, S4, A4: the one place that decides whether the caller may read a bet, its legs and its settlements.';
+  'S2: may the caller read the whole bet row (combined odds, pricing detail, description) and its settlements? '
+  'For other people''s tournament bets only once every leg has kicked off.';
+
+create function private.can_see_leg(p_bet_id uuid, p_fixture_id bigint, p_kickoff_at_placement timestamptz,
+                                    p_result public.leg_result) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select case private.bet_visibility(p_bet_id)
+           when 'full' then true
+           when 'partial' then private.leg_started(p_fixture_id, p_kickoff_at_placement, p_result)
+           else false
+         end;
+$$;
+comment on function private.can_see_leg(uuid, bigint, timestamptz, public.leg_result) is
+  'S2 (decision of 15 Nov): a leg of someone else''s tournament bet is readable from its own kickoff, not before.';
 
 -- ---------------------------------------------------------------------------------------------
 -- Triggers
@@ -843,6 +877,47 @@ comment on function public.get_leaderboard(uuid) is
   'the moment the bet locks. open_bets is the only thing shown about hidden bets: how many a member has. A member''s '
   'own spendable balance, open stakes deducted, is in my_balances. Ties are ordered by return, then name.';
 
+create function public.get_visible_bets(p_tournament_id uuid default null, p_bet_ids uuid[] default null)
+returns table (
+  bet_id             uuid,
+  user_id            uuid,
+  tournament_id      uuid,
+  visibility         text,
+  status             public.bet_status,
+  stake              numeric,
+  legs_total         integer,
+  legs_hidden        integer,
+  odds_at_placement  numeric,
+  payout             numeric,
+  placed_at          timestamptz
+)
+language sql stable security definer set search_path = '' as $$
+  select b.id, b.user_id, b.tournament_id, v.visibility, b.status, b.stake,
+         n.total::integer,
+         case when v.visibility = 'full' then 0 else (n.total - n.started)::integer end,
+         case when v.visibility = 'full' then b.odds_at_placement end,
+         case when v.visibility = 'full' then b.payout end,
+         case when v.visibility = 'full' then b.placed_at end
+  from public.bets b
+  cross join lateral (select private.bet_visibility(b.id) as visibility) v
+  cross join lateral (
+    select count(*) as total,
+           count(*) filter (where private.leg_started(l.fixture_id, l.kickoff_at_placement, l.result)) as started
+    from public.bet_legs l where l.bet_id = b.id) n
+  where (select auth.uid()) is not null
+    and (p_tournament_id is null or b.tournament_id = p_tournament_id)
+    and (p_bet_ids is null or b.id = any (p_bet_ids))
+    and v.visibility in ('full', 'partial')
+  order by b.placed_at desc;
+$$;
+comment on function public.get_visible_bets(uuid, uuid[]) is
+  'S2 (decision of 15 Nov): one summary row per bet the caller may see in full or in part, optionally narrowed to '
+  'a tournament or a list of bet ids (the feed). It is the only way to read anything about a partly revealed bet '
+  'other than its kicked-off legs. For such a bet it gives the stake (already off the leaderboard balance since '
+  'the first kickoff), the status and how many legs are still hidden; combined odds, payout and placement time '
+  'are null until every leg has kicked off, because combined odds divided by the visible legs'' odds would give '
+  'away the price of the hidden ones. A bet none of whose legs has kicked off is not returned at all.';
+
 -- ---------------------------------------------------------------------------------------------
 -- Privileges: start from nothing, then grant the minimum
 -- ---------------------------------------------------------------------------------------------
@@ -857,10 +932,11 @@ alter default privileges in schema public revoke all on functions from public, a
 grant usage on schema private to authenticated;
 grant execute on function
   private.is_member(uuid), private.is_creator(uuid), private.shares_tournament_with(uuid),
-  private.is_blocked_between(uuid, uuid), private.leg_started(bigint, timestamptz, public.leg_result),
-  private.bet_started(uuid), private.can_see_bet(uuid)
+  private.is_blocked_with(uuid), private.leg_started(bigint, timestamptz, public.leg_result),
+  private.bet_started(uuid), private.bet_visibility(uuid), private.can_see_bet(uuid),
+  private.can_see_leg(uuid, bigint, timestamptz, public.leg_result)
   to authenticated;
-grant execute on function public.get_leaderboard(uuid) to authenticated;
+grant execute on function public.get_leaderboard(uuid), public.get_visible_bets(uuid, uuid[]) to authenticated;
 
 -- read-only for the app
 grant select on
@@ -984,14 +1060,18 @@ comment on policy invites_read_creator on public.invites is
 create policy bets_read on public.bets for select to authenticated
   using (user_id = (select auth.uid()) or private.can_see_bet(id));
 comment on policy bets_read on public.bets is
-  'S2: the owner always; fellow tournament members only from kickoff by server time; S1/S4/A4: feed shares to '
-  'people in a tournament with the sharer, unless blocked or sharing is off. No write policy exists: T3, T4.';
+  'S2: the owner always. Fellow tournament members read the bet row only once EVERY leg has kicked off by server '
+  'time; while some legs are still hidden they get the summary from get_visible_bets instead, and before the first '
+  'kickoff nothing but a count. S1/S4/A4: feed shares to people in a tournament with the sharer, unless blocked or '
+  'sharing is off, under the same leg-by-leg rule. No write policy exists: T3, T4.';
 create policy bet_legs_read on public.bet_legs for select to authenticated
-  using (private.can_see_bet(bet_id));
-comment on policy bet_legs_read on public.bet_legs is 'S2: legs follow exactly the visibility of their bet.';
+  using (private.can_see_leg(bet_id, fixture_id, kickoff_at_placement, result));
+comment on policy bet_legs_read on public.bet_legs is
+  'S2 (decision of 15 Nov): each leg of someone else''s tournament bet becomes readable at its own kickoff.';
 create policy settlements_read on public.settlements for select to authenticated
   using (private.can_see_bet(bet_id));
-comment on policy settlements_read on public.settlements is 'T5, S2: settlements follow the visibility of their bet.';
+comment on policy settlements_read on public.settlements is
+  'T5, S2: a settlement lists every leg, so it follows the visibility of the whole bet.';
 create policy corrections_read_members on public.corrections for select to authenticated
   using (private.is_member(tournament_id));
 comment on policy corrections_read_members on public.corrections is
@@ -1011,11 +1091,12 @@ comment on policy trophies_read on public.trophies is
 -- Shares and reports
 create policy shares_read on public.shares for select to authenticated
   using (user_id = (select auth.uid())
-         or (audience = 'feed' and revoked_at is null and private.can_see_bet(bet_id)
-             and not private.is_blocked_between(user_id, (select auth.uid()))));
+         or (audience = 'feed' and revoked_at is null
+             and private.bet_visibility(bet_id) in ('full', 'partial')));
 comment on policy shares_read on public.shares is
-  'S1, S2, S4, A4: the feed — a share appears only when the bet behind it is visible to the reader and neither '
-  'side has blocked the other. Link shares are resolved by the server function, never listed.';
+  'S1, S2, S4, A4: the feed — a share appears only when at least part of the bet behind it is visible to the '
+  'reader (for a tournament bet: from its first kickoff, never before) and neither side has blocked the other. '
+  'Link shares are resolved by the server function, never listed.';
 create policy reports_read_own on public.reports for select to authenticated
   using (reporter_id = (select auth.uid()));
 comment on policy reports_read_own on public.reports is
