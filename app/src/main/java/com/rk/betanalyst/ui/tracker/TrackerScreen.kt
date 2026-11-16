@@ -128,7 +128,7 @@ fun TrackerScreen(container: AppContainer, onGoTournaments: () -> Unit, modifier
                 if (ui.bets.isEmpty()) {
                     item {
                         Text(
-                            "No bets yet. Track one from Suggestions or add it here.",
+                            "No bets yet. Place one from Suggestions or add it here.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

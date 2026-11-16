@@ -250,9 +250,9 @@ class SlipViewModel(private val container: AppContainer) : ViewModel() {
             BetSlipStore.removeAll(done)
             _state.update { it.copy(placing = false) }
             val msg = when {
-                failure != null -> "Tracked ${done.size} of ${parsed.size}. Failed: $failure"
-                done.size == 1 -> "Tracked 1 bet"
-                else -> "Tracked ${done.size} bets"
+                failure != null -> "Placed ${done.size} of ${parsed.size}. Failed: $failure"
+                done.size == 1 -> "Placed 1 bet"
+                else -> "Placed ${done.size} bets"
             }
             onDone(msg)
         }
@@ -271,13 +271,13 @@ fun AddToSlipButton(inSlip: Boolean, onClick: () -> Unit, modifier: Modifier = M
             FilledTonalButton(onClick = onClick, modifier = modifier) {
                 Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("In slip")
+                Text("Added")
             }
         } else {
             OutlinedButton(onClick = onClick, modifier = modifier) {
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Slip")
+                Text("Add")
             }
         }
         return
@@ -286,13 +286,13 @@ fun AddToSlipButton(inSlip: Boolean, onClick: () -> Unit, modifier: Modifier = M
         FilledTonalButton(onClick = onClick, modifier = modifier) {
             Icon(Icons.Filled.Check, contentDescription = null)
             Spacer(Modifier.width(6.dp))
-            Text("In slip")
+            Text("Added")
         }
     } else {
         Button(onClick = onClick, modifier = modifier) {
             Icon(Icons.Filled.Add, contentDescription = null)
             Spacer(Modifier.width(6.dp))
-            Text("Add to slip")
+            Text("Add to bet")
         }
     }
 }
@@ -316,7 +316,7 @@ fun SlipBar(items: List<SlipItem>, onOpen: () -> Unit) {
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (items.size == 1) "1 bet in slip" else "${items.size} bets in slip",
+                    if (items.size == 1) "Bet builder: 1 bet" else "Bet builder: ${items.size} bets",
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(
@@ -348,7 +348,7 @@ fun SlipSheet(vm: SlipViewModel, onDismiss: () -> Unit, onToast: (String) -> Uni
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Bet slip", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                Text("Bet builder", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
                 if (items.isNotEmpty()) TextButton(onClick = { BetSlipStore.clear() }) { Text("Clear") }
             }
             TournamentPicker(ui.tournaments, tournament, onPick = { vm.select(it) })
@@ -369,7 +369,7 @@ fun SlipSheet(vm: SlipViewModel, onDismiss: () -> Unit, onToast: (String) -> Uni
                         if (ui.pendingBets > 0) {
                             "This tournament allows one bet at a time and you already have ${ui.pendingBets} pending."
                         } else {
-                            "This tournament allows one bet at a time. Each slip entry becomes a separate bet."
+                            "This tournament allows one bet at a time. Each entry becomes a separate bet."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = bc.accent,
@@ -378,7 +378,7 @@ fun SlipSheet(vm: SlipViewModel, onDismiss: () -> Unit, onToast: (String) -> Uni
             }
             if (items.isEmpty()) {
                 Text(
-                    "The slip is empty. Tap Add to slip on a pick or builder.",
+                    "The bet builder is empty. Tap Add to bet on a pick.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = cs.onSurfaceVariant,
                 )
@@ -410,8 +410,8 @@ fun SlipSheet(vm: SlipViewModel, onDismiss: () -> Unit, onToast: (String) -> Uni
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        if (items.size == 1) "Track bet in ${tournament?.name ?: "tournament"}"
-                        else "Track ${items.size} bets in ${tournament?.name ?: "tournament"}",
+                        if (items.size == 1) "Place bet in ${tournament?.name ?: "tournament"}"
+                        else "Place ${items.size} bets in ${tournament?.name ?: "tournament"}",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -474,7 +474,7 @@ private fun SlipEntry(item: SlipItem, error: String?) {
             }
             ProbChip(item.draft.probability)
             IconButton(onClick = { BetSlipStore.remove(item.key) }) {
-                Icon(Icons.Filled.Close, contentDescription = "Remove from slip")
+                Icon(Icons.Filled.Close, contentDescription = "Remove from bet builder")
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

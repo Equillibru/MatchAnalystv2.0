@@ -39,13 +39,12 @@ import com.rk.betanalyst.core.Builder
 import com.rk.betanalyst.core.SuggestionSet
 import com.rk.betanalyst.ui.common.AppCard
 import com.rk.betanalyst.ui.common.AppVmFactory
-import com.rk.betanalyst.ui.common.BreakEvenLine
+import com.rk.betanalyst.ui.common.GapLine
+import com.rk.betanalyst.ui.common.builderGapPoints
 import com.rk.betanalyst.ui.common.EmptyState
 import com.rk.betanalyst.ui.common.ErrorCard
 import com.rk.betanalyst.ui.common.Fmt
 import com.rk.betanalyst.ui.common.ProbChip
-import com.rk.betanalyst.ui.common.ValuePill
-import com.rk.betanalyst.ui.common.builderValue
 import com.rk.betanalyst.ui.common.expectedValue
 import com.rk.betanalyst.ui.slip.AddToSlipButton
 import com.rk.betanalyst.ui.slip.BetSlipStore
@@ -139,9 +138,9 @@ fun SuggestionsScreen(
 }
 
 private fun builderLine(label: String, b: Builder): String {
-    val ev = builderValue(b)
+    val gap = builderGapPoints(b)
     return "$label @ ${Fmt.odds(b.combinedOdds)} · ${Fmt.pct(b.combinedProbability)}" +
-        (ev?.let { " · ${Fmt.signedPct(it)} value" } ?: "")
+        (gap?.let { " · ${Fmt.gapText(it)}" } ?: "")
 }
 
 @Composable
@@ -159,7 +158,7 @@ private fun SuggestionRow(s: SuggestionSet, inSlip: Boolean, onToggleSlip: () ->
                 )
             }
             if (single != null) {
-                val ev = expectedValue(single.modelProbability, single.odds)
+                val gap = Fmt.gapPoints(single.modelProbability, single.odds)
                 val weak = isWeakPick(single)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -178,16 +177,9 @@ private fun SuggestionRow(s: SuggestionSet, inSlip: Boolean, onToggleSlip: () ->
                     }
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         ProbChip(single.modelProbability, suffix = " model")
-                        ValuePill(ev)
                     }
                 }
-                BreakEvenLine(single.modelProbability, single.odds)
-                if (weak && (ev == null || ev >= 0.0)) {
-                    Text("Below break-even", style = MaterialTheme.typography.bodySmall, color = LocalBetColors.current.loss)
-                }
-                if (single.edge) {
-                    Text("Edge over the market", style = MaterialTheme.typography.labelMedium, color = LocalBetColors.current.accent)
-                }
+                GapLine(gap, single.odds)
             } else {
                 Text("No single passed the rules", style = MaterialTheme.typography.bodyMedium, color = muted)
             }
