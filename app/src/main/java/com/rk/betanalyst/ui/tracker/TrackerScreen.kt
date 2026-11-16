@@ -77,7 +77,10 @@ import com.rk.betanalyst.ui.common.AppVmFactory
 import com.rk.betanalyst.ui.common.Bullets
 import com.rk.betanalyst.ui.common.EmptyState
 import com.rk.betanalyst.ui.common.ErrorCard
+import androidx.compose.foundation.layout.heightIn
 import com.rk.betanalyst.ui.common.Fmt
+import com.rk.betanalyst.ui.common.Speak
+import com.rk.betanalyst.ui.common.speak
 import com.rk.betanalyst.ui.common.NumberField
 import com.rk.betanalyst.ui.common.SectionHeader
 import com.rk.betanalyst.ui.common.Stat
@@ -277,7 +280,15 @@ private fun BetCard(
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Card(onClick = onEdit, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.speak(
+                    Speak.join(
+                        bet.description, "status ${bet.status.name.lowercase().replace('_', ' ')}",
+                        "stake ${Fmt.money(bet.stake)}", Speak.odds(bet.odds),
+                    ),
+                ),
+            ) {
                 Text(
                     bet.description,
                     style = MaterialTheme.typography.titleSmall,
@@ -316,20 +327,23 @@ private fun BetCard(
                     // Quick settle: Won pays stake × odds (same as the dialog's default), Lost returns 0.
                     val bc = LocalBetColors.current
                     FilledTonalButton(
+                        modifier = Modifier.heightIn(min = 48.dp),
                         onClick = { onQuick(BetStatus.WON) },
                         colors = ButtonDefaults.filledTonalButtonColors(containerColor = bc.high, contentColor = bc.onHigh),
                     ) { Text("Won") }
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(8.dp))
                     FilledTonalButton(
+                        modifier = Modifier.heightIn(min = 48.dp),
                         onClick = { onQuick(BetStatus.LOST) },
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = MaterialTheme.colorScheme.errorContainer,
                             contentColor = MaterialTheme.colorScheme.onErrorContainer,
                         ),
                     ) { Text("Lost") }
-                    TextButton(onClick = onSettle) { Text("More…") }
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(onClick = onSettle, modifier = Modifier.heightIn(min = 48.dp)) { Text("More…") }
                 } else {
-                    TextButton(onClick = onSettle) { Text("Change result") }
+                    TextButton(onClick = onSettle, modifier = Modifier.heightIn(min = 48.dp)) { Text("Change result") }
                 }
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, contentDescription = "Edit") }

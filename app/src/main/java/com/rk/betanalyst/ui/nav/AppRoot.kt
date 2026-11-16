@@ -207,6 +207,13 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
             ) {
                 SlipBar(slipItems, onOpen = { slipOpen = true })
             }
+            // M3: five labels cannot fit at 200% font size. The bar's text is capped at 130% (the icon and the
+            // spoken label stay), which keeps "Tournaments" readable instead of clipped. Body text still scales fully.
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides
+                    androidx.compose.ui.unit.Density(density.density, density.fontScale.coerceAtMost(1.3f)),
+            ) {
             NavigationBar {
                 TABS.forEach { tab ->
                     val selected = route == tab.route ||
@@ -215,9 +222,10 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
                         selected = selected,
                         onClick = { nav.goTab(tab.route) },
                         icon = { Icon(tab.icon, contentDescription = null) },
-                        label = { Text(tab.label, maxLines = 1) },
+                        label = { Text(tab.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     )
                 }
+            }
             }
             }
         },

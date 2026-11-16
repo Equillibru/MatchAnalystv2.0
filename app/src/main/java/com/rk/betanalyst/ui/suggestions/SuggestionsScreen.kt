@@ -40,6 +40,8 @@ import com.rk.betanalyst.core.SuggestionSet
 import com.rk.betanalyst.ui.common.AppCard
 import com.rk.betanalyst.ui.common.AppVmFactory
 import com.rk.betanalyst.ui.common.GapLine
+import com.rk.betanalyst.ui.common.Speak
+import com.rk.betanalyst.ui.common.speak
 import com.rk.betanalyst.ui.common.builderGapPoints
 import com.rk.betanalyst.ui.common.EmptyState
 import com.rk.betanalyst.ui.common.ErrorCard
@@ -160,7 +162,12 @@ private fun SuggestionRow(s: SuggestionSet, inSlip: Boolean, onToggleSlip: () ->
             if (single != null) {
                 val gap = Fmt.gapPoints(single.modelProbability, single.odds)
                 val weak = isWeakPick(single)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.speak(
+                        Speak.pick(single.matchLabel, single.pick, single.odds, single.modelProbability, null),
+                    ),
+                ) {
                     Column(Modifier.weight(1f)) {
                         Text(
                             single.matchLabel,

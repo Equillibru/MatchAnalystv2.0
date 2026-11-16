@@ -61,6 +61,8 @@ import com.rk.betanalyst.core.SuggestionSet
 import com.rk.betanalyst.ui.common.AppCard
 import com.rk.betanalyst.ui.common.AppVmFactory
 import com.rk.betanalyst.ui.common.GapLine
+import com.rk.betanalyst.ui.common.Speak
+import com.rk.betanalyst.ui.common.speak
 import com.rk.betanalyst.ui.common.ErrorCard
 import com.rk.betanalyst.ui.common.Fmt
 import com.rk.betanalyst.ui.common.Pill
@@ -551,7 +553,17 @@ private fun PickCard(pick: MatchPick, inSlip: Boolean, onSlip: () -> Unit) {
     val gapPts = Fmt.gapPoints(sel.modelProbability, sel.odds)
     val gap = sel.marketProbability?.let { sel.modelProbability - it }
     AppCard(container = cs.surfaceContainerHigh) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.speak(
+                Speak.join(
+                    Fmt.market(sel.market), sel.pick,
+                    if (sel.odds != null) Speak.odds(sel.odds) else "no bookmaker price, fair odds ${Fmt.odds(sel.fairOdds)}",
+                    Speak.percent(sel.modelProbability)?.let { "model chance $it" },
+                    sel.marketProbability?.let { m -> Speak.percent(m)?.let { "market $it" } },
+                ),
+            ),
+        ) {
             Column(Modifier.weight(1f)) {
                 Text(Fmt.market(sel.market), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
                 Text(sel.pick, style = MaterialTheme.typography.titleLarge)
