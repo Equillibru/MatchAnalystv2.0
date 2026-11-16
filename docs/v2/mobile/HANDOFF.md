@@ -299,3 +299,15 @@ anything to show; if it has none you will see "No upcoming matches on the server
    shows the "No connection" message; that is as designed this slice. v1.3 screens still work offline.
 8. Close the app fully, reopen: "Learned from N matches." keeps its number (it is stored on the phone).
 9. Send the project manager a screenshot of one card for each state you see, and any red message.
+
+---
+
+# Phase 1, task 3: UI polish 1 (branch `v2/p1-mobile-polish1`)
+
+17 Nov 2026 · Mobile agent. CI: every step pushed and built; final run 43980454732 green. One intermediate run failed on a missing import (fixed in the next commit).
+
+Done: M1 neutral "Gap: +N points" with a "?" help dialog everywhere value/EDGE/break-even was shown (engine text from v1.3 is filtered at display by `NeutralText`; stored data and engine tests untouched); M4 "Bet builder" / "Add to bet" / "Place bet"; S5 whole-percent chips in one colour, odds with two decimals, "Pays X for each 1" helper; M2 spoken one-sentence summaries on suggestion rows, pick cards, bet cards and server match cards; M3 body text 14sp, labels 12sp, 48dp and 8dp gaps on Won/Lost/More, tab labels capped at 130% font scale; M5 server match card (placeholder initials badge, data-age and kickoff flags, Shared forecast row then My model row with identical bars, "Home win pays X", no Add on My model); S1 Scan and Picks merged into a Matches tab with a labelled "Scan for new matches" button (the scan screen is a sub-screen with Back); S4 one profile button (Account, Settings) and an always-visible tournament chip (with "Create or join").
+Tests added: FormatTest, SpeakTest, MatchCardTextTest.
+
+Not verified (no device): visual layout and spacing, TalkBack reading order, 200% font scale (the five-label bar is now four labels and capped at 130%), the Won/Lost/More row at large fonts, dark and light themes.
+Not done: Add button on the server match card (the builder cannot place bets on server fixtures yet; the shared row shows the price only), real team badges (M6 needs image URLs), server matches inside the Matches tab (they remain on Account), S2 first-run order, S3, S6, C items. "Gap" is model chance minus 1/odds (price implied chance); older picks used expected return, so numbers differ from v1.3.

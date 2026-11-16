@@ -60,13 +60,14 @@ import com.rk.betanalyst.core.Selection
 import com.rk.betanalyst.core.SuggestionSet
 import com.rk.betanalyst.ui.common.AppCard
 import com.rk.betanalyst.ui.common.AppVmFactory
-import com.rk.betanalyst.ui.common.EdgePill
+import com.rk.betanalyst.ui.common.GapLine
+import com.rk.betanalyst.ui.common.Speak
+import com.rk.betanalyst.ui.common.speak
 import com.rk.betanalyst.ui.common.ErrorCard
 import com.rk.betanalyst.ui.common.Fmt
 import com.rk.betanalyst.ui.common.Pill
 import com.rk.betanalyst.ui.common.ProbChip
 import com.rk.betanalyst.ui.common.SectionHeader
-import com.rk.betanalyst.ui.common.ValuePill
 import com.rk.betanalyst.ui.common.attempt
 import com.rk.betanalyst.ui.common.expectedValue
 import com.rk.betanalyst.ui.common.readable
@@ -296,7 +297,7 @@ fun MatchDetailScreen(container: AppContainer, suggestionId: Long, fixtureId: St
                     Column {
                         SectionHeader("Picks evaluated for this match (${d.picks.size})")
                         Text(
-                            "Sorted by value. Tap Add to slip to bet one as a single.",
+                            "Sorted by the gap between the model and the bookmaker price. Tap Add to put one in the bet builder as a single.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -549,10 +550,20 @@ private fun PickCard(pick: MatchPick, inSlip: Boolean, onSlip: () -> Unit) {
     val sel = pick.sel
     val cs = MaterialTheme.colorScheme
     val bc = LocalBetColors.current
-    val ev = expectedValue(sel.modelProbability, sel.odds)
+    val gapPts = Fmt.gapPoints(sel.modelProbability, sel.odds)
     val gap = sel.marketProbability?.let { sel.modelProbability - it }
-    AppCard(container = if (sel.edge) cs.surfaceContainerHighest else cs.surfaceContainerHigh) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    AppCard(container = cs.surfaceContainerHigh) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.speak(
+                Speak.join(
+                    Fmt.market(sel.market), sel.pick,
+                    if (sel.odds != null) Speak.odds(sel.odds) else "no bookmaker price, fair odds ${Fmt.odds(sel.fairOdds)}",
+                    Speak.percent(sel.modelProbability)?.let { "model chance $it" },
+                    sel.marketProbability?.let { m -> Speak.percent(m)?.let { "market $it" } },
+                ),
+            ),
+        ) {
             Column(Modifier.weight(1f)) {
                 Text(Fmt.market(sel.market), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
                 Text(sel.pick, style = MaterialTheme.typography.titleLarge)
@@ -570,9 +581,8 @@ private fun PickCard(pick: MatchPick, inSlip: Boolean, onSlip: () -> Unit) {
             ProbChip(sel.modelProbability, suffix = " model")
             sel.marketProbability?.let { Pill("${Fmt.pct(it)} market", cs.surfaceVariant, cs.onSurfaceVariant) }
             sel.learnedProbability?.let { Pill("${Fmt.pct(it)} learning", cs.surfaceVariant, cs.onSurfaceVariant) }
-            ValuePill(ev)
-            if (sel.edge) EdgePill(true)
         }
+        GapLine(gapPts, sel.odds)
         if (gap != null) {
             val pts = kotlin.math.round(gap * 100).toInt()
             Text(
@@ -582,7 +592,7 @@ private fun PickCard(pick: MatchPick, inSlip: Boolean, onSlip: () -> Unit) {
                     else -> "Model matches the market"
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = if (pts >= 3) bc.win else cs.onSurfaceVariant,
+                color = cs.onSurfaceVariant,
             )
         }
         Text(
@@ -619,16 +629,8 @@ private fun HowToReadSheet(onDismiss: () -> Unit) {
                 "Model is our estimate. Market is the bookmaker's price with its margin removed. Where they differ by 3 points or more, one of them is probably wrong.",
             )
             HelpItem(
-                "Value",
-                "Value = chance × odds − 1. +5% means that over many bets like this you would gain about 5% of the stake. Negative value loses money over time, even if the pick often wins.",
-            )
-            HelpItem(
-                "Break-even",
-                "The chance a pick needs just to break even is 1 ÷ odds. At odds 1.36 that is 73.5%. A pick below its break-even is a weak bet.",
-            )
-            HelpItem(
-                "Edge",
-                "Shown only when there is concrete evidence the model beats the market by at least 3 points.",
+                "Gap",
+                "The model's chance minus the chance the bookmaker's price implies (1 ÷ odds), in points. At odds 2.00 the price implies 50%. It shows how far two estimates are apart. It is not a recommendation.",
             )
             HelpItem(
                 "Confidence",

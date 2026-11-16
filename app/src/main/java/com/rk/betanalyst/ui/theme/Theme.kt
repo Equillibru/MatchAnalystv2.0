@@ -192,9 +192,9 @@ private fun appTypography(): Typography {
         titleSmall = base.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = tnum),
         bodyLarge = base.bodyLarge.copy(fontFeatureSettings = tnum),
         bodyMedium = base.bodyMedium.copy(fontFeatureSettings = tnum),
-        bodySmall = base.bodySmall.copy(fontFeatureSettings = tnum),
+        bodySmall = base.bodySmall.copy(fontSize = 14.sp, lineHeight = 20.sp, fontFeatureSettings = tnum),
         labelLarge = base.labelLarge.copy(fontFeatureSettings = tnum),
-        labelMedium = base.labelMedium.copy(fontFeatureSettings = tnum),
+        labelMedium = base.labelMedium.copy(fontSize = 12.sp, fontFeatureSettings = tnum),
         labelSmall = base.labelSmall.copy(fontSize = 12.sp, fontFeatureSettings = tnum),
     )
 }

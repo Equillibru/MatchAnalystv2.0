@@ -19,6 +19,11 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,13 +44,14 @@ import com.rk.betanalyst.core.Builder
 import com.rk.betanalyst.core.SuggestionSet
 import com.rk.betanalyst.ui.common.AppCard
 import com.rk.betanalyst.ui.common.AppVmFactory
-import com.rk.betanalyst.ui.common.BreakEvenLine
+import com.rk.betanalyst.ui.common.GapLine
+import com.rk.betanalyst.ui.common.Speak
+import com.rk.betanalyst.ui.common.speak
+import com.rk.betanalyst.ui.common.builderGapPoints
 import com.rk.betanalyst.ui.common.EmptyState
 import com.rk.betanalyst.ui.common.ErrorCard
 import com.rk.betanalyst.ui.common.Fmt
 import com.rk.betanalyst.ui.common.ProbChip
-import com.rk.betanalyst.ui.common.ValuePill
-import com.rk.betanalyst.ui.common.builderValue
 import com.rk.betanalyst.ui.common.expectedValue
 import com.rk.betanalyst.ui.slip.AddToSlipButton
 import com.rk.betanalyst.ui.slip.BetSlipStore
@@ -89,9 +95,9 @@ fun SuggestionsScreen(
             ui.error != null -> Column(Modifier.padding(16.dp)) { ErrorCard(ui.error ?: "") }
             ui.items.isEmpty() -> Column(Modifier.align(Alignment.Center)) {
                 EmptyState(
-                    "No picks yet",
-                    "Pick dates on the Scan tab, load matches and scan them. Every result has a single, a same-game builder and three multis.",
-                    "Go to Scan",
+                    "No matches yet",
+                    "Tap Scan for matches to pick dates, load matches and scan them. Every result has a single, a same-game builder and three multis.",
+                    "Scan for matches",
                     onGoScan,
                     Icons.Filled.Lightbulb,
                 )
@@ -107,15 +113,23 @@ fun SuggestionsScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     item(key = "filter") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = filter == 0, onClick = { filter = 0 }, label = { Text("Upcoming (${upcoming.size})") })
-                            FilterChip(selected = filter == 1, onClick = { filter = 1 }, label = { Text("Past (${past.size})") })
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(selected = filter == 0, onClick = { filter = 0 }, label = { Text("Upcoming (${upcoming.size})") })
+                                FilterChip(selected = filter == 1, onClick = { filter = 1 }, label = { Text("Past (${past.size})") })
+                            }
+                            // The old Scan tab lives here: a clearly labelled action, not a separate tab.
+                            OutlinedButton(onClick = onGoScan, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Scan for new matches")
+                            }
                         }
                     }
                     if (shown.isEmpty()) {
                         item(key = "empty") {
                             Text(
-                                if (filter == 0) "No upcoming picks. Run a scan for the next matches." else "No past picks yet.",
+                                if (filter == 0) "No upcoming matches. Tap Scan for new matches above." else "No past picks yet.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(vertical = 12.dp),
@@ -139,9 +153,9 @@ fun SuggestionsScreen(
 }
 
 private fun builderLine(label: String, b: Builder): String {
-    val ev = builderValue(b)
+    val gap = builderGapPoints(b)
     return "$label @ ${Fmt.odds(b.combinedOdds)} · ${Fmt.pct(b.combinedProbability)}" +
-        (ev?.let { " · ${Fmt.signedPct(it)} value" } ?: "")
+        (gap?.let { " · ${Fmt.gapText(it)}" } ?: "")
 }
 
 @Composable
@@ -159,9 +173,14 @@ private fun SuggestionRow(s: SuggestionSet, inSlip: Boolean, onToggleSlip: () ->
                 )
             }
             if (single != null) {
-                val ev = expectedValue(single.modelProbability, single.odds)
+                val gap = Fmt.gapPoints(single.modelProbability, single.odds)
                 val weak = isWeakPick(single)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.speak(
+                        Speak.pick(single.matchLabel, single.pick, single.odds, single.modelProbability, null),
+                    ),
+                ) {
                     Column(Modifier.weight(1f)) {
                         Text(
                             single.matchLabel,
@@ -178,16 +197,9 @@ private fun SuggestionRow(s: SuggestionSet, inSlip: Boolean, onToggleSlip: () ->
                     }
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         ProbChip(single.modelProbability, suffix = " model")
-                        ValuePill(ev)
                     }
                 }
-                BreakEvenLine(single.modelProbability, single.odds)
-                if (weak && (ev == null || ev >= 0.0)) {
-                    Text("Below break-even", style = MaterialTheme.typography.bodySmall, color = LocalBetColors.current.loss)
-                }
-                if (single.edge) {
-                    Text("Edge over the market", style = MaterialTheme.typography.labelMedium, color = LocalBetColors.current.accent)
-                }
+                GapLine(gap, single.odds)
             } else {
                 Text("No single passed the rules", style = MaterialTheme.typography.bodyMedium, color = muted)
             }

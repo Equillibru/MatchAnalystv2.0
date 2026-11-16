@@ -160,7 +160,7 @@ class SuggestionDetailViewModel(private val container: AppContainer, private val
         viewModelScope.launch {
             val bet = draft.toPendingBet(description, odds, stake)
             attempt { container.tracker.upsertBet(bet) }
-                .onSuccess { onDone("Tracked: ${Fmt.money(stake)} @ ${Fmt.odds(odds)}") }
+                .onSuccess { onDone("Bet placed: ${Fmt.money(stake)} @ ${Fmt.odds(odds)}") }
                 .onFailure { e -> onDone("Could not track: ${e.readable()}") }
         }
     }

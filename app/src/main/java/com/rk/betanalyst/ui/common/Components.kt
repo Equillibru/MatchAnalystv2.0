@@ -24,6 +24,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -51,7 +58,6 @@ import com.rk.betanalyst.core.BetStatus
 import com.rk.betanalyst.core.Builder
 import com.rk.betanalyst.core.Tier
 import com.rk.betanalyst.ui.theme.LocalBetColors
-import kotlin.math.roundToInt
 
 /** The one card style used everywhere. */
 @Composable
@@ -91,17 +97,11 @@ fun Pill(text: String, container: Color, content: Color, modifier: Modifier = Mo
     }
 }
 
-/** Probability chip coloured by band: >=70% green, 55–70% amber, <55% neutral. */
+/** Probability chip: whole percent, one neutral colour everywhere (S5). */
 @Composable
 fun ProbChip(p: Double?, modifier: Modifier = Modifier, suffix: String = "") {
-    val bc = LocalBetColors.current
-    val (bg, fg) = when {
-        p == null -> bc.low to bc.onLow
-        p >= 0.70 -> bc.high to bc.onHigh
-        p >= 0.55 -> bc.mid to bc.onMid
-        else -> bc.low to bc.onLow
-    }
-    Pill(Fmt.pct(p) + suffix, bg, fg, modifier)
+    val cs = MaterialTheme.colorScheme
+    Pill(Fmt.pct(p) + suffix, cs.secondaryContainer, cs.onSecondaryContainer, modifier)
 }
 
 @Composable
@@ -127,13 +127,6 @@ fun TierPill(tier: Tier?) {
         Tier.HIGH -> Pill("HIGH risk", cs.errorContainer, cs.onErrorContainer)
         null -> Pill("Same game", cs.secondaryContainer, cs.onSecondaryContainer)
     }
-}
-
-@Composable
-fun EdgePill(edge: Boolean) {
-    val cs = MaterialTheme.colorScheme
-    if (edge) Pill("EDGE", LocalBetColors.current.accent, Color(0xFF1C1300))
-    else Pill("No edge", cs.surfaceVariant, cs.onSurfaceVariant)
 }
 
 @Composable
@@ -386,28 +379,52 @@ fun expectedValue(p: Double?, odds: Double?): Double? {
 fun builderValue(b: Builder): Double? =
     if (b.legs.isNotEmpty() && b.legs.all { it.odds != null }) expectedValue(b.combinedProbability, b.combinedOdds) else null
 
-/** "+4% value" (green) / "−6% value" (red tint) / "0% value" (neutral). Nothing when EV is unknown. */
+/** A builder's gap needs a price on every leg (otherwise the combined odds contain fair prices). */
+fun builderGapPoints(b: Builder): Int? =
+    if (b.legs.isNotEmpty() && b.legs.all { it.odds != null }) Fmt.gapPoints(b.combinedProbability, b.combinedOdds) else null
+
+/**
+ * "Gap: +4 points" in normal text colour with a "?" that opens a plain explanation (M1, owner decision D1a).
+ * No verdict, no colour for good or bad. Nothing when the gap is unknown.
+ */
 @Composable
-fun ValuePill(ev: Double?, modifier: Modifier = Modifier) {
-    if (ev == null) return
-    val cs = MaterialTheme.colorScheme
-    val bc = LocalBetColors.current
-    val r = (ev * 100).roundToInt()
-    when {
-        r > 0 -> Pill(Fmt.signedPct(ev) + " value", bc.high, bc.onHigh, modifier)
-        r < 0 -> Pill(Fmt.signedPct(ev) + " value", cs.errorContainer, cs.onErrorContainer, modifier)
-        else -> Pill("0% value", cs.surfaceVariant, cs.onSurfaceVariant, modifier)
+fun GapLine(points: Int?, odds: Double?, modifier: Modifier = Modifier) {
+    if (points == null) return
+    var help by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
+        Text(
+            Fmt.gapText(points),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        IconButton(onClick = { help = true }, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "What does the gap mean?")
+        }
     }
+    if (help) GapHelpDialog(odds) { help = false }
 }
 
-/** "Below break-even (needs 73.5%)" when the model probability is under 1/odds; nothing otherwise. */
 @Composable
-fun BreakEvenLine(p: Double?, odds: Double?) {
-    val ev = expectedValue(p, odds) ?: return
-    if (ev >= 0.0 || odds == null) return
-    Text(
-        "Below break-even (needs ${Fmt.pct1(1.0 / odds)})",
-        style = MaterialTheme.typography.bodySmall,
-        color = LocalBetColors.current.loss,
+fun GapHelpDialog(odds: Double?, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("What the gap means") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "The gap is the model's chance minus the chance the bookmaker's price implies, in percentage points. " +
+                        "It shows how far the two estimates are apart. It is not a recommendation, and either estimate can be wrong.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    "The bookmaker's price is the odds. A price of 1 divided by the chance pays back what you stake and no more" +
+                        (if (odds != null && odds > 1.0) ": at these odds that chance is ${Fmt.impliedPct(odds)}." else "."),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text("A positive gap means the model gives a higher chance than the price implies; a negative gap, a lower one.",
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }

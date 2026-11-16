@@ -21,9 +21,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import com.rk.betanalyst.ui.common.BreakEvenLine
-import com.rk.betanalyst.ui.common.ValuePill
-import com.rk.betanalyst.ui.common.builderValue
+import com.rk.betanalyst.ui.common.GapLine
+import com.rk.betanalyst.ui.common.builderGapPoints
 import com.rk.betanalyst.ui.common.expectedValue
 import com.rk.betanalyst.ui.slip.AddToSlipButton
 import com.rk.betanalyst.ui.slip.BetSlipStore
@@ -70,7 +69,6 @@ import com.rk.betanalyst.ui.common.SectionHeader
 import com.rk.betanalyst.ui.theme.LocalBetColors
 import androidx.compose.ui.graphics.Color
 import com.rk.betanalyst.ui.common.Bullets
-import com.rk.betanalyst.ui.common.EdgePill
 import com.rk.betanalyst.ui.common.ErrorCard
 import com.rk.betanalyst.ui.common.Fmt
 import com.rk.betanalyst.ui.common.KeyValue
@@ -213,7 +211,7 @@ private fun PartCard(title: String, number: Int? = null, subtitle: String? = nul
     }
 }
 
-/** One-tap "Add to slip" (primary) plus "Track now…" (the original dialog, for editing the description). */
+/** One-tap "Add to bet" (primary) plus "Place bet…" (the original dialog, for editing the description). */
 @Composable
 private fun SlipActions(inSlip: Boolean, onSlip: () -> Unit, onTrack: () -> Unit) {
     Row(
@@ -222,7 +220,7 @@ private fun SlipActions(inSlip: Boolean, onSlip: () -> Unit, onTrack: () -> Unit
         modifier = Modifier.padding(top = 4.dp),
     ) {
         AddToSlipButton(inSlip = inSlip, onClick = onSlip)
-        TextButton(onClick = onTrack) { Text("Track now…") }
+        TextButton(onClick = onTrack) { Text("Place bet…") }
     }
 }
 
@@ -264,7 +262,7 @@ private fun SinglePart(
         if (sel == null) {
             Text("No single passed the rules this time.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            val ev = expectedValue(sel.modelProbability, sel.odds)
+            val gap = Fmt.gapPoints(sel.modelProbability, sel.odds)
             val weak = isWeakPick(sel)
             Text(sel.matchLabel, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
@@ -293,17 +291,13 @@ private fun SinglePart(
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
-                ValuePill(ev)
-                Spacer(Modifier.width(6.dp))
-                EdgePill(sel.edge)
             }
-            BreakEvenLine(sel.modelProbability, sel.odds)
+            GapLine(gap, sel.odds)
             if (weak) {
                 Text(
-                    if ("BELOW_BREAK_EVEN" in flagsOf(sel)) "No single reached break-even; this is the best of the weak options."
-                    else "Below break-even: weak pick.",
+                    "The model's chance is below the chance the bookmaker's price implies.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = LocalBetColors.current.loss,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             ReasonsBlock(sel)
@@ -318,7 +312,7 @@ private fun SinglePart(
             HorizontalDivider(Modifier.padding(vertical = 6.dp))
             Text("Alternatives", style = MaterialTheme.typography.labelLarge)
             set.singleAlternatives.forEach { alt ->
-                val altEv = expectedValue(alt.modelProbability, alt.odds)
+                val altGap = Fmt.gapLabel(alt.modelProbability, alt.odds)
                 Row(
                     Modifier.fillMaxWidth().clickable { onOpenMatch(alt.fixtureId) }.padding(vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -326,7 +320,7 @@ private fun SinglePart(
                     Column(Modifier.weight(1f)) {
                         Text(alt.matchLabel, style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "${alt.pick} · ${Fmt.dateTime(alt.kickoff)}" + (altEv?.let { " · ${Fmt.signedPct(it)} value" } ?: ""),
+                            "${alt.pick} · ${Fmt.dateTime(alt.kickoff)}" + (altGap?.let { " · $it" } ?: ""),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -395,16 +389,12 @@ private fun CombinedRow(b: Builder) {
         Stat(Fmt.pct(b.combinedProbability), "model chance", Modifier.weight(1f), valueColor = probColor(b.combinedProbability))
         Stat(Fmt.oneIn(b.combinedProbability), "hits", Modifier.weight(1f))
     }
-    val ev = builderValue(b)
-    if (ev != null) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ValuePill(ev)
-            Spacer(Modifier.width(8.dp))
-            BreakEvenLine(b.combinedProbability, b.combinedOdds)
-        }
+    val gap = builderGapPoints(b)
+    if (gap != null) {
+        GapLine(gap, b.combinedOdds)
     } else if (b.legs.any { it.odds == null }) {
         Text(
-            "Value unknown: some legs have no bookmaker price.",
+            "Gap unknown: some legs have no bookmaker price.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -504,7 +494,7 @@ private fun TrackDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Track this bet") },
+        title = { Text("Place bet") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -543,7 +533,7 @@ private fun TrackDialog(
                 } else {
                     onConfirm(description.trim(), o, s)
                 }
-            }) { Text("Track") }
+            }) { Text("Place bet") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

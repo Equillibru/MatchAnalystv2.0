@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rk.betanalyst.core.Builder
 import com.rk.betanalyst.core.Selection
+import com.rk.betanalyst.ui.common.NeutralText
 import com.rk.betanalyst.ui.theme.LocalBetColors
 
 // ---------------- text helpers (pure) ----------------
@@ -58,7 +59,7 @@ fun flagText(code: String): String? = when {
     code == "WEAK_FAVOURITE" -> "The favourite is only slightly stronger."
     code == "MISSING_KEY_PLAYERS" -> "Key players are missing."
     code == "AI_ADJ" -> "Probability adjusted by news research."
-    code == "BELOW_BREAK_EVEN" -> "Below break-even — the price is too short for the model's estimate."
+    code == "BELOW_BREAK_EVEN" -> "The model's chance is below the chance the bookmaker's price implies."
     code == "DEAD_RUBBER" -> "Little at stake for at least one team (dead rubber)."
     code == "MOTIVATION_HOME" -> "Home team has extra motivation."
     code == "MOTIVATION_AWAY" -> "Away team has extra motivation."
@@ -146,7 +147,7 @@ fun LinkChips(urls: List<String>) {
 @Composable
 fun ExplainLine(text: String, prefix: String, prefixColor: Color, news: Boolean = false) {
     val bc = LocalBetColors.current
-    val clean = if (news) withoutUrls(text).removePrefix("News:").removePrefix("news:").trim() else withoutUrls(text)
+    val clean = NeutralText.clean(if (news) withoutUrls(text).removePrefix("News:").removePrefix("news:").trim() else withoutUrls(text))
     Column(Modifier.padding(vertical = 2.dp)) {
         Row {
             if (news) {
@@ -221,7 +222,7 @@ fun BuilderRationale(b: Builder, notes: List<String>) {
     if (lines.isEmpty() && newsLegs.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (lines.isNotEmpty()) {
-            Text("Value & rationale", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text("Rationale", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             lines.forEach { ExplainLine(it, "›", MaterialTheme.colorScheme.primary) }
         }
         newsLegs.distinctBy { it.second }.forEach { (_, line) -> ExplainLine(line, "", Color.Unspecified, news = true) }

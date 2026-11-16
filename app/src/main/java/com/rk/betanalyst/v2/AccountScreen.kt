@@ -6,6 +6,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import com.rk.betanalyst.ui.common.oneStop
+import com.rk.betanalyst.ui.common.speak
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -163,26 +167,87 @@ fun AccountScreen() {
 
 @Composable
 private fun FixtureCard(f: FixtureWithForecast, myPhase: MyModelPhase) {
+    val now = remember { System.currentTimeMillis() }
+    val fc = f.forecast
+    val mine = ((myPhase as? MyModelPhase.Ready)?.results?.get(f.id) as? MyModelResult.Ready)?.probs
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("${f.homeName} v ${f.awayName}", style = MaterialTheme.typography.titleSmall)
-            Text("${f.competition} - ${kickoffText(f.kickoffAt)}", style = MaterialTheme.typography.bodySmall)
-            val fc = f.forecast
-            if (fc == null) {
-                Text("No forecast yet.", style = MaterialTheme.typography.bodyMedium)
-            } else {
-                Text("Shared forecast", style = MaterialTheme.typography.labelLarge)
-                Text("The same for everyone. Every bet is priced from this.", style = MaterialTheme.typography.bodySmall)
-                Text("Home ${pct(fc.home)}   Draw ${pct(fc.draw)}   Away ${pct(fc.away)}")
-                Text("Over 2.5 goals ${pct(fc.over25)}   Both teams to score ${pct(fc.bttsYes)}")
-                MyModelRow(fc, myPhase, f.id)
-                Text(MyModelText.UNDER_BOTH, style = MaterialTheme.typography.bodySmall)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = if (fc != null) Modifier.speak(MatchCardText.spoken(f, fc, mine)) else Modifier.oneStop(),
+            ) {
+                Text("${f.competition} - ${kickoffText(f.kickoffAt)}", style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Badge(f.homeName)
+                    Text(f.homeName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
+                    Text("v", style = MaterialTheme.typography.bodyMedium)
+                    Badge(f.awayName)
+                    Text(f.awayName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
+                }
+                // Flag row: data age and time to kickoff (PRD: a flag with every match).
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Flag(MatchCardText.oddsAge(now, f.odds))
+                    Flag(MatchCardText.kickoffIn(now, f.kickoffAt))
+                }
+                if (fc == null) {
+                    Text("No forecast yet.", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    Text("Shared forecast", style = MaterialTheme.typography.labelLarge)
+                    Text("The same for everyone. Every bet is priced from this.", style = MaterialTheme.typography.bodySmall)
+                    ForecastRow(fc.home, fc.draw, fc.away)
+                    Text("Over 2.5 goals ${pct(fc.over25)}   Both teams to score ${pct(fc.bttsYes)}", style = MaterialTheme.typography.bodyMedium)
+                    MatchCardText.homePays(f.odds)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    MyModelRow(fc, myPhase, f.id)
+                    Text(MyModelText.UNDER_BOTH, style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
     }
 }
 
-/** The "My model" row under the shared rows (C27). No Add button, no colour, nothing sent anywhere. */
+/** Placeholder badge: three letters. Real club badges arrive with team image URLs (M6). */
+@Composable
+private fun Badge(name: String) {
+    androidx.compose.material3.Surface(
+        shape = androidx.compose.foundation.shape.CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = Modifier.size(36.dp).clearAndSetSemantics {},
+    ) {
+        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+            Text(MatchCardText.initials(name), style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun Flag(text: String) {
+    if (text.isBlank()) return
+    androidx.compose.material3.Surface(
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    ) { Text(text, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
+}
+
+/** Home / Draw / Away: whole percent over a bar. The same style for the Shared forecast and My model rows. */
+@Composable
+private fun ForecastRow(home: Double?, draw: Double?, away: Double?) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        listOf("Home" to home, "Draw" to draw, "Away" to away).forEach { (label, p) ->
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(pct(p), style = MaterialTheme.typography.titleLarge)
+                Text(label, style = MaterialTheme.typography.bodySmall)
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { (p ?: 0.0).toFloat().coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+/** The "My model" row under the shared row (C27). No Add button, no colour, nothing sent anywhere. */
 @Composable
 private fun MyModelRow(fc: SharedForecast, phase: MyModelPhase, fixtureId: Long) {
     Text(MyModelText.LABEL, style = MaterialTheme.typography.labelLarge)
@@ -197,8 +262,8 @@ private fun MyModelRow(fc: SharedForecast, phase: MyModelPhase, fixtureId: Long)
             MyModelResult.TeamNotMatched -> Text(MyModelText.TEAM_NOT_MATCHED, style = MaterialTheme.typography.bodyMedium)
             is MyModelResult.Ready -> {
                 val p = r.probs
-                Text("Home ${pct(p.home)}   Draw ${pct(p.draw)}   Away ${pct(p.away)}")
-                Text("Over 2.5 goals ${pct(p.over25)}   Both teams to score ${pct(p.bttsYes)}")
+                ForecastRow(p.home, p.draw, p.away)
+                Text("Over 2.5 goals ${pct(p.over25)}   Both teams to score ${pct(p.bttsYes)}", style = MaterialTheme.typography.bodyMedium)
                 if (r.limited) Text(MyModelText.LIMITED, style = MaterialTheme.typography.bodySmall)
                 Text(MyModelText.learnedFrom(phase.learnedFrom), style = MaterialTheme.typography.bodySmall)
                 for (line in MyModelText.disagreements(fc, p)) Text(line, style = MaterialTheme.typography.bodyMedium)

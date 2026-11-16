@@ -81,6 +81,38 @@ object Fmt {
         }
     }
 
+    /**
+     * Gap in whole points between the model's chance and the chance the bookmaker's price implies (1 / odds):
+     * model 62%, odds 2.00 (50%) -> 12. Null unless both are known and the price is real (> 1.0).
+     */
+    fun gapPoints(modelP: Double?, odds: Double?): Int? {
+        if (modelP == null || odds == null || modelP.isNaN() || odds.isNaN() || odds <= 1.0) return null
+        return ((modelP - 1.0 / odds) * 100).roundToInt()
+    }
+
+    /** "Gap: +4 points", "Gap: \u22126 points", "Gap: 0 points", "Gap: +1 point". Neutral wording, no verdict. */
+    fun gapText(points: Int): String {
+        val unit = if (abs(points) == 1) "point" else "points"
+        return when {
+            points > 0 -> "Gap: +$points $unit"
+            points < 0 -> "Gap: \u2212${-points} $unit"
+            else -> "Gap: 0 points"
+        }
+    }
+
+    /** Builder-level: the one-line version used on cards, null when unknown. */
+    fun gapLabel(modelP: Double?, odds: Double?): String? = gapPoints(modelP, odds)?.let { gapText(it) }
+
+    /** "Pays 2.00 for each 1 staked" (builder, S5). */
+    fun pays(odds: Double?): String {
+        if (odds == null || odds.isNaN() || odds.isInfinite()) return "\u2014"
+        return "Pays ${odds(odds)} for each 1 staked"
+    }
+
+    /** What the bookmaker's price implies, in whole percent: odds 2.00 -> "50%". Used only in the help text. */
+    fun impliedPct(odds: Double?): String =
+        if (odds == null || odds.isNaN() || odds <= 1.0) "\u2014" else pct(1.0 / odds)
+
     /** Percent with one decimal: 0.7353 -> "73.5%". */
     fun pct1(p: Double?): String {
         if (p == null || p.isNaN() || p.isInfinite()) return "—"

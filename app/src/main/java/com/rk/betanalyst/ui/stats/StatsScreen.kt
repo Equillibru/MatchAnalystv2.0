@@ -75,7 +75,7 @@ fun StatsScreen(container: AppContainer, onGoTournaments: () -> Unit, onGoBets: 
                             if (ui.bets.pending > 0) {
                                 "You have ${ui.bets.pending} pending. Mark them Won or Lost on the Bets tab and your results appear here."
                             } else {
-                                "Track a bet from Picks, settle it on the Bets tab, and your results appear here."
+                                "Place a bet from Picks, settle it on the Bets tab, and your results appear here."
                             },
                             "Open Bets",
                             onGoBets,
