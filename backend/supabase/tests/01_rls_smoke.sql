@@ -178,7 +178,7 @@ select t.refused('anon cannot call the leaderboard', $$select * from public.get_
 reset role;
 -- The draft had a session flag that opened the ledger to UPDATE and DELETE (review B-3). It must do nothing now.
 select set_config('betanalyst.account_deletion', 'on', true);
-select t.refused('B-3: ledger UPDATE refused with the old deletion flag set', $$update public.ledger_entries set amount = 123456 where idempotency_key = 'stake:b1'$$);
+select t.refused('B-3: ledger UPDATE refused with the old deletion flag set', $$update public.ledger_entries set amount = -1 where idempotency_key = 'stake:b1'$$);
 select t.refused('B-3: ledger DELETE refused with the old deletion flag set', $$delete from public.ledger_entries where idempotency_key = 'stake:b1'$$);
 select t.refused('B-3: corrections UPDATE refused with the old deletion flag set', $$update public.corrections set reason = 'rewritten'$$);
 select t.refused('A3: a tournament bet cannot be deleted', $$delete from public.bets where id = '20000000-0000-0000-0000-000000000001'$$);
