@@ -41,7 +41,8 @@ the flows state them as decided behaviour.
 | Builder | The screen where a user collects one or more legs into one bet. A bet with one leg is a single. |
 | Single-match builder | A bet whose legs all come from the same fixture. |
 | Multi-match builder | A bet whose legs come from two or more fixtures. |
-| Model probability | The chance the shared server model gives an outcome. It is the same for every user (M5). |
+| Model probability | The chance the shared server model gives an outcome. It is the same for every user (M5). Also called the shared forecast. |
+| My model | The v1.3 learning model on this phone. Shown beside the shared forecast, never used for prices, differs per phone (`FORECAST_LABELS.md`). |
 | Implied probability | The chance implied by the bookmaker's odds, with the bookmaker's margin removed. |
 | Gap | Model probability minus implied probability, in percentage points. |
 | Break-even | The chance a pick needs to break even at its odds: 1 divided by the odds. |
@@ -444,8 +445,9 @@ detail.
 
 ### 6.4 Same for everyone (M5)
 
-Odds, fetch times and every probability on this list and on match detail come from the server and
-do not depend on who is signed in. "For you" changes the order of rows and adds an assistant note
+Odds, fetch times and every shared-forecast probability on this list and on match detail come from the server and
+do not depend on who is signed in. The only figure that differs between phones is the labelled "My model" row on match
+detail (section 7.1); the list shows none. "For you" changes the order of rows and adds an assistant note
 under a row; it never changes a number.
 
 ## 7. Match detail (M2, M3, M4, M5)
@@ -461,6 +463,7 @@ and reads everything from the server.
 | Scoreboard header: competition, teams, kickoff, expected goals, ratings, confidence badge, "How to read" | exists | Kept. Adds the odds fetch time and the time the forecast was made. Adds each team's badge above its name, the largest badge size in the app (M6, section 19). The form, injuries and lineups blocks below show the small badge beside each team heading. |
 | Match result: model and market bars, biggest gap called out | exists | Kept. |
 | Markets table (M2) | partly (Over 2.5 and BTTS rows) | Changed. One block per market offered for this fixture: match result, double chance, over/under goals for each offered line, both teams to score, and count markets when offered. Every outcome row shows: model probability, bookmaker odds, implied probability, gap in points, and an "Add" button. Where there is no bookmaker price the row shows the model probability and "Model-priced {odds}" and leaves implied probability and gap empty. |
+| My model row (D1, Option A) | partly: v1.3 showed one blended number | New. Under the shared row of match result, over 2.5 and both teams to score: a labelled "My model" row with a one-line explainer, the gap to the shared forecast, and the missing, weaker or loading states. No "Add" on it. Wording and rules: `FORECAST_LABELS.md`, `COPY.md` C27. |
 | Break-even warning (M4) | exists as `BreakEvenLine` and in the pick cards | Kept with the v1.3 wording (`COPY.md` C4). Shown on every outcome row whose model probability is below 1 divided by its bookmaker odds. |
 | "What the model sees" (reasons) | exists | Kept, fed by the server: recent form and team ratings. |
 | Injuries and lineups (M3) | only as "News:" lines | New block. Lists unavailable players and confirmed lineups when the server has them; otherwise the line "No injury or lineup data for this match yet." Nothing is invented. |
@@ -473,8 +476,8 @@ and reads everything from the server.
 
 Kept from v1.3 with its existing explanations of expected goals, model and market bars, value,
 break-even, confidence and fair price. Added entries: "Model-priced", "Implied probability" and
-"Gap". The v1.3 entry about the learning model's confidence is reworded to refer to the shared
-model.
+"Gap", "Shared forecast" and "My model" (C27). The v1.3 entry about the learning model's confidence is
+reworded to refer to the shared forecast.
 
 ### 7.3 After kickoff
 
@@ -513,7 +516,7 @@ Top to bottom:
    kickoff, market and selection, the leg's model probability
    (B2), its price, and a price source tag: "Bookmaker" or "Model-priced". A remove button on each.
 4. Totals block (B2): combined probability; payout odds; a line saying how the payout odds were
-   formed; the break-even warning when the combined probability is below 1 divided by the payout
+   formed; the line "Priced from the shared forecast." (C27); no My model figure anywhere in the builder; the break-even warning when the combined probability is below 1 divided by the payout
    odds (M4 wording).
 5. Stake field with the assistant's suggested stake as a tappable chip (phase 4) and "Returns
    {amount} if it wins".
@@ -589,7 +592,7 @@ Lost. v2 sends one bet to the server, which checks, prices, records and later se
    reusing the v1.3 slip's rule line, for example "Rule: stake at least 50.00 (50% of your balance)
    until your balance is above 100."
 3. The user taps "Place bet in {tournament}". A confirmation sheet shows the legs, payout odds,
-   stake, possible return, the lock time ("You can cancel until {earliest kickoff}"), and when
+   stake, possible return, "Priced from the shared forecast." (C27), the lock time ("You can cancel until {earliest kickoff}"), and when
    others will see it (`COPY.md` C9: each pick when its match kicks off).
 4. "Confirm" sends the bet. The button shows progress and cannot be tapped twice.
 5. The server replies with one of:
@@ -837,7 +840,7 @@ New. v1.3 shows only the user's own balance per tournament.
 
 Sections: header (name, dates, state: Not started, Running, Ended - settling, Closed); your
 balance and "Your balance over time" chart; Invite card (while not closed); Leaderboard; Rules;
-Prizes; Members; Corrections log (section 12.3).
+Prizes; Members; Corrections log (section 12.3). The Rules section carries one line: "Bets here are priced from the shared forecast." (C27).
 
 ### 11.2 Leaderboard
 

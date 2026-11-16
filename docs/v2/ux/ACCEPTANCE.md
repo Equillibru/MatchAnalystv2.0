@@ -12,6 +12,9 @@ Owner: Product and UX agent. Phase 0 document, revised in phase 1.
 - S2: tournament bets are shown pick by pick, each at its own kickoff; S2.1 to S2.5 and S2.7
   rewritten, new S2.11 to S2.15.
 - S3: tournament bets cannot be copied; S3.4 and S3.8 to S3.11 rewritten, new S3.12.
+- 16 Nov (late): new section FL (shared forecast and My model, FL1 to FL12), M5.1 to M5.4 now say
+  "shared forecast", and A1.11 to A1.16 (Google sign-in with the consent screen in Testing mode,
+  owner steps for adding friends).
 - New "Pilot" section (PL1 to PL13) for phases 1 and 2 on free data.
 - New tag **[after pilot]** on criteria that cannot be met in the pilot. Nothing was deleted for
   the pilot.
@@ -67,6 +70,36 @@ Conventions used below:
   identity document. **[depends OQ-7]**
 - **A1.10** Given no account, then there is no screen on which an email address, a password or
   a sign-in code can be typed.
+
+**Google sign-in while the consent screen is in Testing mode.** The app's Google consent screen
+stays in "Testing" until the owner publishes it. In Testing only Google accounts the owner has
+listed as test users can sign in. Everyone else is stopped by Google, not by the app.
+
+Owner steps, in plain words (do these for each friend before they first open the app):
+
+1. Ask the friend for the exact Gmail or Google account address they use on their phone.
+2. On a computer, open the Google Cloud Console and choose the Bet Analyst project.
+3. Open "Google Auth Platform" (older layout: "APIs and Services", then "OAuth consent screen").
+4. Open "Audience". Check that Publishing status says "Testing".
+5. Under "Test users" press "Add users", type the address, press "Save". Up to 100 can be added.
+6. Tell the friend to wait a couple of minutes, then open the app and tap "Continue with Google".
+7. To remove someone, delete their address from the same list.
+
+- **A1.11** Given a friend's address is on the test-users list, when they tap "Continue with
+  Google" and pick that account, then sign-in completes and the age and terms screen (new account)
+  or the app (returning account) follows. Pass with at least two accounts on two phones.
+- **A1.12** Given an account that is not on the list, when it tries to sign in, then Google shows
+  its own "access blocked" message, the app returns to Welcome and shows the line C22b ("This app
+  is by invitation..."), no account is created (server check), and nothing crashes.
+- **A1.13** Given the owner adds an address after a failed attempt, when the friend tries again
+  within about 5 minutes, then sign-in succeeds with no reinstall.
+- **A1.14** Given the owner removes an address, when that friend next signs in, then Google
+  refuses as in A1.12; their existing bets and balances are unchanged on the server.
+- **A1.15** Given a test user, when the app is left unused for several days (Testing mode can
+  expire Google's session sooner than a published app), then the user is asked to sign in again
+  and, after doing so, finds the same account, bets and balances. **[to confirm in phase 1]**
+- **A1.16** Given the Welcome screen in Testing mode, then it does not say "Google verification",
+  "OAuth" or any other technical term.
 
 ### A2 — Profile: display name, preset avatar, lifetime record
 
@@ -239,6 +272,7 @@ Conventions used below:
 
 ### M5 — Every probability is the same for every user
 
+- **M5.0** Every figure named in M5.1 to M5.4 is the shared forecast. The labelled "My model" row (FL) is the one figure allowed to differ between phones.
 - **M5.1** Given Users A and B with different assistant settings (A: Cautious, favourite league
   set; B: Bold, none), when both open the same fixture's match detail at the same time, then every
   model probability, implied probability, gap and odds figure is identical on both phones.
@@ -907,6 +941,40 @@ M6.5 onward can be tested whatever the feed supplies.
 - **P5.8** Given the reset confirmation, then it states what is cleared and what is not (C17)
   before the user confirms.
   **[after pilot]**
+
+## FL — Shared forecast and My model (decision D1, Option A)
+
+Wording is in `COPY.md` C27; behaviour in `FORECAST_LABELS.md`. The label pair is OQ-40.
+
+- **FL1** Given match detail for a fixture with a shared forecast, then the match result, over 2.5
+  and both teams to score blocks each show a "Shared forecast" row and, below it, a "My model" row,
+  each with its explainer line.
+- **FL2** Given the explainers, then the shared one says bets are priced from it and the My model
+  one says it is not used for prices.
+- **FL3** Given the My model row, then it has no "Add" button and nothing on it adds a leg to the
+  builder.
+- **FL4** Given legs from any market in the builder, then no My model figure appears in the leg
+  list, the totals, the confirmation sheet or "Explain this price", and "Priced from the shared
+  forecast." is shown in the totals block and on the confirmation sheet.
+- **FL5** Given two phones with different learning history, when both open the same fixture, then
+  the shared rows are identical and the My model rows may differ.
+- **FL6** Given a bet placed after viewing a My model figure, then (server check) the stored odds
+  and probabilities equal those the server derives from the shared forecast, and no request from
+  the phone contains a My model figure.
+- **FL7** Given a Romania or Africa Cup fixture, then the My model row shows no percentage and the
+  line "My model does not cover this competition."
+- **FL8** Given a competition the server marks limited, then the My model row shows percentages
+  and the "Limited data here" tag.
+- **FL9** Given My model and the shared forecast differ by 5 points or more on an outcome, then one
+  neutral sentence states the difference in points; given less, then no sentence. The sentence has
+  the same colour and size as the row text and uses none of the words "value", "edge", "bet",
+  "back", "take", "better".
+- **FL10** Given the fixtures list, a member's bet, the leaderboard, the feed or bet detail, then
+  none shows a My model figure.
+- **FL11** Given My model is loading, unavailable, catching up or the app is offline, then the
+  shared rows show normally, and the My model row shows the matching line from C27, in normal
+  text colour with no warning icon.
+- **FL12** Given a fixture with no shared forecast, then no My model row is shown.
 
 ## Pilot (phases 1 and 2, free data)
 

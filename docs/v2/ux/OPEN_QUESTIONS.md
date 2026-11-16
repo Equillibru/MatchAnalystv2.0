@@ -2,6 +2,18 @@
 
 Owner: Product and UX agent. Phase 0 document, revised in phase 1.
 
+**Status after the 22:31 decision (D1, Option A), 16 Nov:**
+
+- Closed: the question of how the on-device model sits beside the server forecast (PRD D1). Answer:
+  side by side, labelled, bets priced from the server.
+- New and open: OQ-40 (label pair, disagreement threshold, whether My model may order "For you").
+- Still open and unchanged: OQ-1x to OQ-39 as listed below. OQ-19 (model accuracy charts) now
+  also asks whether the "My model" screen shows its own accuracy; recommended: no, only "Learned
+  from {n} matches". OQ-32 (badges) and OQ-38 (pilot bets) still block, as before.
+- Sign-in: Google in Testing mode needs the owner to add each friend as a test user
+  (`ACCEPTANCE.md` A1.10 to A1.16). Open item: whether Testing mode's session expiry hurts
+  friends (A1.15, to confirm in phase 1). Publishing the consent screen later removes the list.
+
 **Changed on 16 Nov** (owner decisions of 15 and 16 Nov):
 
 - OQ-5 (lock and cancellation), OQ-6 (email-link sign-in) and OQ-14 (account deletion) are
@@ -407,3 +419,13 @@ settings and the note. Neither touches bets, balances or the lifetime record. "M
 still reports on all bets, because it is a report of facts and not something the assistant
 learned. Reason: the ledger cannot be erased, so "reset" has to mean the assistant stops using
 old history. The owner should confirm that P3 keeps its full history after a reset.
+
+## Raised by decision D1 (16 Nov, 22:31)
+
+### OQ-40 (Medium) — Labels and rules for "Shared forecast" and "My model" (new)
+
+Decide: (a) the label pair (`FORECAST_LABELS.md` section 2; recommended pair 1, the owner's own
+words); (b) the smallest disagreement that gets a sentence (recommended 5 points); (c) whether My
+model may order the "For you" view or feed assistant text (recommended no: it is shown, not
+used); (d) whether a reinstall, which loses learning, gets a warning on the My model screen
+(recommended: one line "Learned from 0 matches" is enough). Documents follow the recommendations.

@@ -11,6 +11,7 @@ Owner: Product and UX agent. Phase 0 document, revised in phase 1.
 - C10: the fixed note under the Sharing switch follows the per-pick rule.
 - C22: email sign-in wording removed (Google only); the account-deletion warning now says plainly
   what stays as "Deleted user", that open bets keep running, and what is deleted.
+- New C27 (Shared forecast and My model) and C22b (not on the list of test users).
 - New C24 (cancelling a bet), C25 (pilot: missing information and the age of odds) and C26
   (leaderboard: stakes not shown yet).
 - C7: the "locked while cancelling" line moved to C24.
@@ -575,6 +576,7 @@ With a prize:
 | Welcome line under the app name | `Football predictions and virtual-money tournaments with friends.` |
 | Welcome button | `Continue with Google` |
 | Google sign-in failed | `Could not sign in with Google. Try again.` |
+| Account not on the test-users list (C22b) | `This app is by invitation. Ask the person who invited you to add your Google account, then try again.` |
 | Upgrade notice from v1.3 | `Bet Analyst now runs as a shared service. Matches, predictions and tournaments come from the server, so the app no longer needs your API keys. The keys stored on this phone have been deleted. Scheduled scans and their alerts are gone.` |
 | Delete account, heading | `Delete your account` |
 | Delete account, what stays (shown first) | `Your bets in tournaments stay. Other members will still see your picks, stakes, results and your place on the leaderboard, under the name "Deleted user" instead of yours. They stay because other members' standings depend on them.` |
@@ -686,3 +688,30 @@ Second line on your own row, when you have such bets:
 
 Open-bets figure on a row (one / several): `1 open bet` · `{n} open bets`
 
+
+## C27 — Shared forecast and My model (D1, Option A)
+
+Labels follow pair 1 of `FORECAST_LABELS.md` (OQ-40). If another pair is chosen, replace the label text only.
+
+| Place | Wording |
+| --- | --- |
+| Shared row label | `Shared forecast` |
+| Shared explainer | `The same for everyone. Every bet is priced from this.` |
+| My model row label | `My model` |
+| My model explainer | `Learns on this phone from finished matches. Not used for prices.` |
+| Under both rows | `Bets are priced from the shared forecast.` |
+| Disagreement, higher / lower | `My model is {n} points higher than the shared forecast for {outcome}.` · `My model is {n} points lower than the shared forecast for {outcome}.` |
+| Builder totals, confirmation sheet | `Priced from the shared forecast.` |
+| Tournament Rules | `Bets here are priced from the shared forecast.` |
+| Not covered | `My model does not cover this competition.` |
+| Limited data | `Limited data here. Treat as rough.` |
+| Team not matched | `My model could not match one of these teams.` |
+| Catching up | `My model is catching up on {n} finished matches.` |
+| Learned from | `Learned from {n} matches.` |
+| Not available | `My model is not available right now.` |
+| No forecast yet | `No forecast yet.` |
+| Nothing learned | `Nothing learned yet. This phone learns as matches finish.` |
+| How to read, Shared forecast | `The app's estimate of the chance of each outcome. It is the same for every player and is what bets are priced from. It is an estimate, not a promise.` |
+| How to read, My model | `A second estimate made on your phone from the results it has seen. It differs from phone to phone and is never used to price a bet.` |
+
+Never used near either forecast: "value", "edge", "bet on", "back", "take", "better", "right", "wrong", arrows, or colour that signals good or bad.
