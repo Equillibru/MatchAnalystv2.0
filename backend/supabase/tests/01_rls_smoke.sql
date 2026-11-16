@@ -174,16 +174,37 @@ select t.refused('anon cannot read fixtures', $$select 1 from public.fixtures$$)
 select t.refused('anon cannot read bets', $$select 1 from public.bets$$);
 select t.refused('anon cannot call the leaderboard', $$select * from public.get_leaderboard('10000000-0000-0000-0000-000000000001')$$);
 
--- ---- account deletion (A3) as the server ------------------------------------------------------
+-- ---- account deletion (A3, decision of 15 Nov) as the server -----------------------------------
 reset role;
-select t.refused('deleting a user without the flag is stopped by the ledger guard', $$delete from auth.users where id = '00000000-0000-0000-0000-00000000000a'$$);
+-- The draft had a session flag that opened the ledger to UPDATE and DELETE (review B-3). It must do nothing now.
 select set_config('betanalyst.account_deletion', 'on', true);
-delete from auth.users where id = '00000000-0000-0000-0000-00000000000a';
-select set_config('betanalyst.account_deletion', 'off', true);
-select t.eq('A3: profile gone', (select count(*) from public.profiles where id = '00000000-0000-0000-0000-00000000000a'), 0);
-select t.eq('A3: bets gone', (select count(*) from public.bets), 0);
-select t.eq('A3: ledger rows of A gone, B kept', (select count(*) from public.ledger_entries), 1);
-select t.eq('A3: tournament survives without creator', (select count(*) from public.tournaments where creator_id is null), 2);
+select t.refused('B-3: ledger UPDATE refused with the old deletion flag set', $$update public.ledger_entries set amount = 123456 where idempotency_key = 'stake:b1'$$);
+select t.refused('B-3: ledger DELETE refused with the old deletion flag set', $$delete from public.ledger_entries where idempotency_key = 'stake:b1'$$);
+select t.refused('B-3: corrections UPDATE refused with the old deletion flag set', $$update public.corrections set reason = 'rewritten'$$);
+select t.refused('A3: a tournament bet cannot be deleted', $$delete from public.bets where id = '20000000-0000-0000-0000-000000000001'$$);
+delete from auth.users where id = '00000000-0000-0000-0000-00000000000a';   -- A: creator of both tournaments
+delete from auth.users where id = '00000000-0000-0000-0000-00000000000d';   -- D: never in a tournament
+select t.eq('A3: A''s profile is kept as an anonymous placeholder', (select count(*) from public.profiles where id = '00000000-0000-0000-0000-00000000000a' and display_name = 'Deleted user' and avatar_id = 1 and deleted_at is not null), 1);
+select t.eq('A3: A''s switches and confirmations are gone', (select count(*) from public.profile_settings where user_id = '00000000-0000-0000-0000-00000000000a'), 0);
+select t.eq('A3: A''s assistant settings are gone', (select count(*) from public.assistant_settings where user_id = '00000000-0000-0000-0000-00000000000a'), 0);
+select t.eq('A3: A''s practice bets are gone', (select count(*) from public.bets where tournament_id is null), 0);
+select t.eq('A3: A''s tournament bets are kept', (select count(*) from public.bets where user_id = '00000000-0000-0000-0000-00000000000a' and tournament_id is not null), 2);
+select t.eq('A3: their legs are kept', (select count(*) from public.bet_legs), 2);
+select t.eq('A3: every ledger row is kept', (select count(*) from public.ledger_entries), 4);
+select t.eq('A3: the correction is kept', (select count(*) from public.corrections), 1);
+select t.eq('A3: A''s shares are gone', (select count(*) from public.shares), 0);
+select t.eq('A3: blocks involving A are gone', (select count(*) from public.blocks), 0);
+select t.eq('A3: memberships are kept', (select count(*) from public.tournament_members where user_id = '00000000-0000-0000-0000-00000000000a'), 2);
+select t.eq('A3: both tournaments carry on', (select count(*) from public.tournaments where status = 'open'), 2);
+select t.eq('A3: a user who was never in a tournament is removed entirely', (select count(*) from public.profiles where id = '00000000-0000-0000-0000-00000000000d'), 0);
+select t.refused('A3: a live user cannot call themselves Deleted user', $$update public.profiles set display_name = 'deleted User' where id = '00000000-0000-0000-0000-00000000000b'$$);
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select t.eq('A3: B''s leaderboard still has two rows', (select count(*) from public.get_leaderboard('10000000-0000-0000-0000-000000000001')), 2);
+select t.eq('A3: A is shown as Deleted user with the same balance', (select balance from public.get_leaderboard('10000000-0000-0000-0000-000000000001') where display_name = 'Deleted user' and is_deleted)::bigint, 900);
+select t.eq('A3: B still sees A''s kicked-off tournament bet', (select count(*) from public.bets where id = '20000000-0000-0000-0000-000000000002'), 1);
+select t.refused('A3: a client cannot call erase_user', $$select public.erase_user('00000000-0000-0000-0000-00000000000b')$$);
+reset role;
 
 select 'ALL CHECKS PASSED: ' || count(*) || ' checks' as result from t.passed;
 rollback;

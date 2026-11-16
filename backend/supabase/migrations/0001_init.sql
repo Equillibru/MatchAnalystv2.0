@@ -63,14 +63,20 @@ insert into public.app_config default values;
 -- Accounts and profiles (A1, A2, A4, S4)
 -- ---------------------------------------------------------------------------------------------
 create table public.profiles (
-  id            uuid primary key references auth.users (id) on delete cascade,
+  id            uuid primary key,
   display_name  text not null check (char_length(btrim(display_name)) between 2 and 24),
   avatar_id     smallint not null default 1 check (avatar_id between 1 and 64),
-  created_at    timestamptz not null default now()
+  created_at    timestamptz not null default now(),
+  deleted_at    timestamptz,
+  check (deleted_at is not null or lower(btrim(display_name)) <> 'deleted user')
 );
 comment on table public.profiles is
-  'A2: the part of a profile other people may see — display name and preset avatar id (no uploads). '
-  'A3: deleted with the account (cascade from auth.users). The lifetime record is computed, not stored.';
+  'A2: the part of a profile other people may see — display name and preset avatar id (no uploads). id equals '
+  'the auth.users id but is deliberately NOT a foreign key with cascade. A3 (decision of 15 Nov): when an account '
+  'is deleted, erase_user removes this row unless the user was ever in a tournament; then the row stays as an '
+  'anonymous placeholder (display_name ''Deleted user'', avatar 1, deleted_at set) so that kept tournament bets and '
+  'ledger rows still point at something, without any of them being updated. A live user cannot take the name '
+  '''Deleted user''. The lifetime record is computed, not stored.';
 
 create table public.profile_settings (
   user_id            uuid primary key references public.profiles (id) on delete cascade,
@@ -416,7 +422,7 @@ create table public.corrections (
   id                      bigint generated always as identity primary key,
   tournament_id           uuid not null references public.tournaments (id) on delete cascade,
   bet_id                  uuid not null references public.bets (id) on delete cascade,
-  actor_id                uuid references public.profiles (id) on delete set null,
+  actor_id                uuid references public.profiles (id),
   action                  public.correction_action not null,
   reason                  text not null check (char_length(btrim(reason)) between 3 and 280),
   previous_settlement_id  bigint references public.settlements (id) on delete set null,
@@ -452,8 +458,9 @@ create table public.ledger_entries (
 );
 comment on table public.ledger_entries is
   'T3: the append-only ledger. A balance is never stored; it is the sum of a member''s entries in a tournament. '
-  'Clients have no write privilege and no write policy; a trigger refuses UPDATE and TRUNCATE for every role, and '
-  'DELETE except as part of account deletion (A3). idempotency_key (for example stake:<bet id>, '
+  'Clients have no write privilege and no write policy; a trigger refuses UPDATE, DELETE and TRUNCATE for every '
+  'role, with no exception: account deletion (A3) keeps these rows and anonymises the profile they point at, and a '
+  'cancelled bet (T4) gets a compensating stake_refund row. idempotency_key (for example stake:<bet id>, '
   'payout:<settlement id>) makes every server write repeatable without double counting (T5). '
   'Practice bets never produce ledger rows.';
 create index ledger_member_idx on public.ledger_entries (tournament_id, user_id);
@@ -687,29 +694,96 @@ create trigger on_auth_user_created after insert on auth.users
 create function private.forbid_change() returns trigger
 language plpgsql set search_path = '' as $$
 begin
-  -- DELETE is allowed only while an account is being deleted (A3); the delete_account server
-  -- function sets this flag for its own transaction with set_config(..., true).
-  -- (UPDATE is let through under the same flag because deleting a profile sets references such as
-  -- corrections.actor_id to null.)
-  if coalesce(current_setting('betanalyst.account_deletion', true), '') = 'on' then
-    if tg_op = 'DELETE' then return old; end if;
-    if tg_op = 'UPDATE' then return new; end if;
-  end if;
   raise exception '% is append-only: % is not allowed', tg_table_name, tg_op
     using errcode = 'restrict_violation';
 end;
 $$;
 comment on function private.forbid_change() is
-  'T3, T5, T7: keeps the ledger, settlements and corrections append-only for every role, including the server.';
+  'T3, T7: keeps the ledger and the corrections log append-only for every role, including the server. There is no '
+  'flag or setting that switches it off (review B-3).';
+
+create function private.forbid_settlement_change() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  -- The only delete let through is the cascade from a bet that is already gone, and only practice
+  -- bets can be deleted at all (private.forbid_tournament_bet_delete).
+  if tg_op = 'DELETE' and not exists (select 1 from public.bets b where b.id = old.bet_id) then
+    return old;
+  end if;
+  raise exception '% is append-only: % is not allowed', tg_table_name, tg_op
+    using errcode = 'restrict_violation';
+end;
+$$;
+comment on function private.forbid_settlement_change() is
+  'T5: settlements are never updated. A settlement row disappears only together with a deleted practice bet (A3).';
+
+create function private.forbid_tournament_bet_delete() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if old.tournament_id is not null then
+    raise exception 'a tournament bet is never deleted' using errcode = 'restrict_violation';
+  end if;
+  return old;
+end;
+$$;
+comment on function private.forbid_tournament_bet_delete() is
+  'A3, T3: tournament bets are kept for good (anonymised when their owner leaves). Only practice bets can be deleted.';
 
 create trigger ledger_entries_append_only before update or delete on public.ledger_entries
   for each row execute function private.forbid_change();
 create trigger ledger_entries_no_truncate before truncate on public.ledger_entries
   for each statement execute function private.forbid_change();
 create trigger settlements_append_only before update or delete on public.settlements
-  for each row execute function private.forbid_change();
+  for each row execute function private.forbid_settlement_change();
 create trigger corrections_append_only before update or delete on public.corrections
   for each row execute function private.forbid_change();
+create trigger bets_keep_tournament_bets before delete on public.bets
+  for each row execute function private.forbid_tournament_bet_delete();
+
+-- Account deletion (A3, decision of 15 Nov)
+create function public.erase_user(p_user_id uuid) returns text
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from public.profiles p where p.id = p_user_id) then
+    return 'not_found';
+  end if;
+  delete from public.shares where user_id = p_user_id;
+  delete from public.blocks where blocker_id = p_user_id or blocked_id = p_user_id;
+  delete from public.reports where reporter_id = p_user_id or reported_user_id = p_user_id;
+  delete from public.assistant_profiles where user_id = p_user_id;
+  delete from public.assistant_settings where user_id = p_user_id;
+  delete from public.trophies where user_id = p_user_id;
+  delete from public.admins where user_id = p_user_id;
+  delete from public.bets where user_id = p_user_id and tournament_id is null;   -- practice bets, legs, settlements
+  delete from public.profile_settings where user_id = p_user_id;
+  if exists (select 1 from public.tournament_members m where m.user_id = p_user_id) then
+    update public.profiles set display_name = 'Deleted user', avatar_id = 1, deleted_at = now()
+    where id = p_user_id and deleted_at is null;
+    return 'anonymised';
+  end if;
+  delete from public.profiles where id = p_user_id;
+  return 'deleted';
+end;
+$$;
+comment on function public.erase_user(uuid) is
+  'A3 (decision of 15 Nov): removes a user''s personal data in one transaction — shares, blocks (both directions), '
+  'reports by and about them, assistant settings and learned profile, trophies, practice bets, switches and '
+  'confirmations. Tournament memberships, tournament bets, their settlements, corrections and every ledger row are '
+  'KEPT untouched; the profile row they point at is blanked to ''Deleted user''. A user who was never in a '
+  'tournament is removed entirely. Safe to repeat. Server only; it also runs automatically when the auth.users '
+  'row is deleted.';
+
+create function private.handle_user_deleted() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.erase_user(old.id);
+  return old;
+end;
+$$;
+comment on function private.handle_user_deleted() is
+  'A3: whichever way a sign-in account is removed (server function, dashboard), the same erasure runs.';
+create trigger on_auth_user_deleted after delete on auth.users
+  for each row execute function private.handle_user_deleted();
 
 create function private.freeze_tournament_rules() returns trigger
 language plpgsql set search_path = '' as $$
@@ -816,6 +890,7 @@ returns table (
   user_id        uuid,
   display_name   text,
   avatar_id      smallint,
+  is_deleted     boolean,
   balance        numeric,
   open_bets      bigint,
   settled_bets   bigint,
@@ -851,7 +926,7 @@ language sql stable security definer set search_path = '' as $$
     from tb group by tb.user_id
   ),
   rows as (
-    select m.user_id, p.display_name, p.avatar_id,
+    select m.user_id, p.display_name, p.avatar_id, p.deleted_at is not null as is_deleted,
            coalesce(bal.balance, 0)::numeric(14,2) as balance,
            coalesce(st.open_bets, 0) as open_bets,
            coalesce(st.settled_bets, 0) as settled_bets, coalesce(st.won_bets, 0) as won_bets,
@@ -865,7 +940,7 @@ language sql stable security definer set search_path = '' as $$
     cross join allowed
     where m.tournament_id = p_tournament_id and allowed.ok
   )
-  select rank() over (order by r.balance desc), r.user_id, r.display_name, r.avatar_id, r.balance, r.open_bets,
+  select rank() over (order by r.balance desc), r.user_id, r.display_name, r.avatar_id, r.is_deleted, r.balance, r.open_bets,
          r.settled_bets, r.won_bets, r.hit_rate, r.staked, r.returned, r.return_pct
   from rows r
   order by 1, r.return_pct desc nulls last, r.display_name;
@@ -875,7 +950,8 @@ comment on function public.get_leaderboard(uuid) is
   'balance is the "locked" balance: the ledger sum without the stakes (and refunds) of bets no leg of which has '
   'kicked off, so a hidden stake cannot be read or worked out from it; the stake comes off at the first kickoff, '
   'the moment the bet locks. open_bets is the only thing shown about hidden bets: how many a member has. A member''s '
-  'own spendable balance, open stakes deducted, is in my_balances. Ties are ordered by return, then name.';
+  'own spendable balance, open stakes deducted, is in my_balances. Ties are ordered by return, then name. '
+  'A3: a deleted member stays on the board as ''Deleted user'' with is_deleted true.';
 
 create function public.get_visible_bets(p_tournament_id uuid default null, p_bet_ids uuid[] default null)
 returns table (
@@ -937,6 +1013,8 @@ grant execute on function
   private.can_see_leg(uuid, bigint, timestamptz, public.leg_result)
   to authenticated;
 grant execute on function public.get_leaderboard(uuid), public.get_visible_bets(uuid, uuid[]) to authenticated;
+revoke all on function public.erase_user(uuid) from public, anon, authenticated;
+grant execute on function public.erase_user(uuid) to service_role;
 
 -- read-only for the app
 grant select on
