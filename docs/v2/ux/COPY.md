@@ -715,3 +715,6 @@ Labels follow pair 1 of `FORECAST_LABELS.md` (OQ-40). If another pair is chosen,
 | How to read, My model | `A second estimate made on your phone from the results it has seen. It differs from phone to phone and is never used to price a bet.` |
 
 Never used near either forecast: "value", "edge", "bet on", "back", "take", "better", "right", "wrong", arrows, or colour that signals good or bad.
+
+### C27 addition (17 Nov, PM)
+"My model is not available for this match." is approved as the fallback when mapping fails.
