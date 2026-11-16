@@ -42,10 +42,16 @@ No phase starts until the previous gate is passed on the owner's phone.
 
 ## Project manager backlog
 
-- [ ] Phase 0 gate (changed 16 Nov, pilot on free data): the owner installs the automated build over the app on the phone and confirms data is kept. Build 43847881886 on main is green and signed with the fixed key. The API-Football data check is deferred to the subscription decision at the end of phase 2; the pilot's competitions are those v1.3 already serves from free sources.
-- [x] Signing: secret `DEBUG_KEYSTORE_BASE64` added by the owner 16 Nov; workflow installs it before the build.
-- [ ] Backend fixes before phase 2 (REVIEW_P0.md B-1, B-2, B-3) and the 15 Nov decisions in PRD.md.
-- [ ] Bring UX, Backend and QA documents in line with the 15 Nov decisions.
-- [ ] Requested by the owner on 15 Nov: at the next usage-limit reset, write a comprehensive handover
-      document (`docs/v2/HANDOVER.md`) so another AI agent can pick the work up where it stopped.
-- [ ] Phase 1 runs with at most two agents at a time (usage limits).
+State on 16 Nov 2026. See `HANDOVER.md` for the full picture.
+
+- [x] Phase 0 gate passed 16 Nov: `main` builds green, the automated APK is signed with the owner's
+      key, and the owner installed it over his app with his data intact.
+- [x] Handover document written: `docs/v2/HANDOVER.md`. Keep it current at every gate.
+- [ ] Phase 1, round 1 (two agents): Backend fixes B-1, B-2, B-3 and the 15 Nov decisions in schema,
+      tests and contract; Product and UX brings `ux/` in line with the 15 and 16 Nov decisions.
+- [ ] Phase 1, round 2: Backend and Model agree the scoreline grid and forecast shapes; Model plans the
+      pilot's free-data server job (competitions, request budget); QA updates test plan and threat model.
+- [ ] Owner: free Supabase project, Google sign-in, repository secrets (steps to be given when needed).
+- [ ] Phase 1, round 3: deploy schema; server model job; app signs in and reads from the server.
+- [ ] End of phase 2: subscription decision and the API-Football data check.
+- Phase 1 runs with at most two agents at a time (usage limits).
