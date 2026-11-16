@@ -1,85 +1,136 @@
-# Backend — phase 0 handoff
+# Backend — handoff (phase 1, first task)
 
-Branch `v2/p0-backend-schema`. Draft for review; nothing is deployed and no Supabase project exists.
+Branch `v2/p1-backend-fixes`, from `main` at `4c487b4`. Draft for review; nothing is deployed and
+no Supabase project exists. This replaces the phase 0 handoff.
+
+**Changed on 16 Nov**
+
+- Schema, tests and documents brought in line with the owner's decisions of 15 Nov
+  (Google sign-in only; cancel before kickoff; leg-by-leg reveal; count only before kickoff;
+  deleted users anonymised) and review findings B-1, B-2, B-3 fixed. Also B-4, B-7 and D-5.
+- `0001_init.sql` was edited in place (nothing is deployed), not followed by a second migration.
+- New test file `02_decisions_15nov.sql`; `01_rls_smoke.sql` updated.
+- The owner questions the decisions answered were removed from the list below; three new ones added.
 
 ## What was done
 
-| File | Content |
+| File | Change |
 | --- | --- |
-| `backend/supabase/migrations/0001_init.sql` | First schema: 28 tables, 2 views, 31 row-level security policies, helper functions, triggers, grants. Every table and policy carries a comment with its requirement id. |
-| `backend/supabase/tests/00_local_supabase_stub.sql` | Local testing only: stand-ins for the Supabase roles, `auth.users` and `auth.uid()`. |
-| `backend/supabase/tests/01_rls_smoke.sql` | 68 checks of the access rules and guards, run locally. |
-| `docs/v2/backend/API_CONTRACT.md` | Reads, direct writes, 17 server functions with request, response and error shapes, and the scheduled jobs. |
-| `docs/v2/backend/SCHEMA.md` | Schema explained, reasoning for the access rules, balance derivation, idempotent settlement, v1.3 import mapping. |
-| `docs/v2/backend/FREE_TIER.md` | Supabase free-tier limits with source URLs and what they mean for the plan. |
+| `backend/supabase/migrations/0001_init.sql` | Still 28 tables, 2 views, 31 policies. New functions: `private.leg_started`, `bet_started`, `bet_visibility`, `can_see_leg`, `is_blocked_with`; `public.get_visible_bets`, `cancel_bet`, `erase_user`. Rewritten: `get_leaderboard`, the append-only triggers, the policies on `bets`, `bet_legs`, `settlements`, `shares`. New: bet status `cancelled`, `bets.cancelled_at`, ledger type `stake_refund`, `profiles.deleted_at`, a trigger on `auth.users` deletion, a guard against deleting tournament bets. |
+| `backend/supabase/tests/01_rls_smoke.sql` | Leaderboard and account-deletion checks rewritten for the new rules: 86 checks. |
+| `backend/supabase/tests/02_decisions_15nov.sql` | New: 73 checks for the points below. Does not stop at the first failure, so it can be run against the old draft to count what it catches. |
+| `docs/v2/backend/API_CONTRACT.md`, `SCHEMA.md`, `FREE_TIER.md` | Updated; each has a "Changed on 16 Nov" list at the top. |
 
-Owner decisions of 13 Nov are reflected: `teams.image_url` returned with every team (M6); the
-sharing switch stops feed posts and links only; practice bets have no ledger entries and are out
-of the lifetime record; prizes are titles awarded as trophies with no balance credit; copy
-returns a `nothing_to_copy` result when every leg has kicked off.
+The rules, one line each (detail in `API_CONTRACT.md` section 1 and `SCHEMA.md` section 2):
+
+1. **Hidden bets and the leaderboard (B-1).** Until a bet's first leg kicks off, others can read
+   nothing of it; the leaderboard gives a count (`open_bets`) and a balance that leaves out the
+   stakes of open bets, the same for every viewer. A member's spendable balance is `my_balances`.
+2. **Reveal (B-2).** Each leg is readable from its own fixture's kickoff by the database clock.
+   From the first kickoff others also get the stake, the status and the number of hidden legs;
+   combined odds, description, payout, placement time and settlements only when every leg has
+   kicked off. A postponed or cancelled fixture has not kicked off.
+3. **Deletion (B-3, A3).** The ledger and corrections refuse every UPDATE and DELETE with no
+   exception. Deleting an account removes the personal rows and leaves tournament bets,
+   settlements and ledger rows untouched, pointing at a profile blanked to "Deleted user".
+4. **Cancel (T4).** `cancel_bet`: owner only, until the first leg kicks off; a `stake_refund`
+   ledger row returns the stake. The same test decides "can cancel", "hidden" and "off the leaderboard".
+5. **Sign-in (A1).** Google only. The documents no longer assume email links.
 
 ## What was verified, and how
 
-- **The migration loads.** Loaded into a throwaway local PostgreSQL 16.15 with
-  `psql -v ON_ERROR_STOP=1`, after the stub file. Result: no errors.
-- **Coverage counts** read from the catalog after loading: 28 tables, 0 without row-level
-  security, 0 without a comment; 31 policies, 0 without a comment.
-- **Access rules behave as intended on plain Postgres.** `01_rls_smoke.sql` passed 68 of 68
-  checks. It switches to the `authenticated` role with a user id in `request.jwt.claim.sub` and
-  checks, among others: a member cannot see another member's tournament bet or its legs before
-  kickoff and can after; an unshared practice bet is private; a feed-shared bet is visible to
-  people sharing a tournament and not to an outsider; a block removes it; turning sharing off
-  removes it but leaves the tournament bet visible; a non-member sees no tournament, member,
-  prize, correction, bet, leg or share rows and an empty leaderboard; a user cannot insert,
-  update or delete ledger rows, insert or edit a bet, create a tournament, set their own age
-  confirmation, or edit someone else's profile; the server itself cannot update, delete or
-  truncate the ledger; tournament rules and forecasts are frozen; a duplicate idempotency key is
-  refused; the balance view and leaderboard give the expected sums; a not-signed-in caller is
-  refused; account deletion removes the user's rows and leaves others'.
-  The test caught one real defect (account deletion failed on the corrections log), now fixed.
+All on a throwaway local PostgreSQL 16.15 (cluster under `/tmp/backend-scratch`), loaded with the
+stub of Supabase's roles and `auth` schema, on 16 Nov:
 
-Reproduce: `psql -v ON_ERROR_STOP=1 -f backend/supabase/tests/00_local_supabase_stub.sql -f backend/supabase/migrations/0001_init.sql -f backend/supabase/tests/01_rls_smoke.sql`
-against an empty database; the last line is `ALL CHECKS PASSED: 68 checks`.
+```
+psql -v ON_ERROR_STOP=1 -f backend/supabase/tests/00_local_supabase_stub.sql \
+     -f backend/supabase/migrations/0001_init.sql \
+     -f backend/supabase/tests/01_rls_smoke.sql -f backend/supabase/tests/02_decisions_15nov.sql
+```
+
+| Run | Observed |
+| --- | --- |
+| Stub + new migration | Loads with no error. Catalog: 28 tables, 0 without row-level security, 0 without a comment; 2 views; 31 policies; 0 functions without a comment |
+| `01_rls_smoke.sql` on the new migration | `ALL CHECKS PASSED: 86 checks` |
+| `02_decisions_15nov.sql` on the new migration | `RESULT: passed 73, failed 0` |
+| `02_decisions_15nov.sql` on the phase 0 migration (`4c487b4`) | `RESULT: passed 23, failed 50` |
+| `01_rls_smoke.sql` (new) on the phase 0 migration | Stops at its first changed check: leaderboard shows 800, wanted 900 |
+| Phase 0 `01_rls_smoke.sql` on the phase 0 migration, before any change | `ALL CHECKS PASSED: 68 checks` (baseline reproduced) |
+
+What `02` checks, as member B looking at member A unless said otherwise:
+
+- **Hidden stake:** everything B can read (every table and view B has SELECT on, plus
+  `get_leaderboard` and `get_visible_bets`) is reduced to one checksum, in two worlds that differ
+  only in A's hidden stake, 250 or 400. The checksums are equal, for B and for C (feed audience).
+  A control shows A's own checksum does differ. On the old schema this check fails.
+- **The kickoff moment:** a two-leg bet with kickoffs an hour and two days ahead. With the first
+  kickoff one microsecond in the future B reads no leg and the stake is off the board; with it
+  equal to `now()` B reads leg 1 only, not leg 2, not the bet row, not the settlement; the summary
+  says stake 250, 1 leg hidden, odds null; the board drops by 250. At the second kickoff B reads
+  both legs and the bet row with combined odds.
+- **Postponed:** status `postponed` with a past kickoff time stays hidden and off the board;
+  voided by settlement it is revealed; rescheduled and kicked off it is revealed and deducted.
+- **Cancel:** refused after the first kickoff, for someone else's bet, and once a leg has a
+  result; allowed before, with one `stake_refund` row and the `stake` row untouched; a second call
+  refunds nothing; a cancelled bet never becomes visible to others.
+- **Deletion:** with the old flag set, UPDATE and DELETE on the ledger and settlements are
+  refused; after deleting A (a creator with history) the ledger, A's tournament bets and their
+  settlement have the same checksum as before; profile shows "Deleted user"; practice bet, share,
+  settings, assistant data, reports and blocks are gone; B's leaderboard keeps the row.
 
 ## What is not verified
 
-- **Nothing was run on Supabase.** The stub imitates only the three roles, `auth.users (id)` and
-  `auth.uid()`. Real token handling, the data API, Supabase's default grants, the real
-  `auth.users` trigger permissions and the `service_role` behaviour are untested.
-- The smoke test did **not** exercise: time passing (a bet becoming visible at the moment of
-  kickoff — it used one fixture in the future and one in the past); a postponed fixture; link
-  shares; invites; trophies; reports; assistant tables; the `current_forecasts` view;
-  concurrency (two bets at once); performance.
-- **No server function exists yet.** Place bet, pricing, settlement, close, copy and the rest are
-  contract text only. The balance check, staking rule, kickoff lock on placement and idempotent
-  settlement are designed, not implemented or tested.
-- Free-tier items marked unverified in `FREE_TIER.md`: Cron on a free project, behaviour above
-  500,000 function calls, restore window of a paused project (1 year or 90 days), whether
-  scheduled jobs count as activity, CPU time of builder pricing, the size estimates.
-- No lint or parser other than Postgres itself was run (pglast and sqlglot were not installed,
-  since a real Postgres was available).
+- **Nothing was run on Supabase.** Plain PostgreSQL with a stub is not Supabase. Untested: real
+  tokens and `auth.uid()`, the data API and which schemas it exposes (the `private` helpers must
+  stay unexposed), Supabase's default grants, whether triggers on the real `auth.users` are
+  permitted and fire when an account is deleted through the admin interface, whether a deleted
+  account's id can be issued again, how the data API turns `cancel_bet`'s errors into HTTP statuses,
+  realtime.
+- **Time was imitated, not waited for.** The tests move `kickoff_at` relative to `now()` inside
+  one transaction. No test let a real clock cross a kickoff, and none ran two sessions at once.
+- **Concurrency:** `cancel_bet` takes the per-member lock that `place_bet` is meant to take, but
+  `place_bet` does not exist, so the pair was never raced. A cancel racing a kickoff was not tested.
+- **The "nothing B can read" proof covers the database only**: tables, views and the two read
+  functions. It says nothing about server functions that are still contract text (`list_feed`,
+  `get_shared_bet`, `copy_bet`, `get_profile`), which must apply the same rules when written.
+  It also compares two stakes of one hidden bet; it does not show that the *existence* of a bet is
+  hidden, which it is not (the count is shown by decision).
+- **Still no server function** for place, price, settle, close, share, copy, correct or report.
+  Review B-8 stands. `delete_account` exists only as the database half (`erase_user`).
+- Not exercised: link shares, invites, trophies at close, v1.3 import, performance.
+- Review B-5 (row ids show how much activity there was) and B-6 (a postponement the feed has not
+  reported yet reveals at the old time) are not fixed; both low.
+- Free-tier items marked unverified in `FREE_TIER.md` are unchanged.
 
 ## Open questions
 
-For the owner (via the project manager):
+For the owner (via the project manager). New since the decisions of 15 Nov:
 
-1. **Email-link sign-in (A1) cannot work on Supabase's built-in email** (team members only,
-   2 an hour). Add an email provider by SMTP, or go with Google sign-in only?
-2. **Which kickoff reveals a multi-match tournament bet?** Draft: the first. From then all its
-   legs are visible, including matches not yet started.
-3. **Do blocks hide tournament bets?** Draft: no — blocks act on the feed and links; inside a
-   shared tournament bets stay visible from kickoff.
-4. **Account deletion removes the user's bets and ledger rows from tournaments**, so they vanish
-   from leaderboards, and a tournament whose creator leaves has nobody who can make corrections.
-   Acceptable, or keep anonymised rows / pass the creator role on?
-5. **May the creator correct their own bet?** Draft: yes, logged and visible like any other.
-6. **Can a bet be cancelled before kickoff?** Draft: no; a placed bet is final.
-7. **Odds cap "500 to 1"** is stored as decimal odds 500. Confirm (fractional 500/1 would be 501).
-8. Can people join after a tournament has started? Draft: yes, until `ends_at`, with the full
+1. **Leaderboard balance while a bet is hidden.** Implemented: everyone, the bettor included,
+   sees the balance without open stakes, and the bettor's spendable balance is shown separately.
+   The alternative is to hide open stakes from other members only, which gives each member a
+   slightly different board. Confirm the first.
+2. **What appears at the first kickoff of a multi-match bet.** Implemented: the kicked-off legs,
+   the stake and "n more legs hidden"; combined odds and potential payout only at the last
+   kickoff. Confirm, in particular that showing the stake then is wanted.
+3. **A tournament whose creator deletes their account.** Implemented: it carries on with no
+   creator, so no member can make corrections (T7). Leave it so, or pass the role to the
+   longest-standing member? Related: such a tournament can get no new invite codes either.
+4. **The kept identifier.** A deleted user's tournament rows keep the same random user id, with
+   no name, email or sign-in record behind it. Acceptable for A3, or should QA look at it first?
+5. **A bet with a leg on a postponed match** can still be cancelled by its owner while no other
+   leg has started, even after the original kickoff time. Confirm.
+
+Still open from phase 0:
+
+6. Do blocks hide tournament bets? Draft: no; blocks act on the feed and links.
+7. May the creator correct their own bet? Draft: yes, logged and visible like any other.
+8. Odds cap "500 to 1" is stored as decimal odds 500. Confirm (fractional 500/1 would be 501).
+9. Can people join after a tournament has started? Draft: yes, until `ends_at`, with the full
    starting balance.
-9. Do imported v1.3 tournaments count in the lifetime record? Are v1 rules and goal balance
-   worth keeping?
-10. How should reports reach the admin beyond rows in the dashboard?
+10. Do imported v1.3 tournaments count in the lifetime record? Are v1 rules and goal balance
+    worth keeping?
+11. How should reports reach the admin beyond rows in the dashboard?
 
 For other agents:
 
@@ -91,12 +142,18 @@ For other agents:
 - **Mobile:** invite and share link schemes; whether money as JSON numbers with 2 decimals suits
   the app; the limits invented for the draft (5 open tournaments per creator, 100 members,
   rate limits).
-- **QA and Security:** the `SECURITY DEFINER` helpers in the `private` schema and the
-  account-deletion flag (`betanalyst.account_deletion`) deserve review; a server-side bug that
-  sets the flag would allow ledger deletes.
+- **Product and UX:** `ux/` still describes a placeholder feed card before kickoff, whole-bet
+  reveal and email sign-in. The backend gives no feed item before the first kickoff, a partial
+  card (`BetSummary`) between first and last kickoff, and two balances (leaderboard and spendable).
+- **Mobile:** `get_leaderboard` has new fields; "list tournament bets" is `get_visible_bets` plus
+  `bet_legs`; `cancel_bet` is a database function with message-style errors for now.
+- **Model (D-6, D-7):** not touched in this change. The scoreline table shape and pricing a
+  single leg and a builder from one grid are still to be agreed.
+- **QA and Security:** please re-run the hostile queries of `REVIEW_P0.md` section 4. Worth a look:
+  `erase_user` and the `auth.users` delete trigger, the `SECURITY DEFINER` functions (now also
+  `cancel_bet`, which writes), and whether anything in `get_visible_bets` leaks more than intended.
 
 ## Notes
 
 - No secret or key is in the repository. The local database used for checks was temporary.
-- Files outside `backend/` and `docs/v2/backend/` were not changed. The branch was
-  fast-forwarded to `main` at `e8018fe` to pick up the PRD update.
+- Files outside `backend/` and `docs/v2/backend/` were not changed.
