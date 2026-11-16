@@ -63,7 +63,7 @@ scheduled workflows in a repository with no activity for 60 days can be disabled
 | Secret | Used by |
 | --- | --- |
 | `SUPABASE_URL` | both jobs |
-| `SUPABASE_SERVICE_KEY` | both jobs (service role; never in the app, never logged) |
+| `SUPABASE_SERVICE_ROLE_KEY` | both jobs (service role; never in the app, never logged) |
 | `ODDS_API_KEY` | ingest |
 | `FOOTBALL_DATA_KEY` | ingest |
 | `API_FOOTBALL_KEY` | pilot probe only (already named in HANDOVER) |

@@ -1,3 +1,33 @@
+# Model and Data: phase 1, round 3 (server job)
+
+17 Nov 2026 · branch `v2/p1-model-job` (from main after Backend r3) · agent: Model and Data. Earlier handoffs follow below.
+
+## What was done
+
+| Item | Where |
+| --- | --- |
+| How the "market" is stored: payout odds in the derived `odds_snapshots` row, de-vigged probabilities in the `kind = 'market'` forecast row; no schema change needed; 6 small change requests | `docs/v2/model/CHANGE_REQUESTS_R2.md` |
+| The Python job: football-data.org and Odds API clients, credit governor, market series, grid fitting, REST writer, seed of 22 competitions and `model_params` v1, ingest and forecast jobs, CLI | `model/server/` |
+| Workflow: schedule 8 runs a day, main only for live, manual dry-run that references no secret | `.github/workflows/model-job.yml` |
+
+Secret names the job reads: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (both already set), `ODDS_API_KEY`, `FOOTBALL_DATA_KEY` (not yet added: a missing provider key skips that provider; the job still seeds the database, writes a `job_runs` row and so keeps the project awake). Note: SERVER_JOB_DESIGN had proposed `SUPABASE_SERVICE_KEY`; the owner's name is used now.
+
+## Ran vs only read
+
+Ran (all offline): `python3 -B -I model/server/test_server.py` (70 checks, 0 failed), `python3 -B model/test_grid_markets.py` (0 failed), `python3 -B model/check_reference.py` (OK), `python3 -B -I model/server/run.py all --dry-run` (exit 0, in-process sample data, in-memory store), workflow YAML parsed with PyYAML (secrets appear only in the live job).
+What the tests cover: provider parsing; market series (Pinnacle and median); every stored forecast row against a Python re-implementation of the backend trigger (`private.grid_valid`, `private.grid_markets`, kickoff check, uniqueness key); blend equals its targets to 1e-8; market-only grid for the Championship; fixture attach and create rules without duplicates; settlement call; closing odds; idempotent reruns; football-data down; credits exhausted; provider out-of-credits; database unreachable; REST request shapes; key redaction; planner over a simulated month (440 credits).
+Only read: `0001_init.sql` (never run by me; the emulation is my own reading of lines 225-280 and 1060-1110), `place_bet` pricing path, the live PostgREST behaviour.
+
+## Not verified
+
+No live call of any kind. Provider JSON in `offline.py` is hand-written from the documented shapes, not recorded. Never run against the real Supabase project: PostgREST `on_conflict` with the nulls-not-distinct index (R2-6), RPC grants, the real trigger. Odds API `eu` cost per call, Pinnacle presence, football-data code `ELC`, score delay, extra time: still the probe list in PILOT_DATA_PLAN section 4. Actions minutes (about 8 runs a day, 1 to 2 minutes each).
+
+## Open
+
+First live run should be a manual `live` run of `ingest` with only the Supabase secrets (seeds and checks the writer), then add the two provider keys. Not built: weekly scoring report, retrain, the probe workflow, the on-device model feed (option A), writing per-bookmaker rows, `has_count_stats`. The job does not write `on_device` or `shadow` forecasts.
+
+---
+
 # Model and Data: phase 1, round 2 (pilot plan)
 
 16 Nov 2026 · branch `v2/p1-model-pilot-plan` · agent: Model and Data. The phase 0 handoff follows below, unchanged.
