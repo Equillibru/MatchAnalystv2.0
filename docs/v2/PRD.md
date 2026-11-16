@@ -33,7 +33,7 @@ invite-only virtual-money tournaments, a bet builder, and shareable bets.
 | Audience | Friends first (direct install), built so it can go public |
 | Platform | Android only; stay on Kotlin and Compose; keep v1.3 code base |
 | Backend | Managed backend on a free tier (Supabase assumed); no servers to run |
-| Learning | One shared server model; per-phone learning is retired |
+| Learning | Shared server model, plus the v1.3 on-device learning model is KEPT as a headline feature (owner, 16 Nov 22:26). How the two combine is open: see decision D1 below |
 | Personalisation | Changes ordering, stake suggestions and wording only; never probabilities |
 | Markets, first release | Match result, double chance, over/under goals, both teams to score |
 | Extra markets | Goalkeeper saves and offsides if phase 0 confirms data. Throw-ins and free kicks are skipped unless the paid feed or a free source carries them |
@@ -153,3 +153,9 @@ invite-only virtual-money tournaments, a bet builder, and shareable bets.
 | Builder maths | Server prices match the reference implementation to 1e-6 on golden cases |
 | Consistency | Two accounts see identical probabilities for the same fixture |
 | Cost | 30 euros a month or less |
+
+## Added 16 Nov (22:26): owner decisions on the pilot data plan
+
+- D1 REVERSED: the v1.3 on-device predictive/learning model is NOT retired. The learning AI is a main feature. Supersedes the "per-phone learning is retired" line and conflicts with "two accounts see identical probabilities" and "personalisation never changes probabilities". Open design question for Model, Backend and UX: how the on-device model's output sits beside the server forecast (own labelled row, never replacing the shared number, vs. feeding the blend). Default until decided: show both, labelled; shared server probability stays what bets are priced from.
+- D2 Pinnacle if listed, else median of the others. D3 blend 0.70 fixed in pilot. D4 odds freshness 36 h. D5 no-odds fixtures model-only, singles closed. D6 double chance and BTTS at model price. D8 league/group matches only until extra time is checked. D9 spend the ~79 spare credits on manual runs and retries. All accepted.
+- D7 (discard v1.3 learning data): moot while the on-device model stays; its learning data is kept.
