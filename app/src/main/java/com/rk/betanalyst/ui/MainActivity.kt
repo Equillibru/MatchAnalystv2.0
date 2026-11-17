@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val container = (application as BetAnalystApp).container
-        if (savedInstanceState == null) readSuggestionExtra(intent)
+        if (savedInstanceState == null) { readSuggestionExtra(intent); readJoinLink(intent) }
 
         setContent {
             BetAnalystTheme {
@@ -53,6 +53,14 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         readSuggestionExtra(intent)
+        readJoinLink(intent)
+    }
+
+    /** betanalyst://join/CODE opens the join screen with the code; nothing is joined until the user taps Join. */
+    private fun readJoinLink(intent: Intent?) {
+        val code = com.rk.betanalyst.v2.InviteApi.codeFromLink(intent?.dataString) ?: return
+        com.rk.betanalyst.v2.JoinLink.set(code)
+        intent?.data = null
     }
 
     private fun readSuggestionExtra(intent: Intent?) {

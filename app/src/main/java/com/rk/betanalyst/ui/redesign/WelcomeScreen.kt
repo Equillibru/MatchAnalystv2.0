@@ -49,7 +49,6 @@ fun WelcomeScreen(onDone: () -> Unit) {
     val c = rd()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var ok by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
@@ -73,17 +72,8 @@ fun WelcomeScreen(onDone: () -> Unit) {
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(c.bg).padding(start = 28.dp, end = 28.dp, bottom = 36.dp, top = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
-                Modifier.fillMaxWidth().clickable { ok = !ok }.semantics { role = Role.Checkbox },
-                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top,
-            ) {
-                Box(
-                    Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).background(if (ok) c.green else c.inner),
-                    contentAlignment = Alignment.Center,
-                ) { if (ok) Icon(Icons.Filled.Check, contentDescription = "Checked", tint = c.onGreen, modifier = Modifier.size(16.dp)) }
-                Text("I am 18 or older and accept the terms of this game (virtual money only).", color = c.muted, fontSize = 14.sp)
-            }
-            RdPrimaryButton(if (busy) "Signing in..." else "Sign in with Google", enabled = ok && !busy, onClick = {
+            Text("You confirm your age and accept the terms on the next screen.", color = c.muted, fontSize = 14.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            RdPrimaryButton(if (busy) "Signing in..." else "Sign in with Google", enabled = !busy, onClick = {
                 val activity = GoogleSignIn.activityOf(context)
                 if (activity == null) { message = "Cannot open sign-in here."; return@RdPrimaryButton }
                 scope.launch {
@@ -93,7 +83,7 @@ fun WelcomeScreen(onDone: () -> Unit) {
                         val api = SupabaseApi(store)
                         val g = GoogleSignIn.request(activity)
                         api.signInWithGoogle(g.idToken, g.rawNonce)
-                        api.acceptTerms()
+                        com.rk.betanalyst.v2.TermsGate.refresh(context)
                         onDone()
                     } catch (e: androidx.credentials.exceptions.GetCredentialCancellationException) {
                         message = "Sign-in cancelled."

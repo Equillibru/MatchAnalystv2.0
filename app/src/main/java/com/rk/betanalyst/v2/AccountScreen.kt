@@ -47,8 +47,6 @@ fun AccountScreen() {
     var profile by remember { mutableStateOf<Profile?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var adultAndTerms by remember { mutableStateOf(false) }
-    var termsNote by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(session?.userId) {
         val s = session ?: return@LaunchedEffect
@@ -68,12 +66,9 @@ fun AccountScreen() {
                     "shared forecasts. Your existing on-device data and features are not affected.",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = adultAndTerms, onCheckedChange = { adultAndTerms = it })
-                Text("I am 18 or older and accept the terms of this game (virtual money only).", style = MaterialTheme.typography.bodyMedium)
-            }
+            Text("You confirm your age and accept the terms on the next screen.", style = MaterialTheme.typography.bodyMedium)
             Button(
-                enabled = adultAndTerms && !busy,
+                enabled = !busy,
                 onClick = {
                     val activity = GoogleSignIn.activityOf(context)
                     if (activity == null) { message = "Cannot open sign-in here."; return@Button }
@@ -82,8 +77,7 @@ fun AccountScreen() {
                         try {
                             val g = GoogleSignIn.request(activity)
                             session = api.signInWithGoogle(g.idToken, g.rawNonce)
-                            termsNote = if (api.acceptTerms()) null
-                            else "Age and terms were not recorded on the server yet (function not deployed)."
+                            TermsGate.refresh(context)
                         } catch (e: androidx.credentials.exceptions.GetCredentialCancellationException) {
                             message = "Sign-in cancelled."
                         } catch (e: androidx.credentials.exceptions.GetCredentialException) {
@@ -104,9 +98,8 @@ fun AccountScreen() {
                 profile?.let { "Profile: ${it.displayName} (avatar ${it.avatarId})" } ?: "Profile: loading or not found",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            termsNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             OutlinedButton(onClick = {
-                store.clear(); session = null; profile = null; message = null; ServerMatches.clear(); BetFlow.clear(); ServerBetStore.clear()
+                store.clear(); session = null; profile = null; message = null; ServerMatches.clear(); BetFlow.clear(); ServerBetStore.clear(); TournamentFlow.clear(); TermsGate.reset()
             }) { Text("Sign out") }
         }
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }

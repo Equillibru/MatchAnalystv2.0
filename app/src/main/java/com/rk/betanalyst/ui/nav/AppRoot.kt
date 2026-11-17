@@ -97,6 +97,8 @@ object Routes {
     const val MATCHES = "matches"
     const val SERVER_MATCH = "smatch/{id}"
     const val BUILDER = "builder"
+    const val CREATE_TOURNAMENT = "tournament/new"
+    const val JOIN = "tournament/join"
     fun serverMatch(id: Long) = "smatch/$id"
     const val PROFILE = "profile"
     fun detail(id: Long) = "suggestion/$id"
@@ -178,7 +180,7 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
 
     // Redesigned screens draw their own header (title, subtitle, avatar); the others keep the app bar.
     val ownHeader = route == Routes.MATCHES || route == Routes.TOURNAMENTS || route == Routes.STATS ||
-        route == Routes.SERVER_MATCH || route == Routes.BUILDER
+        route == Routes.SERVER_MATCH || route == Routes.BUILDER || route == Routes.CREATE_TOURNAMENT || route == Routes.JOIN
     val rdc = com.rk.betanalyst.ui.redesign.rd()
     Box(Modifier.fillMaxSize()) {
     Scaffold(
@@ -230,6 +232,7 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
             NavigationBar(containerColor = rdc.nav, contentColor = rdc.muted) {
                 TABS.forEach { tab ->
                     val selected = route == tab.route ||
+                        (tab.route == Routes.TOURNAMENTS && (route == Routes.CREATE_TOURNAMENT || route == Routes.JOIN)) ||
                         (tab.route == Routes.MATCHES && (route == Routes.DETAIL || route == Routes.MATCH || route == Routes.SCAN ||
                             route == Routes.SUGGESTIONS || route == Routes.SERVER_MATCH || route == Routes.BUILDER))
                     NavigationBarItem(
@@ -265,7 +268,23 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
                 )
             }
             composable(Routes.TOURNAMENTS) {
-                TournamentsScreen(container)
+                TournamentsScreen(
+                    container,
+                    onCreateServer = { nav.navigate(Routes.CREATE_TOURNAMENT) { launchSingleTop = true } },
+                    onJoinServer = { nav.navigate(Routes.JOIN) { launchSingleTop = true } },
+                )
+            }
+            composable(Routes.CREATE_TOURNAMENT) {
+                com.rk.betanalyst.ui.redesign.CreateTournamentScreen(
+                    onClose = { nav.popBackStack() },
+                    onCreated = { _ -> nav.goTab(Routes.TOURNAMENTS) },
+                )
+            }
+            composable(Routes.JOIN) {
+                com.rk.betanalyst.ui.redesign.JoinScreen(
+                    onClose = { nav.popBackStack() },
+                    onJoined = { nav.goTab(Routes.TOURNAMENTS) },
+                )
             }
             composable(Routes.SCAN) {
                 ScanScreen(
@@ -331,7 +350,10 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
                 )
             }
             composable(Routes.BUILDER) {
-                com.rk.betanalyst.ui.redesign.BuilderScreen(container, onClose = { nav.popBackStack() }, onViewBets = { nav.goTab(Routes.TRACKER) })
+                com.rk.betanalyst.ui.redesign.BuilderScreen(
+                    container, onClose = { nav.popBackStack() }, onViewBets = { nav.goTab(Routes.TRACKER) },
+                    onJoin = { nav.navigate(Routes.JOIN) { launchSingleTop = true } },
+                )
             }
             composable(Routes.ACCOUNT) {
                 com.rk.betanalyst.v2.AccountScreen()
@@ -355,6 +377,19 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
             OnboardingStore.finish(context)
             nav.goTab(Routes.MATCHES)
         })
+    }
+
+    // A1: an invite link opens the join screen with its code; the rules are shown before anything is joined.
+    val joinCode by com.rk.betanalyst.v2.JoinLink.code.collectAsStateWithLifecycle()
+    LaunchedEffect(joinCode, graphReady) {
+        if (joinCode != null && graphReady) nav.navigate(Routes.JOIN) { launchSingleTop = true }
+    }
+
+    // A1: the terms screen covers everything until age and the current terms are confirmed on the server.
+    LaunchedEffect(Unit) { com.rk.betanalyst.v2.TermsGate.refresh(context) }
+    val terms by com.rk.betanalyst.v2.TermsGate.state.collectAsStateWithLifecycle()
+    if (terms.status == com.rk.betanalyst.v2.TermsGate.Status.Needed) {
+        com.rk.betanalyst.ui.redesign.TermsScreen()
     }
     }
 }

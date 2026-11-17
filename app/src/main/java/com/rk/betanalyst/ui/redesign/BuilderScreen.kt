@@ -56,7 +56,7 @@ import kotlinx.coroutines.launch
  * the phone computes no price for a server match. A Practice bet needs no tournament.
  */
 @Composable
-fun BuilderScreen(container: AppContainer, onClose: () -> Unit, onViewBets: () -> Unit = {}) {
+fun BuilderScreen(container: AppContainer, onClose: () -> Unit, onViewBets: () -> Unit = {}, onJoin: () -> Unit = {}) {
     val c = rd()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -64,7 +64,6 @@ fun BuilderScreen(container: AppContainer, onClose: () -> Unit, onViewBets: () -
     val st by BetFlow.state.collectAsState()
     var stakeText by remember { mutableStateOf("50") }
     var showConfirm by remember { mutableStateOf(false) }
-    var showJoin by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { BetFlow.loadTournaments(context) }
     val legKeys = legs.joinToString("|") { it.key }
@@ -134,7 +133,7 @@ fun BuilderScreen(container: AppContainer, onClose: () -> Unit, onViewBets: () -
             }
             if (st.signedIn) {
                 Text("Join a tournament with a code", color = c.green, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.height(44.dp).clickable { showJoin = true }.padding(top = 12.dp))
+                    modifier = Modifier.height(44.dp).clickable { onJoin() }.padding(top = 12.dp))
             }
             if (legs.isEmpty()) {
                 Text("No legs yet. Add markets from a match.", color = c.muted, fontSize = 15.sp)
@@ -248,7 +247,6 @@ fun BuilderScreen(container: AppContainer, onClose: () -> Unit, onViewBets: () -
             }
         }
     }
-    if (showJoin) JoinDialog(onDismiss = { showJoin = false })
 }
 
 @Composable
@@ -287,45 +285,6 @@ private fun ConfirmDialog(legs: List<ServerLeg>, odds: Double, stake: Double, st
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !st.placing) { Text(if (st.reconfirmFrom != null) "Back" else "Cancel", color = c.muted) } },
-    )
-}
-
-@Composable
-private fun JoinDialog(onDismiss: () -> Unit) {
-    val c = rd()
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var code by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        containerColor = c.card,
-        title = { Text("Join a tournament", color = c.text) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Enter the invite code you were given. You start with the tournament's virtual money. The rules cannot change.", color = c.muted, fontSize = 14.sp)
-                OutlinedTextField(
-                    value = code, onValueChange = { code = it.take(24); error = null }, singleLine = true, label = { Text("Invite code") },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = c.text, unfocusedTextColor = c.text, focusedBorderColor = c.green, unfocusedBorderColor = c.line,
-                        focusedLabelColor = c.muted, unfocusedLabelColor = c.muted, cursorColor = c.green,
-                    ),
-                )
-                error?.let { Text(it, color = c.text, fontSize = 14.sp) }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = code.isNotBlank() && !busy, onClick = {
-                busy = true
-                scope.launch {
-                    val e = BetFlow.join(context, code)
-                    busy = false
-                    if (e == null) onDismiss() else error = e
-                }
-            }) { Text(if (busy) "Joining…" else "Join", color = c.green, fontWeight = FontWeight.Bold) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel", color = c.muted) } },
     )
 }
 
