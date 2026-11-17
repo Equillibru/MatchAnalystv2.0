@@ -183,6 +183,35 @@ Limits, to be stated with the evidence: this finds keys stored as plain strings.
 deliberately split, encoded or encrypted in the app would be missed by A and B; Part D and code
 review (1-4) are what cover that.
 
+### Phase 1 gate checklist (round 3, 17 Nov 2026)
+
+The gate sentence has two halves. Each is closed only by the evidence named here; "read" is not a pass.
+
+**Half 1: two phones show identical shared probabilities** (1-1, 1-2)
+1. Machine check first (1-2): two user tokens, forecast rows for every fixture in the window, byte-identical after
+   sorting; record the count. Also compare `current_forecasts` rows including `odds_snapshot_id` and `last_seen_at`.
+2. Two phones, same minute, three fixtures (league with odds, cup or international, one without odds): probability,
+   odds, fetch time equal on both. Different app builds or one signed-out phone do not count.
+3. Negative check: a "My model" number may differ between phones (1-1 compares the Shared forecast only); confirm the
+   screen labels the two apart and that My model sends nothing (capture traffic once: no request carries it).
+4. Result: paired screenshots and the test log attached to the gate note.
+
+**Half 2: no key found in the built app** (1-3, parts A to E)
+1. Build the release and debug APK from `main`; run `scan-apk.sh` on both (part A) and the exact-value job (part B).
+2. Expect the scan to fail today on the v1.3 provider code (R3 M-4: header names and hosts in `ApiFootballClient`,
+   `FootballDataOrgClient`, `OddsApiClient`, `ClaudeAnalyst`). The gate needs either that code removed or a reviewed
+   allowlist with a removal date; do not loosen the script silently.
+3. Part E by hand on the real APK; record SHA-256, run URL and result. State which decoder was used.
+
+**Added checks from R3 that gate phase 1**
+| Id | Check | Evidence |
+|---|---|---|
+| 1-18 | Secrets are limited to `main`: the four production secrets sit in an environment restricted to `main`; a test branch that removes the `if` and echoes a secret gets an empty value (R3 H-1) | Run URL of the test branch; empty output |
+| 1-19 | A finished fixture with a bet ends `settled` and a due tournament ends `closed` with trophies, without a manual call (R3 H-2) | Test log; two query results |
+| 1-20 | `place_bet` and `price_builder` reject a `total_goals` line that is not a multiple of 0.5 and a leg count that would overflow `uncapped_odds` with a coded error (R3 M-1, L-1) | SQL test file additions |
+| 1-21 | Live REST probe with the public key only: no table read of `ledger_entries` without a session, `private` schema not exposed, `settle_bets` not callable (the three commands in R3 section 6) | Three status codes |
+| 1-22 | Monthly Actions minutes projected from the last 10 runs of each cron are under 80% of the allowance (R3 L-6) | Table of run durations |
+
 ---
 
 ## Phase 2 — Tournaments
