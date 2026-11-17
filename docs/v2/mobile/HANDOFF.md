@@ -578,3 +578,19 @@ Branch `v2/p1-mobile-odds` (from origin/main cd65440, merged with 2a27a7c). Owne
 2. Double chance and Both teams to score cannot be added to a bet because the server stores no quote for them; allow them as model-priced legs (contract B5 already prices them from the forecast)?
 3. Look up odds earlier than 48 hours before kickoff (more Odds API credits)? (Model/Backend.)
 4. Show which bookmaker a quote is (Pinnacle or the median of others, column `basis`)?
+
+
+---
+
+# Separate Sort and Filter buttons
+
+Branch `v2/p1-mobile-sortfilter` (from origin/main 3ab5bbd). Owner feedback (S22 Ultra, Sand/dark-warm): the single `Sort / filter` button sat on its own line (wasting a row) and the model was wrong. Details: `docs/v2/mobile/SORTING.md`, `DENSITY.md` (last section), COPY C33.
+
+- Two compact buttons in the title row next to the account circle: `Sort` (how to arrange) and `Filter` (what to show). Short active labels (`Sort: 1 ↓`, `Filter: My model`). No line under the title bar, no chip line. They wrap to a second row only below 360 dp or at font scale 1.15 and up.
+- Sort sheet: `Ranking by: My model` with one-tap switch to the other forecast; rank by Kickoff time (default), 1, X, 2, 1X, X2, 12, Over 2.5, Under 2.5, Both teams to score; Highest first (default) or Lowest first.
+- Filter sheet: When (Today, Tomorrow, Weekend, All leagues, moved from the title-bar menu), Forecast source (Shared forecast / My model), switch `Only matches My model covers`, minimum chance (Any, 40, 50, 60, 70) for the outcome chosen in Sort.
+- Owner flow: Filter: My model (optionally the covered switch); Sort: 1, Highest first; then X, then 1X.
+- Rows keep time and both team names and the 104 dp cell; the cell now reads `1` / `X` / `2` / `1X` ... over the percentage. "Strongest favourite" was removed (old saved value keeps the rest and ranks by kickoff). Saved value format unchanged, so old saves migrate.
+- Rows per screen (estimate, S22 Ultra default font): about 9 before, about 10 after (one 48 dp row back); 360 dp phone: about 7 to about 8.
+- Verified: the pure logic and tests (`MatchSortTest` 30 tests, `MatchDensityTest` 11) compiled and passed on the JVM with the `tools/jvm-check` Kotlin compiler (core, engine, v2 pure files with small stubs for the Android-only types). Read only: all Compose code (`SortFilterSheet`, `CompactMatchRow`, `MatchesScreen`), which needs the Android SDK; GitHub Actions is the first real compile. Never seen on a phone.
+- Decisions for the owner: (1) the `Filter` button has no day label any more (the day is in the Filter sheet and, when ranked, on each row); is that clear enough, or should it read `Filter: Today`? (2) Cell label `1` over `62%` instead of the literal `1 · 62%`: fine? (3) Source is one setting shared by Sort and Filter (flipping in either changes both): confirm. (4) `Strongest favourite` removed as asked; bring it back?

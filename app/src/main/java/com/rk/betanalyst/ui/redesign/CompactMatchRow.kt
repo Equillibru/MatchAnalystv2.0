@@ -313,116 +313,50 @@ private fun ForecastCell(show: CellShow?, hasForecast: Boolean, expanded: Boolea
     }
 }
 
-/** Compact header: title, one filter button (menu of the four day filters), account circle; the Sort / filter control sits on a line under it. */
+/**
+ * Compact header: the title, two small buttons (Sort, Filter) and the account circle, all on one row. Only below 360 dp or at large
+ * text (font scale 1.15 and up) do the buttons wrap to a second row, so they never cost a line on a normal phone.
+ */
 @Composable
-fun CompactTopBar(
-    filter: MatchFilter, tournamentName: String?, sort: MatchSort, onSort: (MatchSort) -> Unit, onOpenSheet: () -> Unit,
-    onFilter: (MatchFilter) -> Unit, avatar: @Composable () -> Unit,
-) {
+fun CompactTopBar(sort: MatchSort, onOpenSort: () -> Unit, onOpenFilter: () -> Unit, avatar: @Composable () -> Unit) {
     val c = rd()
-    var open by remember { mutableStateOf(false) }
-    val second = MatchSortLogic.sortOnSecondLine(LocalDensity.current.fontScale, LocalConfiguration.current.screenWidthDp, !sort.isDefault)
+    val second = MatchSortLogic.buttonsOnSecondRow(LocalDensity.current.fontScale, LocalConfiguration.current.screenWidthDp)
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("Matches", color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
-            if (!second) SortFilterPill(sort, onOpenSheet)
-            Box {
-                Row(
-                    Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(c.inner).clickable { open = true }
-                        .semantics(mergeDescendants = true) {
-                            contentDescription = "${MatchRowText.FILTER_LABEL} ${filter.label}"
-                            role = Role.Button
-                        }
-                        .padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(filter.label, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text("▾", color = c.muted, fontSize = 12.sp)
-                }
-                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                    if (tournamentName != null) {
-                        Text("Active tournament: $tournamentName", color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-                    }
-                    MatchFilter.values().forEach { f ->
-                        DropdownMenuItem(
-                            text = { Text(f.label, fontWeight = if (f == filter) FontWeight.Bold else FontWeight.Normal) },
-                            onClick = { open = false; onFilter(f) },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        )
-                    }
-                }
-            }
-            avatar()
-        }
-        if (second || !sort.isDefault) SortFilterLine(sort, onSort, onOpenSheet, showPill = second)
-    }
-}
-
-/** The "Sort / filter" button: grey when nothing is chosen, green with the number of choices when something is. */
-@Composable
-fun SortFilterPill(sort: MatchSort, onOpen: () -> Unit) {
-    val c = rd()
-    Row(
-        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(if (sort.isDefault) c.inner else c.green)
-            .clickable(onClick = onOpen)
-            .semantics(mergeDescendants = true) { contentDescription = MatchSortLogic.pillSpoken(sort); role = Role.Button }
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(MatchSortLogic.pillLabel(sort), color = if (sort.isDefault) c.text else c.onGreen, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-        Text("▾", color = if (sort.isDefault) c.muted else c.onGreen, fontSize = 12.sp)
-    }
-}
-
-/**
- * One compact line under the title bar: the Sort / filter button (when it did not fit in the title row), the active choices as
- * removable chips (scroll sideways when many), and one Reset.
- */
-@Composable
-fun SortFilterLine(sort: MatchSort, onChange: (MatchSort) -> Unit, onOpen: () -> Unit, showPill: Boolean) {
-    val c = rd()
-    Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (showPill) SortFilterPill(sort, onOpen)
-        Row(
-            Modifier.weight(1f).horizontalScroll(androidx.compose.foundation.rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            MatchSortLogic.activeChips(sort).forEach { chip ->
-                Row(
-                    Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(18.dp)).clickable { onChange(MatchSortLogic.remove(sort, chip.kind)) }
-                        .semantics(mergeDescendants = true) { contentDescription = "Remove: ${chip.spoken}"; role = Role.Button }
-                        .padding(vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        Modifier.clip(RoundedCornerShape(16.dp)).background(c.inner).heightIn(min = 34.dp).padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(chip.text, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Text("✕", color = c.muted, fontSize = 12.sp)
-                    }
-                }
+            Text("Matches", color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (!second) SortFilterButtons(sort, onOpenSort, onOpenFilter)
+            avatar()
+        }
+        if (second) {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SortFilterButtons(sort, onOpenSort, onOpenFilter)
             }
         }
-        if (!sort.isDefault) {
-            Box(
-                Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).clickable { onChange(MatchSort.DEFAULT) }.padding(horizontal = 10.dp)
-                    .semantics { contentDescription = "Reset sort and filter"; role = Role.Button },
-                contentAlignment = Alignment.Center,
-            ) { Text(MatchSortLogic.RESET, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
-        }
+    }
+}
+
+/** The two buttons: Sort and Filter. Each is grey when nothing is chosen and green, with a short label, when something is. */
+@Composable
+fun SortFilterButtons(sort: MatchSort, onOpenSort: () -> Unit, onOpenFilter: () -> Unit) {
+    TopButton(MatchSortLogic.sortLabel(sort), MatchSortLogic.sortActive(sort), MatchSortLogic.sortSpoken(sort), onOpenSort)
+    TopButton(MatchSortLogic.filterLabel(sort), MatchSortLogic.filterActive(sort), MatchSortLogic.filterSpoken(sort), onOpenFilter)
+}
+
+@Composable
+fun TopButton(label: String, active: Boolean, spoken: String, onClick: () -> Unit) {
+    val c = rd()
+    Box(
+        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(if (active) c.green else c.inner)
+            .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = spoken; role = Role.Button }
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = if (active) c.onGreen else c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 

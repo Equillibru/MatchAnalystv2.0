@@ -1,48 +1,55 @@
-# Sorting and filtering the Matches list by forecast (17 Nov 2026)
+# Sorting and filtering the Matches list (17 Nov 2026)
 
-Branch `v2/p1-mobile-odds` (first version `v2/p1-mobile-sort`). Owner requests: sort the matches by forecast percentage for the Shared forecast and for My model (first version); then "I can't filter by all options, my model being one of them": every forecast market usable for sorting **and** filtering, for both forecasts, plus a "My model covers this match" filter and a minimum-chance filter (this version).
+Branch `v2/p1-mobile-sortfilter` (from origin/main 3ab5bbd). History: first version "Sort" menu, then one "Sort / filter" sheet, now (owner feedback on the S22 Ultra) **two separate buttons**. Owner: "There should be two buttons: sort and filter. Filter can have the current option, sort should allow users to arrange the matches by ascending/descending order", for example filter by My model, then sort descending by 1, X or 2, and the same for 1X, X2, 12.
 
 ## What the user sees
 
-One control, **`Sort / filter`**, opens one bottom sheet. Nothing else about sorting is on the screen.
+Title row: `Matches`, **`Sort`**, **`Filter`**, account circle. Nothing under the title bar (the extra 48 dp line and the chip line are gone). Only below 360 dp wide or at font scale 1.15 and up do the two buttons wrap to a second row (`MatchSortLogic.buttonsOnSecondRow`).
 
-| Sheet section | Choices | Notes |
+| Button | Default | Active (grey turns green, short label) |
 | --- | --- | --- |
-| Source | `Shared forecast` · `My model` | Which forecast the market numbers come from |
-| Market | `Kickoff time` (no number ranked, the default) · `Strongest favourite` · `Home win` · `Draw` · `Away win` · `Home or draw (1X)` · `Draw or away (X2)` · `Home or away (12)` · `Over 2.5 goals` · `Under 2.5 goals` · `Both teams to score` | Chips that wrap. 2.5 is the only goal line the app offers (the match detail has only Over 2.5, and My model computes only the 2.5 line), so no other lines are listed |
-| Order (only with a market) | `High to low` (default) · `Low to high` | |
-| Minimum chance (only with a market) | `Any` · `40%` · `50%` · `60%` · `70%` | "At least this chance", for the chosen market and source |
-| Switch | `Only matches My model covers` | Keeps only matches that have a My model forecast, whatever the source |
-| Bottom | `Reset` (top right) and the main button `Show 12 matches` | The count is live: it is what the choices leave inside the day filter. Every tap applies at once and is saved; the button only closes the sheet |
+| Sort | `Sort` | `Sort: 1 ↓` (highest first), `Sort: X2 ↑` (lowest first), `Sort: O2.5 ↓`, `U2.5`, `BTTS` |
+| Filter | `Filter` | `Filter: My model` (that alone), otherwise `Filter: 2` (number of choices: My model source, covered switch, minimum chance) |
 
-Under the title bar, one compact line: the `Sort / filter` button (grey; green with the number of choices when something is chosen), the active choices as removable chips (`My model: Over 2.5 goals`, `Low to high` only when reversed, `At least 60%`, `My model covers it`; tap a chip to remove just that choice), and one `Reset`. On a phone the button sits on this line, because its label is long (rule `MatchSortLogic.sortOnSecondLine`: true below 440 dp, at font scale 1.15 or more, or when something is active). Wider than 440 dp with nothing chosen it stays in the title row and the line is absent.
+### Sort sheet (HOW to arrange)
 
-With a market chosen the list becomes flat (no day headers) with one sticky line `Over 2.5 goals, My model, at least 60%  ·  12 matches` and the button `Kickoff order` (removes the market, keeps the switch). Each row keeps `Sat 21 Nov` over `15:00`; the right cell shows a tiny label over the percentage: `Over 2.5` over `61%`, `Arsenal` over `58%`, `Home or draw` over `80%`, `Both score` over `55%`. Green for Shared, blue for My model. Tapping the cell still opens the strip with both forecasts and the odds. With only the switch on, the list stays day by day and rows look as before.
+- Header `Ranking by: My model` (or `Shared forecast`) with a one-tap button `Use Shared forecast` / `Use My model`. It flips the same source setting as Filter, so the owner flow works in two steps and the source can be changed without leaving Sort.
+- `Rank by`: `Kickoff time` (default, no number) · `1 · Home win` · `X · Draw` · `2 · Away win` · `1X · Home or draw` · `X2 · Draw or away` · `12 · Home or away` · `Over 2.5 goals` · `Under 2.5 goals` · `Both teams to score`. ("Strongest favourite" was removed; old saved value keeps the other choices and ranks by kickoff.)
+- `Order` (only with an outcome): `Highest first` (descending, default) · `Lowest first` (ascending).
+- Main button `Show 12 matches` (count is live, closes the sheet), `Reset` (kickoff time, highest first; the Filter choices stay).
+
+### Filter sheet (WHAT to show)
+
+- `When`: `Today` · `Tomorrow` · `Weekend` · `All leagues` (as before, moved here from the title-bar menu; the line `Active tournament: ...` is kept).
+- `Forecast source`: `Shared forecast` · `My model`, with the note `Shared is the same for everyone. My model is calculated on this phone.`
+- Switch `Only matches My model covers` (`Hides matches My model has no number for.`). With it on, matches without a My model forecast are excluded, never invented.
+- `Minimum chance: 1 · Home win` with `Any` · `40%` · `50%` · `60%` · `70%`, shown only when Sort ranks an outcome (otherwise `To set a minimum chance, first choose what to rank by in Sort.`). Uses the chosen source. A match without that number is left out.
+- `Reset` (Shared, switch off, no minimum, day back to its default; the Sort choice stays), `Show N matches`.
+
+### List
+
+With an outcome ranked the list is flat (no day headers) under one sticky line `1 · Home win, My model  ·  12 matches` with `Kickoff order` (removes the outcome). Each row keeps the 104 dp right cell, tiny label over the percentage (`1` over `62%`, `X`, `2`, `1X`, `X2`, `12`, `Over 2.5`, `Under 2.5`, `Both score`; green Shared, blue My model), and date plus time (`Sat 21 Nov` over `15:00`) on the left, both team names always visible. Sorted by kickoff: day headers as before. Tapping the cell still opens the strip with both forecasts and the odds.
 
 ## Rules
 
-| Question | Decision | Why |
-| --- | --- | --- |
-| Compare exact decimals or displayed percentages? | Whole percentages as displayed, for ordering **and** for the minimum | A match showing `50%` must pass "at least 50%" and two rows showing `50%` must not be ordered by a hidden 50.4 vs 49.6 |
-| Ties | Earlier kickoff first, then match id; unreadable dates last | Predictable and stable. Strongest favourite keeps the order Home, Draw, Away on equal numbers |
-| Missing number (no My model forecast, or a Shared row without that market) | Goes last in kickoff order when the minimum is `Any`; **left out** when a minimum is set; left out when the switch is on and My model has no forecast. Cell text `My model n/a` (`loading`, `catching up` while the phone works) or `No number` | A number that does not exist cannot be at least 50%. Never invented, never converted from the other forecast |
-| Where do the markets come from? | Shared: the server forecast's own `double_chance`, `total_goals.2.5` (`over`, `under`), `btts.yes`, `match_result`. My model: `MlProbs` (home, draw, away, over 2.5, both score; double chance and under are exact sums and complements of the same model) | Shared double chance and under are **not** derived from 1X2 on the phone: if the server row lacks them they are missing |
-| Only covered, no market | Still a filter, list stays in kickoff order by day | Lets the user see just the matches My model has an opinion on |
-| Minimum without a market | Not available (the section is hidden; saved value cleared) | Needs a market and a source to mean anything |
-| Removing the market chip | Also drops order and minimum (they mean nothing without it); the switch stays | One tap undoes what was added last |
-| Filter order | Day filter first, then the switch, then the minimum, then the order | The sheet's count equals the list |
-| Persistence | Phone only (`ui_sort`, key `match_sort`): `SOURCE:MARKET:ORDER:MIN:COVERED`, e.g. `MY_MODEL:OVER25:LOW_FIRST:60:1`; default `SHARED:NONE:HIGH_FIRST:0:0`. First-version values (`KICKOFF`, `SHARED:HOME`) still load; unknown or damaged value falls back to the default (an odd percentage or order falls back for that field only) | Same seam as Compact / Comfortable |
-| Privacy and network | Pure re-ordering and narrowing of the list already loaded. My model numbers are read from the on-phone results and never leave the phone; no request is made by any tap | Constraint from the owner |
-| My model still loading, switch on | The empty list says `My model is still getting ready on this phone. Matches will appear when it is done.`; once ready the list fills | Honest, not "nothing fits" |
-| Nothing fits | `No match fits these choices. Tap Reset to see all matches.` | |
-| Comfortable cards | Same sheet and chips (pill in the chip row, active line below); card time reads `Sat 21 Nov, 15:00` while a market is ranked | The setting should not change what sort does |
+| Question | Decision |
+| --- | --- |
+| Numbers compared | Whole percentages as displayed, for ordering and for the minimum |
+| Ties | Earlier kickoff, then match id; unreadable dates last |
+| Missing number | Goes last (kickoff order) when no minimum; left out with a minimum; left out when `Only matches My model covers` is on and My model has no forecast. Cell text `My model n/a` (`loading`, `catching up`) or `No number`. Never converted from the other forecast |
+| Source of numbers | Shared: server `match_result`, `double_chance`, `total_goals.2.5`, `btts.yes`; Shared double chance and under are not derived on the phone. My model: `MlProbs` (1X, X2, 12 are sums, Under is the complement) |
+| Order of work | Day filter, covered switch, minimum, then order |
+| Persistence | Phone only (`ui_sort`, key `match_sort`): `SOURCE:MARKET:ORDER:MIN:COVERED`, unchanged format, so earlier saves (including first-version `KICKOFF` / `SHARED:HOME`) load. Unknown or damaged value falls back to the default (an odd percentage or order falls back for that field only); `FAVOURITE` becomes kickoff ranking with the other fields kept. Sort and Filter parts live in the one value; each Reset clears only its part |
+| Privacy and network | Re-ordering and narrowing of the loaded list only. My model numbers never leave the phone; no tap makes a request |
+| Empty | `No match fits these choices. Tap Reset to see all matches.`; while My model works: `My model is still getting ready on this phone. Matches will appear when it is done.` |
+| Comfortable cards | Same two buttons in the chip row; card time reads `Sat 21 Nov, 15:00` while ranked |
 
 ## Layout
 
-- Title row: title, day filter, avatar. Second line (48 dp) on phones: the `Sort / filter` button and chips (scroll sideways when many) and `Reset`. This costs one 48 dp line on a typical phone; before this change the default list had none. The line is the owner's "one compact line under the title bar".
-- The forecast cell stays 104 dp wide (fixed); its small label is one line, ellipsised: the longest (`Home or draw`, `Draw or away`, `Home or away`) fit. The flat list's left column is 64 dp (44 dp in kickoff order): team column at 360 dp = 360 - 24 - 16 - 64 - 10 - 104 = 142 dp, above the 100 dp minimum (tested).
-- Sheet chips grow with the text and are 48 dp or more tall, so at 200% font scale they wrap and are not clipped; the sheet scrolls.
+- Pills: 48 dp tall, 13 sp, one line, horizontal padding 12 dp. At 360 dp: 320 - title 88 - avatar 44 - gaps 18 = about 170 dp for both pills; the longest active labels (`Sort: O2.5 ↓`, `Filter: My model`) can exceed that, in which case the title ellipsizes before anything is cut. Not measured on a device.
+- Forecast cell 104 dp fixed; team column at 360 dp is 142 dp in the flat list (test: `teamColumnKeepsRoomOnNarrowPhones`, `flatRowTextStillHasDateTimeAndBothTeams`).
+- Sheet chips wrap and are at least 48 dp tall, the sheet scrolls: 200% font wraps, not clips.
 
 ## Code
 
-`v2/MatchSort.kt` (pure: `SortSource`, `SortMarket`, `SortOrder`, `MinPercent`, `MatchSort`, `MatchSortPref`, `MatchSortLogic.apply/value/activeChips/remove/describe/...`), `ui/redesign/SortFilterSheet.kt` (the sheet), `ui/redesign/CompactMatchRow.kt` (`SortFilterPill`, `SortFilterLine`, `SortedHeader`, `MatchSortStore`, the right cell), `ui/redesign/MatchesScreen.kt` (wiring). Tests: `MatchSortTest` (comparators, minimum, covered switch, missing numbers, chips and Reset, persistence, wording).
+`v2/MatchSort.kt` (pure: `SortSource`, `SortMarket`, `SortOrder`, `MinPercent`, `MatchSort`, `MatchSortPref`, `MatchSortLogic.apply/valueFor/sortLabel/filterLabel/rankingBy/flipSource/resetSort/resetFilter/...`), `ui/redesign/SortFilterSheet.kt` (`SortSheet`, `FilterSheet`), `ui/redesign/CompactMatchRow.kt` (`CompactTopBar`, `SortFilterButtons`, `TopButton`, `SortedHeader`, `MatchSortStore`, right cell), `ui/redesign/MatchesScreen.kt` (wiring). Tests: `MatchSortTest` (every market ascending and descending for both sources, owner flow, ties and missing numbers, minimum, covered switch, persistence and migration, button and sheet wording, resets, banned words, row always has time and teams).

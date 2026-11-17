@@ -15,26 +15,27 @@ import kotlin.math.roundToInt
  */
 enum class SortSource { SHARED, MY_MODEL }
 
-/** Which number is ranked: the favourite's (largest of the three) or one forecast market. */
+/** Which number is ranked: one forecast market. Kickoff time is "no market" (null in [MatchSort]). */
 enum class SortMarket(
-    /** Chip text in the sheet. */
+    /** Chip text in the Sort sheet. */
     val menuLabel: String,
-    /** Small label over the percentage in a row, when it is not a team name. */
+    /** Small label over the percentage in a row. */
     val cellLabel: String,
+    /** Very short form for the Sort button: "Sort: 1 ↓". */
+    val shortLabel: String,
 ) {
-    FAVOURITE("Strongest favourite", "Favourite"),
-    HOME("Home win", "Home win"),
-    DRAW("Draw", "Draw"),
-    AWAY("Away win", "Away win"),
-    DC_1X("Home or draw (1X)", "Home or draw"),
-    DC_X2("Draw or away (X2)", "Draw or away"),
-    DC_12("Home or away (12)", "Home or away"),
-    OVER25("Over 2.5 goals", "Over 2.5"),
-    UNDER25("Under 2.5 goals", "Under 2.5"),
-    BTTS("Both teams to score", "Both score"),
+    HOME("1 \u00b7 Home win", "1", "1"),
+    DRAW("X \u00b7 Draw", "X", "X"),
+    AWAY("2 \u00b7 Away win", "2", "2"),
+    DC_1X("1X \u00b7 Home or draw", "1X", "1X"),
+    DC_X2("X2 \u00b7 Draw or away", "X2", "X2"),
+    DC_12("12 \u00b7 Home or away", "12", "12"),
+    OVER25("Over 2.5 goals", "Over 2.5", "O2.5"),
+    UNDER25("Under 2.5 goals", "Under 2.5", "U2.5"),
+    BTTS("Both teams to score", "Both score", "BTTS"),
 }
 
-enum class SortOrder(val label: String) { HIGH_FIRST("High to low"), LOW_FIRST("Low to high") }
+enum class SortOrder(val label: String, val arrow: String) { HIGH_FIRST("Highest first", "\u2193"), LOW_FIRST("Lowest first", "\u2191") }
 
 /** The minimum-percentage chips. 0 means "Any". */
 object MinPercent {
@@ -85,7 +86,8 @@ data class MatchSort(
             if (parts[0] == "KICKOFF") return DEFAULT
             val src = SortSource.values().firstOrNull { it.name == parts[0] } ?: return DEFAULT
             val mk = parts.getOrNull(1) ?: return DEFAULT
-            val market = if (mk == NONE) null else SortMarket.values().firstOrNull { it.name == mk } ?: return DEFAULT
+            // "FAVOURITE" (Strongest favourite) was removed from the Sort sheet; saved copies keep the other choices and rank by kickoff.
+            val market = if (mk == NONE || mk == "FAVOURITE") null else SortMarket.values().firstOrNull { it.name == mk } ?: return DEFAULT
             val order = SortOrder.values().firstOrNull { it.name == parts.getOrNull(2) } ?: SortOrder.HIGH_FIRST
             val min = MinPercent.clean(parts.getOrNull(3)?.toIntOrNull())
             val cov = parts.getOrNull(4) == "1"
@@ -108,35 +110,37 @@ data class Probs3(
     val over25: Double? = null, val under25: Double? = null, val bttsYes: Double? = null,
 )
 
-/** What one row shows for the ranked number: "Arsenal" / "Draw" / "Over 2.5" over "58%". */
+/** What one row shows for the ranked number: label "1" / "X" / "Over 2.5" over "58%". */
 data class SortedValue(val name: String, val percent: Int)
-
-/** One removable chip of the line under the title bar. */
-data class ActiveChip(val kind: Kind, val text: String, val spoken: String) {
-    enum class Kind { MARKET, ORDER, MIN, COVERED }
-}
 
 object MatchSortLogic {
     const val NA_MY_MODEL = "My model n/a"
     const val NO_NUMBER = "No number"
     const val NAME_KICKOFF = "Kickoff time (default)"
     const val BACK_TO_KICKOFF = "Kickoff order"
-    const val SHEET_TITLE = "Sort / filter"
-    const val PILL = "Sort / filter"
-    const val SECTION_SOURCE = "Source"
-    const val SECTION_MARKET = "Market"
+    const val SORT_BUTTON = "Sort"
+    const val FILTER_BUTTON = "Filter"
+    const val SORT_TITLE = "Sort matches"
+    const val FILTER_TITLE = "Filter matches"
+    const val RANKING_BY = "Ranking by"
+    const val SECTION_WHEN = "When"
+    const val SECTION_SOURCE = "Forecast source"
+    const val SECTION_RANK = "Rank by"
     const val SECTION_ORDER = "Order"
     const val SECTION_MIN = "Minimum chance"
+    const val SOURCE_NOTE = "Shared is the same for everyone. My model is calculated on this phone."
+    const val COVERED_NOTE = "Hides matches My model has no number for."
     const val CHIP_SHARED = "Shared forecast"
     const val CHIP_MY_MODEL = "My model"
     const val CHIP_KICKOFF = "Kickoff time"
     const val COVERED_SWITCH = "Only matches My model covers"
     const val COVERED_CHIP = "My model covers it"
     const val RESET = "Reset"
-    const val PICK_MARKET_FIRST = "Choose a market to order or filter by its chance."
+    const val PICK_MARKET_FIRST = "To set a minimum chance, first choose what to rank by in Sort."
     const val NOTHING_SHOWN = "No match fits these choices. Tap Reset to see all matches."
     const val MY_MODEL_WORKING = "My model is still getting ready on this phone. Matches will appear when it is done."
-    const val MISSING_NOTE = "A match without that number goes last, or is left out when you ask for a minimum."
+    const val MISSING_NOTE = "A match without that number goes last."
+    const val MIN_NOTE = "A match without that number is left out."
 
     private fun ok(p: Double?): Double? = if (p == null || p.isNaN()) null else p
 
@@ -152,21 +156,15 @@ object MatchSortLogic {
         if (p == null) return null
         fun named(label: String, x: Double?) = ok(x)?.let { SortedValue(label, pc(it)) }
         return when (market) {
-            SortMarket.HOME -> named(home, p.home)
-            SortMarket.DRAW -> named("Draw", p.draw)
-            SortMarket.AWAY -> named(away, p.away)
+            SortMarket.HOME -> named(market.cellLabel, p.home)
+            SortMarket.DRAW -> named(market.cellLabel, p.draw)
+            SortMarket.AWAY -> named(market.cellLabel, p.away)
             SortMarket.DC_1X -> named(market.cellLabel, p.dc1X)
             SortMarket.DC_X2 -> named(market.cellLabel, p.dcX2)
             SortMarket.DC_12 -> named(market.cellLabel, p.dc12)
             SortMarket.OVER25 -> named(market.cellLabel, p.over25)
             SortMarket.UNDER25 -> named(market.cellLabel, p.under25)
             SortMarket.BTTS -> named(market.cellLabel, p.bttsYes)
-            SortMarket.FAVOURITE -> {
-                // Ties keep the order Home, Draw, Away (same rule as the row summary).
-                val best = listOf(ok(p.home)?.let { Triple(home, it, 0) }, ok(p.draw)?.let { Triple("Draw", it, 1) }, ok(p.away)?.let { Triple(away, it, 2) })
-                    .filterNotNull().maxWithOrNull(compareBy<Triple<String, Double, Int>>({ it.second }, { -it.third }))
-                best?.let { SortedValue(it.first, pc(it.second)) }
-            }
         }
     }
 
@@ -213,55 +211,66 @@ object MatchSortLogic {
         OffsetDateTime.parse(iso).atZoneSameInstant(zone).format(DateTimeFormatter.ofPattern("EEE d MMM HH:mm", Locale.ENGLISH))
     } catch (e: Exception) { iso }
 
-    private fun sourceName(s: SortSource) = if (s == SortSource.SHARED) "Shared" else "My model"
+    fun sourceName(s: SortSource) = if (s == SortSource.SHARED) "Shared" else "My model"
+    private fun sourceFull(s: SortSource) = if (s == SortSource.SHARED) CHIP_SHARED else CHIP_MY_MODEL
 
-    /** The chip for the market: "Shared: Over 2.5 goals". */
-    fun marketChip(s: MatchSort): String? = s.market?.let { "${sourceName(s.source)}: ${it.menuLabel}" }
+    /** The Sort button: "Sort" by kickoff; "Sort: 1 \u2193" when a market is ranked (arrow down = highest first). */
+    fun sortLabel(s: MatchSort): String = s.market?.let { "$SORT_BUTTON: ${it.shortLabel} ${s.order.arrow}" } ?: SORT_BUTTON
 
-    /** The pill is always "Sort / filter"; it turns green and carries the number of active choices. */
-    fun activeCount(s: MatchSort): Int = activeChips(s).size
+    /** The Filter choices that are on besides the day: My model as the source, only covered, a minimum chance. */
+    fun filterCount(s: MatchSort): Int = (if (s.source == SortSource.MY_MODEL) 1 else 0) + (if (s.onlyCovered) 1 else 0) + (if (s.minActive) 1 else 0)
 
-    fun pillLabel(s: MatchSort): String = if (s.isDefault) PILL else "$PILL (${activeCount(s)})"
-
-    /** The removable chips under the title bar, in a fixed order: market, order (only when reversed), minimum, covered. */
-    fun activeChips(s: MatchSort): List<ActiveChip> {
-        val out = ArrayList<ActiveChip>()
-        s.market?.let {
-            out.add(ActiveChip(ActiveChip.Kind.MARKET, marketChip(s)!!, "Sorted by ${sourceName(s.source)} ${it.menuLabel}"))
-            if (s.order == SortOrder.LOW_FIRST) out.add(ActiveChip(ActiveChip.Kind.ORDER, s.order.label, "Order: ${s.order.label}"))
-            if (s.minPercent > 0) out.add(ActiveChip(ActiveChip.Kind.MIN, "At least ${s.minPercent}%", "Only chances of at least ${s.minPercent} percent"))
-        }
-        if (s.onlyCovered) out.add(ActiveChip(ActiveChip.Kind.COVERED, COVERED_CHIP, COVERED_SWITCH))
-        return out
+    /** The Filter button: "Filter"; "Filter: My model" when that is the only choice; otherwise "Filter: 2". */
+    fun filterLabel(s: MatchSort): String = when {
+        filterCount(s) == 0 -> FILTER_BUTTON
+        filterCount(s) == 1 && s.source == SortSource.MY_MODEL -> "$FILTER_BUTTON: $CHIP_MY_MODEL"
+        else -> "$FILTER_BUTTON: ${filterCount(s)}"
     }
 
-    /** What removing one chip does. Removing the market also drops the minimum and the order, which only mean something with it. */
-    fun remove(s: MatchSort, kind: ActiveChip.Kind): MatchSort = when (kind) {
-        ActiveChip.Kind.MARKET -> s.copy(market = null).normalised()
-        ActiveChip.Kind.ORDER -> s.copy(order = SortOrder.HIGH_FIRST)
-        ActiveChip.Kind.MIN -> s.copy(minPercent = 0)
-        ActiveChip.Kind.COVERED -> s.copy(onlyCovered = false)
+    fun sortActive(s: MatchSort) = s.market != null
+    fun filterActive(s: MatchSort) = filterCount(s) > 0
+
+    /** TalkBack text of the Sort button. */
+    fun sortSpoken(s: MatchSort): String =
+        s.market?.let { "Sort matches. Now: ${it.menuLabel}, ${sourceFull(s.source)}, ${s.order.label}" } ?: "Sort matches. Now: $NAME_KICKOFF"
+
+    /** TalkBack text of the Filter button. */
+    fun filterSpoken(s: MatchSort): String {
+        val parts = ArrayList<String>()
+        if (s.source == SortSource.MY_MODEL) parts.add("Forecast source: $CHIP_MY_MODEL")
+        if (s.onlyCovered) parts.add(COVERED_SWITCH)
+        if (s.minActive) parts.add("Chance of at least ${s.minPercent} percent")
+        return "Filter matches. Now: " + (if (parts.isEmpty()) "no extra filter" else parts.joinToString(". "))
     }
 
-    /** Choosing a market for the first time starts from the Shared forecast unless a source was already chosen. */
+    /** Sort sheet header: "Ranking by: My model". */
+    fun rankingBy(s: MatchSort): String = "$RANKING_BY: ${sourceFull(s.source)}"
+
+    /** The one-tap switch in the Sort sheet: names the forecast it would switch to. */
+    fun switchTo(s: MatchSort): String = if (s.source == SortSource.SHARED) "Use $CHIP_MY_MODEL" else "Use $CHIP_SHARED"
+
+    fun flipSource(s: MatchSort): MatchSort = s.copy(source = if (s.source == SortSource.SHARED) SortSource.MY_MODEL else SortSource.SHARED)
+
+    /** Reset inside the Sort sheet: back to kickoff time, highest first. The forecast source and the Filter choices stay. */
+    fun resetSort(s: MatchSort): MatchSort = s.copy(market = null).normalised()
+
+    /** Reset inside the Filter sheet: Shared forecast, no covered switch, no minimum. The Sort choice stays. */
+    fun resetFilter(s: MatchSort): MatchSort = s.copy(source = SortSource.SHARED, onlyCovered = false, minPercent = 0).normalised()
+
+    /** Choosing "Kickoff time" removes the market (and with it order and minimum, which mean nothing without it). */
     fun setMarket(s: MatchSort, m: SortMarket?): MatchSort = s.copy(market = m).normalised()
 
-    /** "Over 2.5 goals, My model  ·  at least 60%" for the line above the flat list. */
+    /** "1 \u00b7 Home win, My model, lowest first, at least 60%" for the line above the flat list. */
     fun describe(s: MatchSort): String {
         val m = s.market ?: return if (s.onlyCovered) COVERED_CHIP else NAME_KICKOFF
         val base = "${m.menuLabel}, ${sourceName(s.source)}"
-        val ord = if (s.order == SortOrder.LOW_FIRST) ", low to high" else ""
+        val ord = if (s.order == SortOrder.LOW_FIRST) ", lowest first" else ""
         val min = if (s.minPercent > 0) ", at least ${s.minPercent}%" else ""
         return base + ord + min
     }
 
-    /** TalkBack text of the whole control. */
-    fun pillSpoken(s: MatchSort): String =
-        if (s.isDefault) "Sort and filter matches. Now: $NAME_KICKOFF" else "Sort and filter matches. Now: ${activeChips(s).joinToString(". ") { it.spoken }}"
-
-    /** The sort control moves to a second line of the top bar: always on phone widths, because its label is long. */
-    fun sortOnSecondLine(fontScale: Float, widthDp: Int, active: Boolean): Boolean =
-        fontScale >= 1.15f || widthDp < 440 || active
+    /** Both buttons share the title row; below 360 dp or from font scale 1.15 they may wrap to a second row. Never otherwise. */
+    fun buttonsOnSecondRow(fontScale: Float, widthDp: Int): Boolean = fontScale >= 1.15f || widthDp < 360
 
     /** Why a match has no My model number, in a few words, for the row ("My model n/a"; "loading" while the phone is working). */
     fun noMyModelNote(phase: MyModelPhase): String = when (phase) {
@@ -274,12 +283,12 @@ object MatchSortLogic {
     fun missingNote(sort: MatchSort, phase: MyModelPhase): String =
         if (sort.source == SortSource.MY_MODEL) noMyModelNote(phase) else NO_NUMBER
 
-    /** TalkBack text of the ranked number of a row: "My model, Over 2.5 goals: 61 percent" (the favourite is named). */
+    /** TalkBack text of the ranked number of a row: "My model, Over 2.5 goals: 61 percent". */
     fun rankedSpoken(sort: MatchSort, v: SortedValue?, phase: MyModelPhase): String {
         val m = sort.market ?: return ""
         val src = if (sort.source == SortSource.SHARED) "Shared forecast" else "My model"
         if (v == null) return if (sort.source == SortSource.MY_MODEL) "My model: not available for this match" else "$src, ${m.menuLabel}: no number"
-        return "$src, ${m.menuLabel}: ${v.percent} percent" + (if (m == SortMarket.FAVOURITE) ", ${v.name}" else "")
+        return "$src, ${m.menuLabel}: ${v.percent} percent"
     }
 
     /** What the empty list says: while My model is still working, that; otherwise that nothing fits. */
@@ -294,14 +303,18 @@ object MatchSortLogic {
 
     val allStrings: List<String>
         get() = listOf(
-            NA_MY_MODEL, NO_NUMBER, NAME_KICKOFF, BACK_TO_KICKOFF, SHEET_TITLE, PILL, SECTION_SOURCE, SECTION_MARKET, SECTION_ORDER, SECTION_MIN,
-            CHIP_SHARED, CHIP_MY_MODEL, CHIP_KICKOFF, COVERED_SWITCH, COVERED_CHIP, RESET, PICK_MARKET_FIRST, NOTHING_SHOWN, MY_MODEL_WORKING, MISSING_NOTE,
+            NA_MY_MODEL, NO_NUMBER, NAME_KICKOFF, BACK_TO_KICKOFF, SORT_BUTTON, FILTER_BUTTON, SORT_TITLE, FILTER_TITLE, RANKING_BY, SECTION_WHEN,
+            SECTION_SOURCE, SECTION_RANK, SECTION_ORDER, SECTION_MIN, SOURCE_NOTE, COVERED_NOTE,
+            CHIP_SHARED, CHIP_MY_MODEL, CHIP_KICKOFF, COVERED_SWITCH, COVERED_CHIP, RESET, PICK_MARKET_FIRST, NOTHING_SHOWN, MY_MODEL_WORKING, MISSING_NOTE, MIN_NOTE,
             showButton(1), showButton(12),
-        ) + SortMarket.values().flatMap { listOf(it.menuLabel, it.cellLabel) } +
+        ) + SortMarket.values().flatMap { listOf(it.menuLabel, it.cellLabel, it.shortLabel) } +
             SortOrder.values().map { it.label } + MinPercent.CHOICES.map { MinPercent.label(it) } +
-            SortSource.values().flatMap { src -> SortMarket.values().flatMap { m ->
-                val s = MatchSort(src, m, SortOrder.LOW_FIRST, 60, true)
-                activeChips(s).flatMap { listOf(it.text, it.spoken) } + listOf(describe(s), pillLabel(s), pillSpoken(s))
+            SortSource.values().flatMap { src -> (listOf<SortMarket?>(null) + SortMarket.values().toList()).flatMap { m ->
+                listOf(true, false).flatMap { cov ->
+                    val s = MatchSort(src, m, SortOrder.LOW_FIRST, 60, cov)
+                    val h = MatchSort(src, m, SortOrder.HIGH_FIRST, 0, cov)
+                    listOf(describe(s), sortLabel(s), sortLabel(h), filterLabel(s), filterLabel(h), sortSpoken(s), filterSpoken(s), filterSpoken(h), rankingBy(s), switchTo(s))
+                }
             } } +
             listOf(noMyModelNote(MyModelPhase.Loading), noMyModelNote(MyModelPhase.CatchingUp(3)), noMyModelNote(MyModelPhase.Error))
 }

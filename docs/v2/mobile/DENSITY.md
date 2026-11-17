@@ -84,3 +84,18 @@ Sorting, the Sort pill and the flat list are in `SORTING.md`. Code: `v2/Expanded
 
 - The opened strip gains one line, `Odds  1.85  3.60  4.20`, in the same Home / Draw / Away columns, plus a small age line (`2 h ago`): about 22 dp + 14 dp, so the opened row is about 128 dp (was about 92 dp) when there is a quote; `Odds  No quote yet` (22 dp) when not. Estimates from layout arithmetic. See `ODDS_FINDING.md`.
 - The `Sort / filter` control and its chips sit on one 48 dp line under the title bar on phones. See `SORTING.md`.
+
+
+## Two small buttons in the title row (17 Nov, branch `v2/p1-mobile-sortfilter`)
+
+The single `Sort / filter` button had been moved to its own 48 dp line under the title (and a chip line appeared when something was active). Now `Sort` and `Filter` sit in the title row next to the account circle; the old day-filter pill moved into the Filter sheet; no chip line. Details: `SORTING.md`.
+
+Estimate (layout arithmetic, S22 Ultra about 412 x 883 dp, app area about 755 dp, default font, 65 dp rows, not measured):
+
+| | Before (previous build) | After |
+| --- | --- | --- |
+| Top of screen | title bar 56 + Sort / filter line 48 + sticky day header 36 = 140 dp | title bar 56 + sticky day header 36 = 92 dp |
+| Matches visible | (755 - 140) / 65 = 9.5, about 9 | (755 - 92) / 65 = 10.2, about 10 (the +48 dp is the extra row) |
+| 360 x 780 dp (app area about 656) | (656 - 140) / 65 = 7.9, about 7 | (656 - 92) / 65 = 8.7, about 8 |
+
+At font scale 1.15 and above, or under 360 dp, the two buttons wrap to a second row (48 dp), so the old cost returns only there. While an outcome is ranked the flat list has one 44 dp sticky line instead of day headers (unchanged).
