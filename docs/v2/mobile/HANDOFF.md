@@ -526,3 +526,10 @@ Matches tab shows one short row per match by default (Compact), under sticky day
 1. Is 64 dp per row right, or squeeze to about 56 dp (10 to 11 rows)?
 2. Competition lines: none in Compact (inside the opened row and detail). Add a small header per league if wanted.
 3. Keep Compact as the default?
+
+
+---
+
+# Dense list fix: rows without teams
+
+Branch `v2/p1-mobile-dense-fix` (from origin/main ac22b04). Root cause, fix and tests: `docs/v2/mobile/DENSITY.md`, last section. In short: the forecast cell's full-width bar took the whole row, leaving the teams 0 dp; the cell is now a fixed 104 dp without a bar, names the favourite team, and the tournament line moved into the filter menu. COPY C30 row and summary wording updated. Not seen on a device by this agent.

@@ -53,3 +53,16 @@ The goal was 6 to 8; the design gives 8 to 9 on the S22 Ultra at default text, s
 ## Not changed
 
 v1.3 scan code, My model (numbers stay on the phone and are never sent), server calls, image hosts, themes and tokens, match detail.
+
+## Fix 17 Nov (evening): rows showed only the forecast
+
+Owner screenshot on the S22 Ultra: each row showed only `Home 58% ▾` and a bar across the full width; no time, teams or badges.
+
+**Root cause.** In the row, the left part (time and teams) used `weight(1f)` and the forecast cell was a plain child. A Row measures unweighted children first, giving them all the remaining width. The cell held `StackedBar`, which is `fillMaxWidth()`, so the cell took the whole row and the weighted team column was left with 0 dp. The cell had only a minimum width (`widthIn(min = 96.dp)`), not a fixed one. Not a colour problem. The first CI build compiled fine because nothing in the unit tests measures layout.
+
+**Fix.**
+- The forecast cell is now `width(104.dp)` (`MatchRowText.FORECAST_CELL_DP`) and contains no bar, so it cannot grow. The team column takes the rest (at least 100 dp on a 360 dp phone: 360 - 24 - 16 - 44 - 10 - 104 = 162 dp), names ellipsize to one line (two at large text).
+- The summary names the favourite: `Arsenal` over `52%` (or `Draw`), not `Home 58%`. The unlabelled bar is gone from the row; the three percentages and both forecasts, labelled `Shared forecast` and `My model`, are in the opened row. TalkBack: `Arsenal v Chelsea, kickoff 15:00, Shared forecast: Arsenal to win, 52 percent`.
+- The `Tournament: Europe` line is gone from the list. The active tournament now shows as `Active tournament: Europe` at the top of the filter menu.
+
+**Tests.** `rowAlwaysCarriesTimeAndBothTeams` (the row text builder always has time, home and away, with or without a forecast, for home, draw and away favourites), `teamColumnKeepsRoomOnNarrowPhones` (width rule at 320 to 450 dp). Limitation: a screenshot test (Paparazzi or Robolectric) would need new dependencies and layout rendering that CI does not have; the app has none today, and I did not add them. So the layout itself is still checked only by reading and on the phone.

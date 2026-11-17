@@ -798,8 +798,9 @@ Full reasoning: `docs/v2/mobile/DENSITY.md`. Proposed wording, UX to confirm.
 | Settings, section | `Match list` |
 | Settings, choices | `Compact`: `One short row per match. Tap the forecast to see both.` / `Comfortable`: `A full card per match with both forecasts.` |
 | Matches (Compact), day header | `Today`, `Tomorrow`, `Sat 21 Nov`, with `7 matches` or `1 match` on the right; unreadable date: `Date to be confirmed` |
-| Matches (Compact), row | time `15:00`; two team names; summary `Home 52%` (the most likely result of the Shared forecast, Draw / Away likewise) with a small bar; no forecast: `No forecast` |
+| Matches (Compact), row | time `15:00`; two team names; summary: the favourite's team name over `52%`, or `Draw` over `28%` (most likely result of the Shared forecast; no bar in the row); no forecast: `No forecast` |
 | Matches (Compact), filter button | shows the chosen filter (`Today`); menu `Today`, `Tomorrow`, `Weekend`, `All leagues`; TalkBack `Show matches for Today` |
 | Matches (Compact), forecast button (TalkBack) | `Show both forecasts` / `Hide forecasts`, state Collapsed / Expanded |
 | Matches (Compact), open row | competition line, `Shared forecast  same for everyone`, `My model  on your phone` (as C27), button `Open match` |
-| Row, TalkBack | `Arsenal v Chelsea, kickoff 15:00, Shared forecast: home win, 52 percent` (draw: `draw, 40 percent`; none: `No forecast yet`) |
+| Row, TalkBack | `Arsenal v Chelsea, kickoff 15:00, Shared forecast: Arsenal to win, 52 percent` (draw: `draw, 40 percent`; none: `No forecast yet`) |
+| Matches (Compact), filter menu | first line `Active tournament: Europe` (replaces the `Tournament: Europe` line in the list) |
