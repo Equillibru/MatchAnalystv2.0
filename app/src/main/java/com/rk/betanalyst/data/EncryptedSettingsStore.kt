@@ -1,115 +1,51 @@
 package com.rk.betanalyst.data
 
 import android.content.Context
-import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import com.rk.betanalyst.core.ApiKeys
 import com.rk.betanalyst.core.SettingsStore
 
 /**
- * API keys and small settings in EncryptedSharedPreferences (AES256_GCM master key).
- * Falls back to plain SharedPreferences if the keystore / encrypted prefs cannot be created.
+ * API keys and small settings in encrypted storage that fails closed (QA M-2, M-4): if the encrypted store cannot be opened,
+ * values live in memory only and are never written to plain preferences. A key typed in that state is lost when the app closes.
  */
 class EncryptedSettingsStore(context: Context) : SettingsStore {
 
-    private val appContext: Context = context.applicationContext
+    private val kv: FailClosedKv = SecureKvFactory.create(context.applicationContext, SECURE_FILE)
 
-    /** True when the encrypted store could not be created and plain prefs are used. */
-    val usingFallback: Boolean
-
-    private val prefs: SharedPreferences
-
-    init {
-        var fallback = false
-        prefs = try {
-            val masterKey = MasterKey.Builder(appContext)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            EncryptedSharedPreferences.create(
-                appContext,
-                SECURE_FILE,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-            )
-        } catch (e: Exception) {
-            fallback = true
-            appContext.getSharedPreferences(PLAIN_FILE, Context.MODE_PRIVATE)
-        }
-        usingFallback = fallback
-    }
-
-    // Encrypted prefs can throw on read/write (e.g. keystore reset after restore). Every access is guarded so
-    // a broken store reads as "not set" instead of crashing a scan.
+    /** True when secure storage could not be opened and values are kept in memory only. */
+    val usingFallback: Boolean get() = kv.degraded
 
     override fun keys(): ApiKeys = ApiKeys(
-        anthropic = clean(readString(K_ANTHROPIC)),
-        footballData = clean(readString(K_FOOTBALL_DATA)),
-        apiFootball = clean(readString(K_API_FOOTBALL)),
-        oddsApi = clean(readString(K_ODDS_API)),
+        anthropic = clean(kv.get(K_ANTHROPIC)),
+        footballData = clean(kv.get(K_FOOTBALL_DATA)),
+        apiFootball = clean(kv.get(K_API_FOOTBALL)),
+        oddsApi = clean(kv.get(K_ODDS_API)),
     )
 
     override fun saveKeys(k: ApiKeys) {
-        write {
-            putOrRemove(K_ANTHROPIC, clean(k.anthropic))
-            putOrRemove(K_FOOTBALL_DATA, clean(k.footballData))
-            putOrRemove(K_API_FOOTBALL, clean(k.apiFootball))
-            putOrRemove(K_ODDS_API, clean(k.oddsApi))
-        }
+        kv.put(mapOf(
+            K_ANTHROPIC to clean(k.anthropic), K_FOOTBALL_DATA to clean(k.footballData),
+            K_API_FOOTBALL to clean(k.apiFootball), K_ODDS_API to clean(k.oddsApi),
+        ))
     }
 
     override var claudeModel: String
-        get() = clean(readString(K_MODEL)) ?: DEFAULT_MODEL
-        set(value) {
-            write { putString(K_MODEL, value.trim().ifEmpty { DEFAULT_MODEL }) }
-        }
+        get() = clean(kv.get(K_MODEL)) ?: DEFAULT_MODEL
+        set(value) { kv.put(mapOf(K_MODEL to value.trim().ifEmpty { DEFAULT_MODEL })) }
 
     override var activeTournamentId: Long?
-        get() = try {
-            if (prefs.contains(K_ACTIVE_TOURNAMENT)) prefs.getLong(K_ACTIVE_TOURNAMENT, -1L).takeIf { it > 0L } else null
-        } catch (e: Exception) {
-            null
-        }
-        set(value) {
-            write { if (value == null) remove(K_ACTIVE_TOURNAMENT) else putLong(K_ACTIVE_TOURNAMENT, value) }
-        }
+        get() = kv.get(K_ACTIVE_TOURNAMENT)?.toLongOrNull()?.takeIf { it > 0L }
+        set(value) { kv.put(mapOf(K_ACTIVE_TOURNAMENT to value?.toString())) }
 
     override var notificationsEnabled: Boolean
-        get() = try {
-            prefs.getBoolean(K_NOTIFICATIONS, true)
-        } catch (e: Exception) {
-            true
-        }
-        set(value) {
-            write { putBoolean(K_NOTIFICATIONS, value) }
-        }
-
-    private fun readString(key: String): String? = try {
-        prefs.getString(key, null)
-    } catch (e: Exception) {
-        null
-    }
-
-    private fun write(block: SharedPreferences.Editor.() -> Unit) {
-        try {
-            val editor = prefs.edit()
-            editor.block()
-            editor.apply()
-        } catch (e: Exception) {
-            // ignore: settings stay unchanged
-        }
-    }
+        get() = kv.get(K_NOTIFICATIONS)?.toBooleanStrictOrNull() ?: true
+        set(value) { kv.put(mapOf(K_NOTIFICATIONS to value.toString())) }
 
     private fun clean(s: String?): String? = s?.trim()?.takeIf { it.isNotEmpty() }
-
-    private fun SharedPreferences.Editor.putOrRemove(key: String, value: String?): SharedPreferences.Editor =
-        if (value == null) remove(key) else putString(key, value)
 
     companion object {
         const val DEFAULT_MODEL = "claude-sonnet-5-5"
         private const val SECURE_FILE = "betanalyst_secure_prefs"
-        private const val PLAIN_FILE = "betanalyst_prefs"
         private const val K_ANTHROPIC = "key_anthropic"
         private const val K_FOOTBALL_DATA = "key_football_data"
         private const val K_API_FOOTBALL = "key_api_football"
