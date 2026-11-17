@@ -103,6 +103,24 @@ def settle(ctx, fixture_id):
         ctx.count("settle_errors")
 
 
+def run_settle(ctx):
+    """After results are written: settle every pending bet whose legs can be decided (settle_bets) and close every tournament
+    that has ended (close_due_tournaments). Both are idempotent service-role RPCs with no arguments. One failing does not stop the
+    other. Logged in job_runs as job 'settle'. -> True when both calls worked."""
+    run = ctx.store.insert("job_runs", {"job": "settle", "started_at": util.iso(ctx.now())})[0]
+    detail, ok = {}, True
+    for fn, key in (("settle_bets", "settle_bets"), ("close_due_tournaments", "tournaments_closed")):
+        try:
+            detail[key] = ctx.store.rpc(fn, {})
+            ctx.log("%s: %s" % (fn, detail[key]))
+        except Exception as e:
+            ok = False
+            detail[key + "_error"] = util.SECRETS.redact("%s: %s" % (type(e).__name__, e))
+            ctx.log("%s failed: %s" % (fn, detail[key + "_error"]))
+    ctx.store.update("job_runs", {"id": "eq.%s" % run["id"]}, {"finished_at": util.iso(ctx.now()), "ok": ok, "detail": detail})
+    return ok
+
+
 def score_state(m):
     """'final' (a 90-minute score we can classify), 'unclassified' (finished but not provably 90 minutes, or awarded), 'open'."""
     if m["status"] == "awarded":
@@ -456,7 +474,7 @@ def run_results(ctx):
     ctx.store.update("job_runs", {"id": "eq.%s" % run["id"]}, {
         "finished_at": util.iso(ctx.now()), "ok": ok, "detail": dict(ctx.stats, error=err)})
     ctx.log("results %s: %s" % ("ok" if ok else "FAILED", ctx.stats))
-    return ok
+    return run_settle(ctx) and ok
 
 
 def run_ingest(ctx):
@@ -475,7 +493,7 @@ def run_ingest(ctx):
     ctx.store.update("job_runs", {"id": "eq.%s" % run["id"]}, {
         "finished_at": util.iso(ctx.now()), "ok": ok, "detail": dict(ctx.stats, error=err)})
     ctx.log("ingest %s: %s" % ("ok" if ok else "FAILED", ctx.stats))
-    return ok
+    return run_settle(ctx) and ok
 
 
 # --------------------------------------------------------------------------------------------- forecast

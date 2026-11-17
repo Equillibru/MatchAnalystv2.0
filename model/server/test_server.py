@@ -263,7 +263,7 @@ jobs.run_ingest(c6)
 ok("credits exhausted (40 left): no odds call is made, football-data still runs", c6.stats.get("odds_calls", 0) == 0 and c6.stats.get("fd_calls") == 9)
 c7 = fresh_ctx(fd=False, odds=False)
 ok("no provider keys: ingest ok, seeds the database and writes a job_runs row (keeps the project awake)",
-   jobs.run_ingest(c7) is True and len(c7.store.t["competitions"]) == 22 and len(c7.store.t["job_runs"]) == 1)
+   jobs.run_ingest(c7) is True and len(c7.store.t["competitions"]) == 22 and [r["job"] for r in c7.store.t["job_runs"]] == ["ingest", "settle"])
 
 
 class QuotaHttp(offline.FakeHttp):
@@ -415,6 +415,34 @@ r = subprocess.run([sys.executable, "-B", "-I", os.path.join(HERE, "run.py"), "a
 ok("CLI --dry-run exits 0 without any secret or network", r.returncode == 0 and "DRY RUN summary" in r.stdout and "forecasts=" in r.stdout, r.stdout[-300:] + r.stderr[-300:])
 r2 = subprocess.run([sys.executable, "-B", "-I", os.path.join(HERE, "run.py"), "ingest"], capture_output=True, text=True, env=env)
 ok("live mode without Supabase variables refuses to start and prints names only", r2.returncode == 2 and "SUPABASE_URL" in r2.stdout)
+
+
+# ---- H-2: settle_bets and close_due_tournaments after the results are written
+cs = fresh_ctx()
+cs.store.calls.clear()
+ok("results mode: ok", jobs.run_results(cs) is True)
+rp = [c[1] for c in cs.store.calls if c[0] == "rpc"]
+ok("results mode ends with settle_bets then close_due_tournaments", rp[-2:] == ["settle_bets", "close_due_tournaments"], rp)
+sj = [r for r in cs.store.t["job_runs"] if r["job"] == "settle"]
+ok("a job_runs row 'settle' records both outcomes", len(sj) == 1 and sj[0]["ok"] is True and "settle_bets" in sj[0]["detail"] and "tournaments_closed" in sj[0]["detail"], sj)
+ci = fresh_ctx()
+ci.store.calls.clear()
+jobs.run_ingest(ci)
+ok("ingest (and so 'all') also calls both after the results", [c[1] for c in ci.store.calls if c[0] == "rpc"][-2:] == ["settle_bets", "close_due_tournaments"])
+cf = fresh_ctx()
+cf.store.fail_rpc = {"settle_bets"}
+cf.store.calls.clear()
+okf = jobs.run_results(cf)
+ok("settle_bets failing does not stop close_due_tournaments; the run reports failure and the error is logged", okf is False
+   and ("rpc", "close_due_tournaments") in cf.store.calls and "settle_bets_error" in [r for r in cf.store.t["job_runs"] if r["job"] == "settle"][0]["detail"]
+   and [r for r in cf.store.t["job_runs"] if r["job"] == "settle"][0]["ok"] is False)
+cf2 = fresh_ctx()
+cf2.store.fail_rpc = {"close_due_tournaments"}
+ok("close_due_tournaments failing still leaves settle_bets done", jobs.run_results(cf2) is False and ("rpc", "settle_bets") in cf2.store.calls)
+cg = fresh_ctx(fd=False, odds=False)
+cg.store.calls.clear()
+jobs.run_results(cg)
+ok("settlement runs even when nothing is due from the providers (idempotent, no provider call)", ("rpc", "settle_bets") in cg.store.calls)
 
 print("TESTS: %d failed" % len(FAILS))
 sys.exit(1 if FAILS else 0)
