@@ -10,6 +10,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from server import jobs, offline, providers, seed, store, util  # noqa: E402
 
+# UTC hours of the scheduled full runs (fixtures for every competition; football-data.org and Odds API /events are free).
+# Was (5,) from the 8-a-day schedule; the 4-a-day schedule runs at 11:10 and 14:10, so 05 never matched and no scheduled run was full.
+FULL_HOURS = (5, 11, 14)
+
 
 def main(argv):
     args = [a for a in argv if not a.startswith("--")]
@@ -17,15 +21,15 @@ def main(argv):
     what = args[0] if args else "all"
     opts = {a.split("=", 1)[0]: a.split("=", 1)[1] for a in flags if "=" in a}
     flags = {a for a in flags if "=" not in a}
-    if what not in ("ingest", "forecast", "all", "results", "backfill", "audit", "repair", "crest-audit", "crests") or flags - {"--dry-run", "--full", "--refetch-odds", "--plan-only"} or set(opts) - {"--from", "--to", "--confirm"}:
-        print("usage: run.py {ingest|forecast|all|results|backfill|audit|repair|crest-audit|crests} [--dry-run] [--full] [--from=D --to=D] [--confirm=repair] [--plan-only] [--refetch-odds]")
+    if what not in ("ingest", "forecast", "all", "results", "backfill", "audit", "repair", "crest-audit", "crests", "odds-audit") or flags - {"--dry-run", "--full", "--refetch-odds", "--plan-only"} or set(opts) - {"--from", "--to", "--confirm"}:
+        print("usage: run.py {ingest|forecast|all|results|backfill|audit|repair|crest-audit|crests|odds-audit} [--dry-run] [--full] [--from=D --to=D] [--confirm=repair] [--plan-only] [--refetch-odds]")
         return 2
     if what == "repair" and opts.get("--confirm") != "repair" and "--plan-only" not in flags:
         print("repair changes data: add --confirm=repair (run the audit and --plan-only first)")
         return 2
     engine, aliases = seed.load_engine()
     now = util.now_utc
-    full = "--full" in flags or now().hour == 5
+    full = "--full" in flags or now().hour in FULL_HOURS
     if "--dry-run" in flags:
         http = offline.FakeHttp(now())
         st = store.MemoryStore(now)
@@ -45,10 +49,12 @@ def main(argv):
                        engine, aliases, full=full)
     ok = True
     ctx.dry = "--dry-run" in flags
-    if "--dry-run" in flags and what in ("audit", "repair", "crest-audit", "crests"):
+    if "--dry-run" in flags and what in ("audit", "repair", "crest-audit", "crests", "odds-audit"):
         jobs.run_ingest(ctx)              # something to look at: the sample data
     if what == "audit":
         ok = jobs.run_audit(ctx) and ok
+    if what == "odds-audit":
+        ok = jobs.run_odds_audit(ctx) and ok
     if what == "crest-audit":
         ok = jobs.run_crest_audit(ctx) and ok
     if what == "crests":
