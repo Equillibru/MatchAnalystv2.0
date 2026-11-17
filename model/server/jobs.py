@@ -1,4 +1,5 @@
 """Ingest and forecast jobs (SERVER_JOB_DESIGN section 1). All I/O goes through ctx.store, ctx.fd and ctx.odds."""
+import urllib.parse
 import datetime as dt
 import os
 import sys
@@ -26,6 +27,36 @@ class Ctx:
 
 
 # --------------------------------------------------------------------------------------------- teams / fixtures
+CREST_HOSTS = ("crests.football-data.org", "upload.wikimedia.org")   # exact hosts; football-data.org serves its own crests and some from Wikimedia (QA M-3)
+
+
+def safe_crest(url, log=None):
+    """A crest URL is stored only when it is https, has an allowed host (exact match, no userinfo, default port), is short, and has no
+    whitespace or control characters. Anything else is rejected and logged (the host only, never the whole URL). -> url or None."""
+    if not url:
+        return None
+    reason = None
+    try:
+        u = urllib.parse.urlsplit(url) if isinstance(url, str) else None
+        if u is None or len(url) > 300 or any(ord(ch) <= 32 or ord(ch) == 127 for ch in url):
+            reason = "malformed"
+        elif u.scheme != "https":
+            reason = "scheme %s" % (u.scheme or "none")
+        elif u.username is not None or u.password is not None or u.port not in (None, 443):
+            reason = "userinfo or port"
+        elif (u.hostname or "") not in CREST_HOSTS:
+            reason = "host %s not allowed" % (u.hostname or "none")
+        elif len(u.path) < 2:
+            reason = "no path"
+    except ValueError:
+        reason = "malformed"
+    if reason:
+        if log:
+            log("crest rejected (%s)" % reason)
+        return None
+    return url
+
+
 class Teams:
     """Team rows. Identity rules (docs/v2/model/TEAM_IDENTITY.md): football_data_id is the key; a name match is only a
     fallback, only between teams of the same kind (national or club), never onto a row that already has another
@@ -73,7 +104,7 @@ class Teams:
     def get_or_create(self, name, fd_id=None, crest=None, odds_name=None, national=False, country=None):
         r = self.find(name, fd_id, odds_name, national)
         if r is None:
-            row = {"name": name, "football_data_id": fd_id, "odds_api_name": odds_name, "image_url": crest,
+            row = {"name": name, "football_data_id": fd_id, "odds_api_name": odds_name, "image_url": safe_crest(crest, self.log),
                    "is_national": bool(national), "country": country}
             if odds_name and any(x.get("odds_api_name") == odds_name for x in self.rows):
                 row["odds_api_name"] = None          # never share an Odds API name between two rows
@@ -86,8 +117,9 @@ class Teams:
             patch["football_data_id"] = fd_id
         if odds_name and r.get("odds_api_name") is None and not any(x.get("odds_api_name") == odds_name for x in self.rows):
             patch["odds_api_name"] = odds_name
-        if crest and not r.get("image_url"):
-            patch["image_url"] = crest
+        good = safe_crest(crest, self.log)
+        if good and (not r.get("image_url") or safe_crest(r.get("image_url")) is None):
+            patch["image_url"] = good
         if patch:
             self.store.update("teams", {"id": "eq.%s" % r["id"]}, patch)
             r.update(patch)

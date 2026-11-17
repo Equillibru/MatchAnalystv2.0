@@ -444,5 +444,33 @@ cg.store.calls.clear()
 jobs.run_results(cg)
 ok("settlement runs even when nothing is due from the providers (idempotent, no provider call)", ("rpc", "settle_bets") in cg.store.calls)
 
+
+# ---- M-3: crest URLs are validated before they are stored
+good = "https://crests.football-data.org/57.png"
+cases = [(good, True), ("https://upload.wikimedia.org/wikipedia/en/5/53/Arsenal_FC.svg", True),
+         ("http://crests.football-data.org/57.png", False), ("https://evil.example/57.png", False),
+         ("https://crests.football-data.org.evil.example/57.png", False), ("https://evil.example/@crests.football-data.org/x.png", False),
+         ("https://user:pw@crests.football-data.org/57.png", False), ("https://crests.football-data.org:8443/57.png", False),
+         ("data:image/svg+xml;base64,PHN2Zz4=", False), ("javascript:alert(1)", False), ("//crests.football-data.org/57.png", False),
+         ("https://crests.football-data.org/a b.png", False), ("https://crests.football-data.org/" + "a" * 400, False),
+         ("https://CRESTS.football-data.org/57.png", True), ("", False), (None, False), (123, False), ("https://crests.football-data.org", False)]
+bad = [(u, w) for u, w in cases if (jobs.safe_crest(u) is not None) != w]
+ok("safe_crest: https and exact allow-listed hosts only", not bad, bad)
+lg = []
+tm = jobs.Teams(store.MemoryStore(lambda: NOW), lg.append)
+a1 = tm.get_or_create("Alpha FC", fd_id=9001, crest="http://crests.football-data.org/1.png", national=False)
+a2 = tm.get_or_create("Beta FC", fd_id=9002, crest="https://evil.example/2.png", national=False)
+a3 = tm.get_or_create("Gamma FC", fd_id=9003, crest=good, national=False)
+ok("a rejected crest is not stored on a new team, the team is still created; a good one is stored", a1.get("image_url") is None and a2.get("image_url") is None and a3["image_url"] == good)
+ok("the rejection is logged without the URL", len([x for x in lg if x.startswith("crest rejected")]) == 2 and not any("evil.example/2" in x for x in lg), lg)
+a1b = tm.get_or_create("Alpha FC", fd_id=9001, crest=good, national=False)
+ok("a later valid crest fills the empty image_url", a1b["image_url"] == good)
+tm.rows[0]["image_url"] = "http://bad.example/x.png"
+a1c = tm.get_or_create("Alpha FC", fd_id=9001, crest="https://crests.football-data.org/2.png", national=False)
+ok("a stored URL that fails the rule is replaced by a valid one", a1c["image_url"] == "https://crests.football-data.org/2.png")
+cc = fresh_ctx()
+jobs.run_ingest(cc)
+ok("every stored team image_url in a sample run passes the rule", all(jobs.safe_crest(t_.get("image_url")) for t_ in cc.store.t["teams"] if t_.get("image_url")))
+
 print("TESTS: %d failed" % len(FAILS))
 sys.exit(1 if FAILS else 0)
