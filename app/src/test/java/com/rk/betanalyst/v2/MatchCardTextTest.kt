@@ -86,7 +86,7 @@ class RedesignTextTest {
         val rules = com.rk.betanalyst.core.TournamentRules(minSingleOdds = 1.5, maxSingleOdds = 500.0)
         val now = Instant.parse("2026-11-17T18:45:00Z").toEpochMilli()
         val c = BuilderChecks.of(rules, 3.18, 50.0, 1240.0, 10.0, "2026-11-17T20:45:00+00:00", now)
-        assertEquals("Odds within this tournament's limit (between 1.5 and 500)", c[0].text)
+        assertEquals("Odds within this tournament's limit (between 1.50 and 500)", c[0].text)
         assertEquals("Stake within the tournament rule", c[1].text)
         assertEquals("One leg starts in 2 hours. You can cancel until then.", c[2].text)
         assertEquals(BuilderChecks.Kind.PROBLEM, BuilderChecks.of(rules, 1.2, 50.0, 1240.0, 10.0, null, now)[0].kind)
