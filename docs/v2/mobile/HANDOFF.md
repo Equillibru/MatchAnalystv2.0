@@ -362,3 +362,29 @@ Branched from `v2/p1-mobile-redesign` (origin/main does not yet contain the rede
 - **TalkBack**: the image is decorative; the team name is always in the card's spoken sentence, so "Badge of X" would only repeat it.
 - **Not done**: the scanned picks (old v1.3 flow) and v1.3 tournament cards show no badges: that data comes from the v1.3 providers, which hold no image address. The tournament home shows no team. Shown only for server matches.
 - **Not verified**: I cannot run the app. Unverified: that crests render (SVG especially), their look on each theme (transparent crests sit on the card colour), the cache working offline, and that the real `teams.image_url` values are filled. The wrong-team data bug (Roma vs Romania) is a server matter and is not worked around.
+
+---
+
+# Place bet on server matches (branch `v2/p1-mobile-placebet`)
+
+Replaces the "coming next" stub. The phone calls the database functions of migration 0001 over PostgREST (`/rest/v1/rpc/<name>`) with the signed-in user's own token and the publishable key. No service key, no edge function for these calls. The API_CONTRACT text says `/functions/v1/place_bet`; the deployed reality is the SQL function with `p_` parameters, and that is what the app uses.
+
+## What the app does
+- **Live preview**: `price_builder(p_legs, p_tournament_id)` on every change of picks or target. Odds, cap, per-leg odds, model-priced marker and stake limits are the server's. The phone computes no price for a server match (the old "Combined odds" product was removed from the match screen bar and the builder).
+- **Place bet**: confirmation dialog (legs, odds, stake, returns = stake x server odds, "Priced from the shared forecast.", "You can cancel until ...", C9 visibility line), then `place_bet(p_client_request_id, p_tournament_id, p_legs, p_stake, p_expected_odds)`. One request id per slip (new id when picks, target or stake change, and after a success), so a retry returns the original bet (`replayed`). The button is disabled while the call runs. No reply: "Checking whether your bet was placed..." then a read of `bets` by `client_request_id`, then "Your bet was placed." or "Your bet was not placed. Nothing was taken from your balance."
+- **ODDS_CHANGED**: nothing placed; the dialog shows old and new odds and needs a second tap ("Confirm at 4.50") or Back. **FIXTURE_STARTED** with a leg number removes that pick (C7). Other codes show COPY wording (C5, C7, C14, C24) in `BetErrors.text`; wording I had to write because COPY has none: ODDS_STALE, MARKET_UNAVAILABLE, DUPLICATE_LEG, NO_LEGS, INVALID_REQUEST, INVITE_USED_UP, TOURNAMENT_FULL, the unknown-code line.
+- **Tournaments**: read from the server (`tournaments`, `my_balances`; row-level security returns only the user's own). Switch Tournament / Practice in the builder. With no server tournament, Place bet is a Practice bet. **Join with a code** calls `join_tournament`. The local v1.3 tournaments are untouched and no longer used by this builder.
+- **My bets**: new switch "Server bets" / "Scanned picks" (the old tracker, unchanged). Server bets are read from `bets` (own, `origin = app`) and `bet_legs` (named columns): status word (Open, Locked, Won, Lost, Void, Cancelled), legs, odds, stake, payout, and Cancel bet until the first kickoff, with the C24 dialog and messages. `cancel_bet` is the authority; a late tap shows the locked message.
+- Nothing from My model is sent: the leg body holds only fixture id, market, selection and line (unit-tested).
+
+## Not available on the server yet (checked in 0001)
+- `create_tournament`, `create_invite`, `preview_invite`: do not exist, so tournaments cannot be created in the app; the owner must create one another way (or the Backend agent must add them). Joining needs an existing invite row.
+- `accept_terms`: the contract describes it, but there is no SQL function and no grant in 0001, and no edge function is known to be deployed. The app still calls `/functions/v1/accept_terms` after sign-in as before (best effort, result ignored). `place_bet` does not check terms in SQL, so it does not block. Needs a decision from Backend.
+- `share_bet`, `copy_bet`, the tournament leaderboard screen: not part of this task.
+
+## Limits and not verified
+- No device and no live call were possible. Never run: the real PostgREST error body shape (I read `message` as the code and `details` as JSON text, per `private.fail`; the HTTP status is ignored on purpose), the `my_balances` read, `bet_legs` column reads, join with a real code, a real cancel.
+- The Open/Locked word and the Cancel button use the phone clock (display only). The server decides, so a wrong clock shows a button that answers "locked". FLOWS asks for server time.
+- Practice stake: the chosen stake is sent (the server allows it) so a payout can be shown; it uses no balance.
+- Stake field limits come from the last `price_builder` answer; the balance shown is the server's at that moment.
+- Unit tests: request bodies, parsers, every error code mapped and worded, stake checks, banned words (`BetApiTest`).
