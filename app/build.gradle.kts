@@ -66,7 +66,6 @@ dependencies {
     implementation(libs.androidx.credentials.play)
     implementation(libs.googleid)
     implementation(libs.okhttp)
-    implementation(libs.okhttp.logging)
     implementation(libs.coil.compose)
     implementation(libs.coil.svg)
     implementation(libs.kotlinx.serialization.json)

@@ -66,9 +66,11 @@ fun rd(): RdColors = LocalRd.current
  */
 @Composable
 fun TeamBadge(name: String, size: Int = 28, fontSp: Int = 11, imageUrl: String? = null) {
-    if (imageUrl.isNullOrBlank()) { InitialsBadge(name, size, fontSp); return }
+    // Defence in depth: the address is checked again here (https, allowed host, bounded), not only when it was read.
+    val safe = com.rk.betanalyst.v2.BadgeUrls.accept(imageUrl)
+    if (safe == null) { InitialsBadge(name, size, fontSp); return }
     coil.compose.SubcomposeAsyncImage(
-        model = imageUrl,
+        model = safe,
         contentDescription = null,
         modifier = Modifier.size(size.dp),
         contentScale = androidx.compose.ui.layout.ContentScale.Fit,

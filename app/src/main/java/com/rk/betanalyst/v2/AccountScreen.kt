@@ -110,5 +110,6 @@ fun AccountScreen() {
             }) { Text("Sign out") }
         }
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (store.memoryOnly) Text(SessionStore.MEMORY_ONLY_NOTE, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
