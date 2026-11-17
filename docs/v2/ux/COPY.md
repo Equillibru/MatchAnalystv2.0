@@ -821,3 +821,30 @@ Reasoning: `docs/v2/mobile/SORTING.md`, `docs/v2/mobile/DENSITY.md` (last sectio
 
 Replaces in C30: opened row `competition line, Shared forecast  same for everyone, My model  on your phone, button Open match`.
 
+
+## C32 — Sort / filter sheet and bookmaker quotes (Mobile, 17 Nov, owner feedback). Proposed wording, UX to confirm.
+
+Reasoning: `docs/v2/mobile/SORTING.md`, `docs/v2/mobile/ODDS_FINDING.md`. Replaces the Sort menu wording of C31 (pill `Sort`, entries `Kickoff time (default)`, captions and four choices); C31's opened-row wording is otherwise unchanged. "Odds" is used as in C25; the words live, current and latest are still not used for odds.
+
+| Where | Text |
+| --- | --- |
+| Button (title bar or line under it) | `Sort / filter`; with choices `Sort / filter (2)` (TalkBack `Sort and filter matches. Now: Sorted by My model Over 2.5 goals. Order: Low to high`) |
+| Sheet title and sections | `Sort / filter`; `Source`, `Market`, `Order`, `Minimum chance` |
+| Source chips | `Shared forecast`, `My model` |
+| Market chips | `Kickoff time`, `Strongest favourite`, `Home win`, `Draw`, `Away win`, `Home or draw (1X)`, `Draw or away (X2)`, `Home or away (12)`, `Over 2.5 goals`, `Under 2.5 goals`, `Both teams to score` |
+| Order chips | `High to low`, `Low to high` |
+| Minimum chips | `Any`, `40%`, `50%`, `60%`, `70%`; note `A match without that number goes last, or is left out when you ask for a minimum.` |
+| Switch | `Only matches My model covers` |
+| No market yet | `Choose a market to order or filter by its chance.` |
+| Main button / reset | `Show 12 matches` (`Show 1 match`); `Reset` |
+| Active chips | `Shared: Home win`, `My model: Over 2.5 goals`, `Low to high`, `At least 60%`, `My model covers it`; each removable (TalkBack `Remove: ...`) |
+| Sorted list line | `Over 2.5 goals, My model, at least 60%  ·  12 matches`, button `Kickoff order` |
+| Row cell, ranked | small label over percentage: team name, `Draw`, `Home or draw`, `Draw or away`, `Home or away`, `Over 2.5`, `Under 2.5`, `Both score`; no number: `No number` (Shared) or `My model n/a` / `My model loading` / `My model catching up` |
+| Empty | `No match fits these choices. Tap Reset to see all matches.`; while My model works: `My model is still getting ready on this phone. Matches will appear when it is done.` |
+| Opened row, odds line | `Odds` over the Home / Draw / Away columns with the three prices (`1.85  3.60  4.20`), one missing: `n/a`, none: `No quote yet`; small age `just now`, `25 min ago`, `2 h ago`, `3 days ago`; TalkBack `Odds: home 1.85, draw 3.60, away 4.20, 2 h ago` |
+| Match detail, under `Bet on this match` | `Odds as of Fri 09:30 (2 h ago)` (36 hours or older: `... They may have changed.`) |
+| Match detail, no quote at all (one line, chosen from facts the phone has) | `Odds could not be loaded just now. Tap Refresh matches on the Matches tab.` / `Odds are not available for this competition.` / `Odds are usually added about two days before kickoff.` / `No bookmaker odds are stored for this match yet. They are looked up a few times a week.` |
+| Market tile | title; muted `Shared 61%`; the quote in bold, or muted `No quote yet`; for a market the provider does not quote (double chance, both teams to score) also `Not quoted for this market.` Replaces the `-` |
+| `About these numbers` | adds `Odds read failed: <server answer>` only when the odds read failed |
+| Bet builder leg | the quote it was added at, small `Quote`, until the server prices the bet; then the server's price |
+| Bet builder total | `Quotes multiplied` (before pricing; only legs in different matches) then `Combined odds` (server price, two or more legs) |

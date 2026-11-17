@@ -35,6 +35,7 @@ data class SharedForecast(
     val home: Double?, val draw: Double?, val away: Double?,
     val over25: Double?, val bttsYes: Double?,
     val dc1X: Double? = null, val dcX2: Double? = null, val dc12: Double? = null,
+    val under25: Double? = null,
 )
 
 data class FixtureWithForecast(
@@ -86,6 +87,7 @@ object SupabaseParsers {
             home = num(mr?.get("1")), draw = num(mr?.get("X")), away = num(mr?.get("2")),
             over25 = num(tg?.get("over")), bttsYes = num(bt?.get("yes")),
             dc1X = num(dcm?.get("1X")), dcX2 = num(dcm?.get("X2")), dc12 = num(dcm?.get("12")),
+            under25 = num(tg?.get("under")),
         )
     }
 
@@ -280,8 +282,14 @@ class SupabaseApi(private val store: SessionStore) {
         return SupabaseParsers.parseProfile(authed { get(url, it) })
     }
 
+    /** The fixtures and whether the odds read failed (so the app can say "could not load" instead of "no quote yet"). */
+    data class Upcoming(val fixtures: List<FixtureWithForecast>, val oddsError: String?)
+
     /** Upcoming fixtures plus the current shared ('blend') forecast, both read under row-level security. */
-    suspend fun upcomingFixtures(limit: Int = 60): List<FixtureWithForecast> {
+    suspend fun upcomingFixtures(limit: Int = 60): List<FixtureWithForecast> = upcoming(limit).fixtures
+
+    /** Same as [upcomingFixtures], and reports an odds read that failed (it used to be swallowed, which looked like "no odds"). */
+    suspend fun upcoming(limit: Int = 60): Upcoming {
         val fUrl = base("/rest/v1/fixtures").newBuilder()
             .addQueryParameter("select", FIXTURE_SELECT)
             .addQueryParameter("kickoff_at", "gte.${Instant.now()}")
@@ -289,14 +297,15 @@ class SupabaseApi(private val store: SessionStore) {
             .addQueryParameter("limit", limit.toString()).build()
         val fixtures = authed { get(fUrl, it) }
         val ids = SupabaseParsers.fixtureIds(fixtures)
-        if (ids.isEmpty()) return emptyList()
+        if (ids.isEmpty()) return Upcoming(emptyList(), null)
         val cUrl = base("/rest/v1/current_forecasts").newBuilder()
             .addQueryParameter("select", "fixture_id,basis,market_probabilities")
             .addQueryParameter("kind", "eq.blend")
             .addQueryParameter("fixture_id", "in.(${ids.joinToString(",")})").build()
         val forecasts = authed { get(cUrl, it) }
-        val odds = try { marketOdds(ids, null) } catch (e: Exception) { emptyMap() } // optional input of My model only
-        return SupabaseParsers.parseFixtures(fixtures, forecasts, odds)
+        var oddsError: String? = null
+        val odds = try { marketOdds(ids, null) } catch (e: Exception) { oddsError = e.message ?: "odds read failed"; emptyMap() }
+        return Upcoming(SupabaseParsers.parseFixtures(fixtures, forecasts, odds), oddsError)
     }
 
     /** The derived 'market' odds rows (read only), in batches. [kickoffs] picks the pre-match row for finished fixtures. */

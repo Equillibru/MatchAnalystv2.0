@@ -11,6 +11,8 @@ import java.time.ZoneId
 class MatchSortTest {
     private val utc = ZoneId.of("UTC")
     private fun sf(h: Double?, d: Double?, a: Double?) = SharedForecast(1, "blend", h, d, a, 0.5, 0.5)
+    private fun sfAll(h: Double, d: Double, a: Double, o: Double, b: Double?) =
+        SharedForecast(1, "blend", h, d, a, o, b, dc1X = h + d, dcX2 = d + a, dc12 = h + a, under25 = 1 - o)
     private fun fx(id: Long, iso: String, fc: SharedForecast?, home: String = "H$id", away: String = "A$id") =
         FixtureWithForecast(id, iso, "Danish Superliga", home, away, fc)
     private fun mp(h: Double, d: Double, a: Double) = MlProbs(h, d, a, 0.5, 0.5)
@@ -27,68 +29,82 @@ class MatchSortTest {
     )
 
     @Test fun kickoffOrderIsDefaultAndStable() {
-        assertEquals(listOf(4L, 2L, 1L, 3L, 5L), ids(MatchSortLogic.sort(list, MatchSort.DEFAULT, mine)))
+        assertEquals(listOf(4L, 2L, 1L, 3L, 5L), ids(MatchSortLogic.apply(list, MatchSort.DEFAULT, mine)))
     }
 
     @Test fun sharedStrongestFavouriteDescendingTiesByKickoffMissingLast() {
-        val r = MatchSortLogic.sort(list, MatchSort(SortSource.SHARED, SortOutcome.FAVOURITE), mine)
+        val r = MatchSortLogic.apply(list, MatchSort(SortSource.SHARED, SortMarket.FAVOURITE), mine)
         // 55 (id 2), 50 (id 1 before id 5 by kickoff), 40 (id 3), then no forecast (id 4)
         assertEquals(listOf(2L, 1L, 5L, 3L, 4L), ids(r))
     }
 
     @Test fun eachOutcomeRanksItsOwnNumber() {
-        assertEquals(listOf(1L, 5L, 3L, 2L, 4L), ids(MatchSortLogic.sort(list, MatchSort(SortSource.SHARED, SortOutcome.HOME), mine)))
+        assertEquals(listOf(1L, 5L, 3L, 2L, 4L), ids(MatchSortLogic.apply(list, MatchSort(SortSource.SHARED, SortMarket.HOME), mine)))
         // Draw: 40 (3), 30 (1, 5), 25 (2), none (4)
-        assertEquals(listOf(3L, 1L, 5L, 2L, 4L), ids(MatchSortLogic.sort(list, MatchSort(SortSource.SHARED, SortOutcome.DRAW), mine)))
+        assertEquals(listOf(3L, 1L, 5L, 2L, 4L), ids(MatchSortLogic.apply(list, MatchSort(SortSource.SHARED, SortMarket.DRAW), mine)))
         // Away: 55 (2), 20 (1, 3, 5 by kickoff: 1 on 21st, 3 on 22nd, 5 on 23rd), none (4)
-        assertEquals(listOf(2L, 1L, 3L, 5L, 4L), ids(MatchSortLogic.sort(list, MatchSort(SortSource.SHARED, SortOutcome.AWAY), mine)))
+        assertEquals(listOf(2L, 1L, 3L, 5L, 4L), ids(MatchSortLogic.apply(list, MatchSort(SortSource.SHARED, SortMarket.AWAY), mine)))
     }
 
     @Test fun myModelMissingGoesToTheEndInKickoffOrderAndNothingIsInvented() {
         mineMap.clear()
         mineMap[1] = mp(0.30, 0.30, 0.40)
         mineMap[3] = mp(0.70, 0.20, 0.10)
-        val s = MatchSort(SortSource.MY_MODEL, SortOutcome.FAVOURITE)
+        val s = MatchSort(SortSource.MY_MODEL, SortMarket.FAVOURITE)
         // 70 (3), 40 (1), then 2, 4, 5 without numbers in kickoff order: 4, 2, 5
-        assertEquals(listOf(3L, 1L, 4L, 2L, 5L), ids(MatchSortLogic.sort(list, s, mine)))
+        assertEquals(listOf(3L, 1L, 4L, 2L, 5L), ids(MatchSortLogic.apply(list, s, mine)))
         assertNull(MatchSortLogic.valueFor(list[1], s, mine))
         assertEquals(SortedValue("H3", 70), MatchSortLogic.valueFor(list[2], s, mine))
         // a match with only a shared forecast is not given a My model number
-        assertNull(MatchSortLogic.value(MatchSortLogic.mine(null), SortOutcome.HOME, "a", "b"))
+        assertNull(MatchSortLogic.value(MatchSortLogic.mine(null), SortMarket.HOME, "a", "b"))
     }
 
     @Test fun myModelOutcomesUseMyModelNotShared() {
         mineMap.clear()
         mineMap[1] = mp(0.20, 0.50, 0.30)
         mineMap[2] = mp(0.60, 0.10, 0.30)
-        assertEquals(listOf(2L, 1L), ids(MatchSortLogic.sort(list, MatchSort(SortSource.MY_MODEL, SortOutcome.HOME), mine)).take(2))
-        assertEquals(listOf(1L, 2L), ids(MatchSortLogic.sort(list, MatchSort(SortSource.MY_MODEL, SortOutcome.DRAW), mine)).take(2))
+        assertEquals(listOf(2L, 1L), ids(MatchSortLogic.apply(list, MatchSort(SortSource.MY_MODEL, SortMarket.HOME), mine)).take(2))
+        assertEquals(listOf(1L, 2L), ids(MatchSortLogic.apply(list, MatchSort(SortSource.MY_MODEL, SortMarket.DRAW), mine)).take(2))
     }
 
     @Test fun comparesTheNumbersAsDisplayed() {
         // 0.504 and 0.496 both show 50%: a tie, so the earlier kickoff wins
         val a = fx(1, "2026-11-21T15:00:00+00:00", sf(0.496, 0.3, 0.2))
         val b = fx(2, "2026-11-20T15:00:00+00:00", sf(0.504, 0.3, 0.2))
-        assertEquals(listOf(2L, 1L), ids(MatchSortLogic.sort(listOf(a, b), MatchSort(SortSource.SHARED, SortOutcome.HOME), mine)))
+        assertEquals(listOf(2L, 1L), ids(MatchSortLogic.apply(listOf(a, b), MatchSort(SortSource.SHARED, SortMarket.HOME), mine)))
     }
 
     @Test fun favouriteValueNamesTheTeamAndKeepsTheTieOrder() {
-        assertEquals(SortedValue("Arsenal", 52), MatchSortLogic.value(Probs3(0.52, 0.26, 0.22), SortOutcome.FAVOURITE, "Arsenal", "Chelsea"))
-        assertEquals(SortedValue("Chelsea", 41), MatchSortLogic.value(Probs3(0.30, 0.29, 0.41), SortOutcome.FAVOURITE, "Arsenal", "Chelsea"))
-        assertEquals(SortedValue("Draw", 36), MatchSortLogic.value(Probs3(0.32, 0.36, 0.32), SortOutcome.FAVOURITE, "Arsenal", "Chelsea"))
-        assertEquals(SortedValue("Arsenal", 40), MatchSortLogic.value(Probs3(0.40, 0.40, 0.20), SortOutcome.FAVOURITE, "Arsenal", "Chelsea"))
-        assertNull(MatchSortLogic.value(Probs3(null, Double.NaN, null), SortOutcome.FAVOURITE, "a", "b"))
-        assertNull(MatchSortLogic.value(Probs3(0.5, null, 0.5), SortOutcome.DRAW, "a", "b"))
+        assertEquals(SortedValue("Arsenal", 52), MatchSortLogic.value(Probs3(0.52, 0.26, 0.22), SortMarket.FAVOURITE, "Arsenal", "Chelsea"))
+        assertEquals(SortedValue("Chelsea", 41), MatchSortLogic.value(Probs3(0.30, 0.29, 0.41), SortMarket.FAVOURITE, "Arsenal", "Chelsea"))
+        assertEquals(SortedValue("Draw", 36), MatchSortLogic.value(Probs3(0.32, 0.36, 0.32), SortMarket.FAVOURITE, "Arsenal", "Chelsea"))
+        assertEquals(SortedValue("Arsenal", 40), MatchSortLogic.value(Probs3(0.40, 0.40, 0.20), SortMarket.FAVOURITE, "Arsenal", "Chelsea"))
+        assertNull(MatchSortLogic.value(Probs3(null, Double.NaN, null), SortMarket.FAVOURITE, "a", "b"))
+        assertNull(MatchSortLogic.value(Probs3(0.5, null, 0.5), SortMarket.DRAW, "a", "b"))
     }
 
     @Test fun unreadableDatesSortLastWithinEqualNumbers() {
         val l = listOf(fx(1, "soon", sf(0.5, 0.3, 0.2)), fx(2, "2026-11-21T15:00:00+00:00", sf(0.5, 0.3, 0.2)))
-        assertEquals(listOf(2L, 1L), ids(MatchSortLogic.sort(l, MatchSort(SortSource.SHARED, SortOutcome.FAVOURITE), mine)))
+        assertEquals(listOf(2L, 1L), ids(MatchSortLogic.apply(l, MatchSort(SortSource.SHARED, SortMarket.FAVOURITE), mine)))
     }
 
-    @Test fun sortingNeverAddsOrDropsMatches() {
-        MatchSort.ALL.forEach { s -> assertEquals(ids(list).sorted(), ids(MatchSortLogic.sort(list, s, mine)).sorted()) }
-        assertEquals(emptyList<FixtureWithForecast>(), MatchSortLogic.sort(emptyList(), MatchSort(SortSource.SHARED, SortOutcome.HOME), mine))
+    private val someSorts = listOf(
+        MatchSort.DEFAULT,
+        MatchSort(onlyCovered = true),
+        MatchSort(SortSource.MY_MODEL, null),
+    ) + SortSource.values().flatMap { src -> SortMarket.values().flatMap { m ->
+        listOf(MatchSort(src, m), MatchSort(src, m, SortOrder.LOW_FIRST, 60, true), MatchSort(src, m, SortOrder.HIGH_FIRST, 40, false))
+    } }
+
+    @Test fun sortingNeverAddsInventsOrDuplicates() {
+        someSorts.forEach { s ->
+            val out = ids(MatchSortLogic.apply(list, s, mine))
+            assertEquals(out.distinct(), out)
+            assertTrue(ids(list).containsAll(out))
+            // without a filter nothing is dropped
+            if (!s.onlyCovered && !s.minActive) assertEquals(ids(list).sorted(), out.sorted())
+        }
+        assertEquals(emptyList<FixtureWithForecast>(), MatchSortLogic.apply(emptyList(), MatchSort(SortSource.SHARED, SortMarket.HOME), mine))
     }
 
     @Test fun sortChoicePersistsThroughTheKeyValueSeam() {
@@ -98,29 +114,151 @@ class MatchSortTest {
             override fun put(key: String, value: String) { map[key] = value }
         }
         assertEquals(MatchSort.DEFAULT, MatchSortPref(kv).load())
-        MatchSort.ALL.forEach { s -> MatchSortPref(kv).save(s); assertEquals(s, MatchSortPref(kv).load()) }
-        MatchSortPref(kv).save(MatchSort(SortSource.MY_MODEL, SortOutcome.AWAY))
-        assertEquals("MY_MODEL:AWAY", map[MatchSortPref.KEY])
+        someSorts.forEach { s -> MatchSortPref(kv).save(s); assertEquals(s.normalised(), MatchSortPref(kv).load()) }
+        MatchSortPref(kv).save(MatchSort(SortSource.MY_MODEL, SortMarket.OVER25, SortOrder.LOW_FIRST, 60, true))
+        assertEquals("MY_MODEL:OVER25:LOW_FIRST:60:1", map[MatchSortPref.KEY])
+        assertEquals(MatchSort(SortSource.MY_MODEL, SortMarket.OVER25, SortOrder.LOW_FIRST, 60, true), MatchSortPref(kv).load())
         MatchSortPref(kv).save(MatchSort.DEFAULT)
-        assertEquals("KICKOFF", map[MatchSortPref.KEY])
-        // damaged values fall back
-        listOf("", "nonsense", "SHARED:???", "KICKOFF:HOME").forEach { v ->
+        assertEquals("SHARED:NONE:HIGH_FIRST:0:0", map[MatchSortPref.KEY])
+        // the first version saved "KICKOFF" or "SHARED:HOME"; both still load
+        map[MatchSortPref.KEY] = "KICKOFF"
+        assertEquals(MatchSort.DEFAULT, MatchSortPref(kv).load())
+        map[MatchSortPref.KEY] = "MY_MODEL:AWAY"
+        assertEquals(MatchSort(SortSource.MY_MODEL, SortMarket.AWAY), MatchSortPref(kv).load())
+        // damaged values fall back to the default; an odd percentage or order falls back for that field only
+        listOf("", "nonsense", "SHARED:???", "KICKOFF:HOME", "MY_MODEL", ":::", "SHARED:HOME:UP:55:x").forEach { v ->
             map[MatchSortPref.KEY] = v
             val s = MatchSortPref(kv).load()
-            assertTrue(v, s == MatchSort.DEFAULT || s == MatchSort(SortSource.SHARED, SortOutcome.FAVOURITE))
+            assertTrue(v, s == MatchSort.DEFAULT || (s.market == SortMarket.HOME && s.minPercent == 0 && s.order == SortOrder.HIGH_FIRST && !s.onlyCovered))
         }
-        assertEquals(MatchSort(SortSource.SHARED, SortOutcome.FAVOURITE), MatchSort.decode("SHARED:???"))
-        assertEquals(MatchSort.DEFAULT, MatchSort.decode("KICKOFF:HOME"))
+        assertEquals(MatchSort.DEFAULT, MatchSort.decode("SHARED:???"))
+        assertEquals(MatchSort.DEFAULT, MatchSort.decode(null))
+    }
+
+    @Test fun everyMarketRanksItsOwnNumberForBothSources() {
+        val fc = sfAll(0.50, 0.30, 0.20, 0.61, 0.55)
+        val p = MatchSortLogic.shared(fx(1, "2026-11-21T15:00:00+00:00", fc))!!
+        fun v(m: SortMarket) = MatchSortLogic.value(p, m, "Arsenal", "Chelsea")
+        assertEquals(SortedValue("Arsenal", 50), v(SortMarket.HOME))
+        assertEquals(SortedValue("Draw", 30), v(SortMarket.DRAW))
+        assertEquals(SortedValue("Chelsea", 20), v(SortMarket.AWAY))
+        assertEquals(SortedValue("Home or draw", 80), v(SortMarket.DC_1X))
+        assertEquals(SortedValue("Draw or away", 50), v(SortMarket.DC_X2))
+        assertEquals(SortedValue("Home or away", 70), v(SortMarket.DC_12))
+        assertEquals(SortedValue("Over 2.5", 61), v(SortMarket.OVER25))
+        assertEquals(SortedValue("Under 2.5", 39), v(SortMarket.UNDER25))
+        assertEquals(SortedValue("Both score", 55), v(SortMarket.BTTS))
+        assertEquals(SortedValue("Arsenal", 50), v(SortMarket.FAVOURITE))
+        // My model: every market is derived from its own five numbers
+        val m = MatchSortLogic.mine(MlProbs(0.40, 0.30, 0.30, 0.45, 0.52))!!
+        assertEquals(SortedValue("Home or draw", 70), MatchSortLogic.value(m, SortMarket.DC_1X, "a", "b"))
+        assertEquals(SortedValue("Under 2.5", 55), MatchSortLogic.value(m, SortMarket.UNDER25, "a", "b"))
+        assertEquals(SortedValue("Both score", 52), MatchSortLogic.value(m, SortMarket.BTTS, "a", "b"))
+    }
+
+    @Test fun sharedMarketsMissingFromTheServerRowAreNotDerived() {
+        // an older row without double chance or the under price: those markets have no number (not computed from 1X2)
+        val p = MatchSortLogic.shared(fx(1, "2026-11-21T15:00:00+00:00", sf(0.5, 0.3, 0.2)))!!
+        assertNull(MatchSortLogic.value(p, SortMarket.DC_1X, "a", "b"))
+        assertNull(MatchSortLogic.value(p, SortMarket.UNDER25, "a", "b"))
+        assertEquals(50, MatchSortLogic.value(p, SortMarket.OVER25, "a", "b")!!.percent)
+    }
+
+    @Test fun orderHighToLowAndLowToHighKeepMissingLast() {
+        val l = listOf(
+            fx(1, "2026-11-21T15:00:00+00:00", sfAll(0.5, 0.3, 0.2, 0.70, 0.5)),
+            fx(2, "2026-11-20T15:00:00+00:00", sfAll(0.5, 0.3, 0.2, 0.40, 0.5)),
+            fx(3, "2026-11-22T15:00:00+00:00", null),
+            fx(4, "2026-11-23T15:00:00+00:00", sfAll(0.5, 0.3, 0.2, 0.55, 0.5)),
+        )
+        assertEquals(listOf(1L, 4L, 2L, 3L), ids(MatchSortLogic.apply(l, MatchSort(SortSource.SHARED, SortMarket.OVER25), mine)))
+        assertEquals(listOf(2L, 4L, 1L, 3L), ids(MatchSortLogic.apply(l, MatchSort(SortSource.SHARED, SortMarket.OVER25, SortOrder.LOW_FIRST), mine)))
+    }
+
+    @Test fun minimumChanceKeepsOnlyNumbersAtOrAboveItAsDisplayed() {
+        val l = listOf(
+            fx(1, "2026-11-21T15:00:00+00:00", sf(0.496, 0.3, 0.2)), // shows 50%: meets "at least 50"
+            fx(2, "2026-11-20T15:00:00+00:00", sf(0.494, 0.3, 0.2)), // shows 49%
+            fx(3, "2026-11-22T15:00:00+00:00", null),                // no number: cannot meet a minimum
+            fx(4, "2026-11-23T15:00:00+00:00", sf(0.70, 0.2, 0.1)),
+        )
+        fun go(min: Int) = ids(MatchSortLogic.apply(l, MatchSort(SortSource.SHARED, SortMarket.HOME, minPercent = min), mine))
+        assertEquals(listOf(4L, 1L, 2L, 3L), go(0)) // Any: nothing is dropped, missing last
+        assertEquals(listOf(4L, 1L), go(50))
+        assertEquals(listOf(4L), go(60))
+        assertEquals(listOf(4L), go(70))
+        assertEquals(listOf(4L, 1L, 2L), go(40))
+        // a minimum without a market means nothing
+        assertEquals(listOf(2L, 1L, 3L, 4L), ids(MatchSortLogic.apply(l, MatchSort(SortSource.SHARED, null, minPercent = 70), mine)))
+    }
+
+    @Test fun minimumChanceUsesTheChosenSourceOnly() {
+        mineMap.clear()
+        mineMap[1] = mp(0.80, 0.10, 0.10) // My model is sure, Shared is not
+        val l = listOf(fx(1, "2026-11-21T15:00:00+00:00", sf(0.45, 0.3, 0.25)), fx(2, "2026-11-22T15:00:00+00:00", sf(0.90, 0.05, 0.05)))
+        assertEquals(listOf(1L), ids(MatchSortLogic.apply(l, MatchSort(SortSource.MY_MODEL, SortMarket.HOME, minPercent = 70), mine)))
+        assertEquals(listOf(2L), ids(MatchSortLogic.apply(l, MatchSort(SortSource.SHARED, SortMarket.HOME, minPercent = 70), mine)))
+    }
+
+    @Test fun onlyCoveredKeepsMatchesWithAMyModelForecastWhateverTheSource() {
+        mineMap.clear()
+        mineMap[1] = mp(0.3, 0.3, 0.4); mineMap[3] = mp(0.6, 0.2, 0.2)
+        // no market: still a filter, kickoff order
+        assertEquals(listOf(1L, 3L), ids(MatchSortLogic.apply(list, MatchSort(onlyCovered = true), mine)))
+        // Shared market with the switch on: only covered matches, ordered by the Shared number
+        assertEquals(listOf(1L, 3L), ids(MatchSortLogic.apply(list, MatchSort(SortSource.SHARED, SortMarket.HOME, onlyCovered = true), mine)))
+        // My model market + switch + minimum
+        assertEquals(listOf(3L), ids(MatchSortLogic.apply(list, MatchSort(SortSource.MY_MODEL, SortMarket.HOME, minPercent = 50, onlyCovered = true), mine)))
+        // nothing covered: empty, nothing invented
+        mineMap.clear()
+        assertEquals(emptyList<Long>(), ids(MatchSortLogic.apply(list, MatchSort(onlyCovered = true), mine)))
+    }
+
+    @Test fun activeChipsAreRemovableOneByOneAndResetClearsAll() {
+        val s = MatchSort(SortSource.MY_MODEL, SortMarket.OVER25, SortOrder.LOW_FIRST, 60, true)
+        assertEquals(
+            listOf("My model: Over 2.5 goals", "Low to high", "At least 60%", "My model covers it"),
+            MatchSortLogic.activeChips(s).map { it.text },
+        )
+        assertEquals(4, MatchSortLogic.activeCount(s))
+        assertEquals(s.copy(onlyCovered = false), MatchSortLogic.remove(s, ActiveChip.Kind.COVERED))
+        assertEquals(s.copy(minPercent = 0), MatchSortLogic.remove(s, ActiveChip.Kind.MIN))
+        assertEquals(s.copy(order = SortOrder.HIGH_FIRST), MatchSortLogic.remove(s, ActiveChip.Kind.ORDER))
+        // removing the market also drops the order and the minimum, which mean nothing without it; the switch stays
+        assertEquals(MatchSort(SortSource.MY_MODEL, null, onlyCovered = true), MatchSortLogic.remove(s, ActiveChip.Kind.MARKET))
+        assertEquals(emptyList<ActiveChip>(), MatchSortLogic.activeChips(MatchSort.DEFAULT))
+        assertTrue(MatchSort.DEFAULT.isDefault)
+        assertFalse(MatchSort(onlyCovered = true).isDefault)
+        assertEquals(MatchSort.DEFAULT, MatchSort(SortSource.SHARED, null, SortOrder.LOW_FIRST, 70).normalised())
     }
 
     @Test fun pillAndDescriptionsAndDateTime() {
-        assertEquals("Sort", MatchSortLogic.pillLabel(MatchSort.DEFAULT))
-        assertEquals("Sort: My model", MatchSortLogic.pillLabel(MatchSort(SortSource.MY_MODEL, SortOutcome.HOME)))
-        assertEquals("Sort: Shared", MatchSortLogic.pillLabel(MatchSort(SortSource.SHARED, SortOutcome.DRAW)))
-        assertEquals("Strongest favourite, My model", MatchSortLogic.describe(MatchSort(SortSource.MY_MODEL, SortOutcome.FAVOURITE)))
+        assertEquals("Sort / filter", MatchSortLogic.pillLabel(MatchSort.DEFAULT))
+        assertEquals("Sort / filter (1)", MatchSortLogic.pillLabel(MatchSort(SortSource.MY_MODEL, SortMarket.HOME)))
+        assertEquals("Sort / filter (3)", MatchSortLogic.pillLabel(MatchSort(SortSource.SHARED, SortMarket.DRAW, minPercent = 50, onlyCovered = true)))
+        assertEquals("Strongest favourite, My model", MatchSortLogic.describe(MatchSort(SortSource.MY_MODEL, SortMarket.FAVOURITE)))
+        assertEquals("Over 2.5 goals, Shared, low to high, at least 60%", MatchSortLogic.describe(MatchSort(SortSource.SHARED, SortMarket.OVER25, SortOrder.LOW_FIRST, 60)))
         assertEquals("Sat 21 Nov 15:00", MatchSortLogic.dateTime("2026-11-21T15:00:00+00:00", utc))
         assertEquals("soon", MatchSortLogic.dateTime("soon", utc))
-        assertEquals(9, MatchSort.ALL.size)
+        assertEquals("Show 1 match", MatchSortLogic.showButton(1))
+        assertEquals("Show 12 matches", MatchSortLogic.showButton(12))
+    }
+
+    @Test fun emptyMessageBlamesMyModelOnlyWhileItIsWorking() {
+        val s = MatchSort(onlyCovered = true)
+        assertEquals(MatchSortLogic.MY_MODEL_WORKING, MatchSortLogic.emptyMessage(s, MyModelPhase.Loading))
+        assertEquals(MatchSortLogic.NOTHING_SHOWN, MatchSortLogic.emptyMessage(s, MyModelPhase.Ready(emptyMap(), 0)))
+        assertEquals(MatchSortLogic.NOTHING_SHOWN, MatchSortLogic.emptyMessage(MatchSort(SortSource.SHARED, SortMarket.HOME, minPercent = 70), MyModelPhase.Loading))
+    }
+
+    @Test fun rowTextsForARankedRow() {
+        val s = MatchSort(SortSource.MY_MODEL, SortMarket.OVER25)
+        assertEquals("My model, Over 2.5 goals: 61 percent", MatchSortLogic.rankedSpoken(s, SortedValue("Over 2.5", 61), MyModelPhase.Loading))
+        assertEquals("My model: not available for this match", MatchSortLogic.rankedSpoken(s, null, MyModelPhase.Loading))
+        assertEquals("Shared forecast, Strongest favourite: 58 percent, Arsenal", MatchSortLogic.rankedSpoken(MatchSort(SortSource.SHARED, SortMarket.FAVOURITE), SortedValue("Arsenal", 58), MyModelPhase.Loading))
+        assertEquals("My model n/a", MatchSortLogic.missingNote(s, MyModelPhase.Error))
+        assertEquals("My model loading", MatchSortLogic.missingNote(s, MyModelPhase.Loading))
+        assertEquals("No number", MatchSortLogic.missingNote(MatchSort(SortSource.SHARED, SortMarket.DC_1X), MyModelPhase.Loading))
     }
 
     @Test fun myModelNoteIsShortAndHonest() {
@@ -129,13 +267,12 @@ class MatchSortTest {
         assertEquals("My model loading", MatchSortLogic.noMyModelNote(MyModelPhase.Loading))
     }
 
-    @Test fun sortControlMovesToASecondLineOnlyWhenCrowded() {
-        assertFalse(MatchSortLogic.sortOnSecondLine(1.0f, 412, false))
-        assertTrue(MatchSortLogic.sortOnSecondLine(1.0f, 412, true))
-        assertFalse(MatchSortLogic.sortOnSecondLine(1.0f, 480, true))
-        assertTrue(MatchSortLogic.sortOnSecondLine(1.3f, 412, false))
+    @Test fun sortControlMovesToASecondLineOnPhonesAndWhenActive() {
+        assertFalse(MatchSortLogic.sortOnSecondLine(1.0f, 480, false))
+        assertTrue(MatchSortLogic.sortOnSecondLine(1.0f, 412, false))
+        assertTrue(MatchSortLogic.sortOnSecondLine(1.0f, 480, true))
+        assertTrue(MatchSortLogic.sortOnSecondLine(1.3f, 480, false))
         assertTrue(MatchSortLogic.sortOnSecondLine(2.0f, 412, false))
-        assertTrue(MatchSortLogic.sortOnSecondLine(1.0f, 340, false))
     }
 
     @Test fun flatRowTextStillHasDateTimeAndBothTeams() {
@@ -179,7 +316,7 @@ class MatchSortTest {
         val words = listOf("tail", "kind", "blend", "mass", "probability", "implied", "kelly", "ev")
         (MatchSortLogic.allStrings + ExpandedStrip.allStrings).forEach { t ->
             val s = t.lowercase()
-            assertTrue("long: $t", t.length <= 60)
+            assertTrue("long: $t", t.length <= 160)
             val tokens = s.split(Regex("\\W+"))
             banned.forEach { w -> assertFalse("'$w' in: $t", if (w.contains(' ')) s.contains(w) else tokens.contains(w)) }
             words.forEach { w -> assertFalse("'$w' in: $t", tokens.contains(w)) }

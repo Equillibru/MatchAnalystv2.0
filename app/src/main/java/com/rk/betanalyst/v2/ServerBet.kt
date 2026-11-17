@@ -64,7 +64,7 @@ object MarketRows {
         homeName = f.homeName, awayName = f.awayName, homeImage = f.homeImage, awayImage = f.awayImage,
     )
 
-    fun oddsText(o: Double?): String = if (o == null) "-" else String.format(Locale.US, "%.2f", o)
+    fun oddsText(o: Double?): String = OddsText.tile(o)
 }
 
 /** The rule checks under the stake (redesign Builder). Pure, so the wording and the logic are unit tested. */

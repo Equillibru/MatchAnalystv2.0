@@ -79,3 +79,8 @@ What changed: the card (rounded 14 dp, 14 dp padding) is now a square-cornered t
 
 Sorting, the Sort pill and the flat list are in `SORTING.md`. Code: `v2/ExpandedStrip.kt` (strip wording, My model states), `ui/redesign/CompactMatchRow.kt` (`ExpandedStripView`). Tests: `MatchSortTest` (strip text for all My model states, spoken sentence).
 
+
+## Odds line and the Sort / filter line (17 Nov, branch `v2/p1-mobile-odds`)
+
+- The opened strip gains one line, `Odds  1.85  3.60  4.20`, in the same Home / Draw / Away columns, plus a small age line (`2 h ago`): about 22 dp + 14 dp, so the opened row is about 128 dp (was about 92 dp) when there is a quote; `Odds  No quote yet` (22 dp) when not. Estimates from layout arithmetic. See `ODDS_FINDING.md`.
+- The `Sort / filter` control and its chips sit on one 48 dp line under the title bar on phones. See `SORTING.md`.

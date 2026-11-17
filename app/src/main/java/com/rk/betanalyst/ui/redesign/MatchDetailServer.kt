@@ -41,6 +41,7 @@ import com.rk.betanalyst.v2.MarketRow
 import com.rk.betanalyst.v2.MarketRows
 import com.rk.betanalyst.v2.MatchCardText
 import com.rk.betanalyst.v2.MyModelPhase
+import com.rk.betanalyst.v2.OddsText
 import com.rk.betanalyst.v2.MyModelResult
 import com.rk.betanalyst.v2.MyModelText
 import com.rk.betanalyst.v2.ServerBetStore
@@ -98,12 +99,20 @@ fun MatchDetailServerScreen(fixtureId: Long, onBack: () -> Unit, onOpenBuilder: 
                     }
                     // 2. The markets, in sections. The match result is open; the others open on a tap.
                     Text("Bet on this match", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+                    // Quotes: the freshness of the stored odds, or in one line why there are none.
+                    val nowMs = System.currentTimeMillis()
+                    val m1x2 = listOf(f.odds?.home, f.odds?.draw, f.odds?.away)
+                    Text(
+                        if (m1x2.all { OddsText.quote(it) == null }) OddsText.missingReason(f, nowMs, st.oddsError != null)
+                        else OddsText.detailAge(nowMs, f.odds) ?: "Odds from bookmakers.",
+                        color = c.muted, fontSize = 13.sp,
+                    )
                     MarketGroups.group(MarketRows.of(f)).forEachIndexed { i, (title, rows) ->
                         val chosen = rows.count { r -> legs.any { it.key == MarketRows.leg(f, r).key } }
                         RdMore(MarketGroups.title(title, chosen), startOpen = i == 0) {
                             rows.forEach { r ->
                                 val leg = MarketRows.leg(f, r)
-                                MarketRowView(r, selected = legs.any { it.key == leg.key }) { if (r.odds != null) ServerBetStore.toggle(leg) }
+                                MarketRowView(r, selected = legs.any { it.key == leg.key }, reason = OddsText.tileReason(r, f, nowMs, st.oddsError != null)?.takeIf { it == OddsText.MARKET_NOT_QUOTED }) { if (r.odds != null) ServerBetStore.toggle(leg) }
                             }
                         }
                     }
@@ -111,6 +120,7 @@ fun MatchDetailServerScreen(fixtureId: Long, onBack: () -> Unit, onOpenBuilder: 
                     RdMore("About these numbers") {
                         val oddsNote = if (f.odds == null) "No bookmaker odds yet." else MatchCardText.oddsAge(System.currentTimeMillis(), f.odds).replace("Odds updated", "Odds from bookmakers, updated")
                         Text("$oddsNote.", color = c.muted, fontSize = 13.sp)
+                        st.oddsError?.let { Text("Odds read failed: ${it.take(120)}", color = c.muted, fontSize = 13.sp) }
                         MyModelText.staleOddsTag(f.odds, System.currentTimeMillis())?.let { Text(it, color = c.muted, fontSize = 13.sp) }
                         val ready = (st.my as? MyModelPhase.Ready)
                         val r = ready?.results?.get(f.id) as? MyModelResult.Ready
@@ -154,28 +164,32 @@ private fun BigTeam(name: String, imageUrl: String?) {
 }
 
 @Composable
-private fun MarketRowView(r: MarketRow, selected: Boolean, onAdd: () -> Unit) {
+private fun MarketRowView(r: MarketRow, selected: Boolean, reason: String?, onAdd: () -> Unit) {
     val c = rd()
+    val shared = OddsText.sharedChance(r.probability)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.inner).padding(horizontal = 14.dp, vertical = 12.dp)
             .semantics(mergeDescendants = true) {
-                contentDescription = "${r.title}, ${r.split()}" + (r.odds?.let { ", odds ${MarketRows.oddsText(it)}" } ?: ", no price yet")
+                contentDescription = "${r.title}, shared forecast ${Math.round(r.probability * 100)} percent, " +
+                    (OddsText.quote(r.odds)?.let { "odds $it" } ?: "no quote yet")
             },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(Modifier.weight(1f)) {
             Text(r.title, color = c.text, fontWeight = FontWeight.SemiBold)
+            shared?.let { Text(it, color = c.muted, fontSize = 12.sp) }
+            reason?.let { Text(it, color = c.muted, fontSize = 12.sp) }
         }
-        Text(MarketRows.oddsText(r.odds), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         if (r.odds != null) {
+            Text(OddsText.tile(r.odds), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Box(
                 Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(if (selected) c.line else c.green).clickable(onClick = onAdd)
                     .semantics { contentDescription = (if (selected) "Remove " else "Add ") + r.title + (if (selected) " from bet" else " to bet") },
                 contentAlignment = Alignment.Center,
             ) { Icon(if (selected) Icons.Filled.Check else Icons.Filled.Add, contentDescription = null, tint = if (selected) c.text else c.onGreen) }
         } else {
-            Box(Modifier.size(44.dp))
+            Text(OddsText.NO_QUOTE, color = c.muted, fontSize = 13.sp)
         }
     }
 }
