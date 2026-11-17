@@ -30,6 +30,8 @@ data class ServerOdds(
     val over25: Double?, val under25: Double?,
     val fetchedAt: String? = null,
     val lastSeenAt: String? = null,
+    val bttsYes: Double? = null, val bttsNo: Double? = null,
+    val dc1X: Double? = null, val dcX2: Double? = null, val dc12: Double? = null,
 )
 
 /** A finished fixture with its 90-minute score, as read from the server. */
@@ -184,5 +186,40 @@ object MyModelText {
             out.add("My model is ${abs(diff)} points $dir than the shared forecast for $name.")
         }
         return out
+    }
+
+    /**
+     * The single neutral gap line of the Matches card (redesign): the 1X2 outcome where My model and the Shared
+     * forecast differ most, only when the rounded gap is [THRESHOLD_POINTS] or more. "Gap: +7 points on Away win";
+     * the sign is My model minus Shared forecast. Null otherwise.
+     */
+    fun gapLine(shared: SharedForecast, mine: MlProbs): String? {
+        val rows = listOf(
+            Triple("Home win", shared.home, mine.home),
+            Triple("Draw", shared.draw, mine.draw),
+            Triple("Away win", shared.away, mine.away),
+        )
+        var best: Pair<String, Int>? = null
+        for ((name, s, m) in rows) {
+            if (s == null) continue
+            val diff = points(m) - points(s)
+            if (abs(diff) < THRESHOLD_POINTS) continue
+            if (best == null || abs(diff) > abs(best.second)) best = name to diff
+        }
+        val b = best ?: return null
+        val sign = if (b.second > 0) "+" else "\u2212"
+        return "Gap: $sign${abs(b.second)} points on ${b.first}"
+    }
+
+    const val GAP_HELP = "The gap is how far My model is from the Shared forecast, in percentage points. " +
+        "A plus means My model gives that outcome a higher chance. It is not a recommendation, and either estimate can be wrong."
+
+    /** "Odds 9 h old" only when the stored odds are older than 6 hours; null otherwise (no tag). */
+    fun staleOddsTag(odds: ServerOdds?, nowMs: Long): String? {
+        val seen = try {
+            OffsetDateTime.parse(odds?.lastSeenAt ?: odds?.fetchedAt ?: return null).toInstant().toEpochMilli()
+        } catch (e: Exception) { return null }
+        val hours = (nowMs - seen) / 3_600_000L
+        return if (hours > 6) "Odds $hours h old" else null
     }
 }

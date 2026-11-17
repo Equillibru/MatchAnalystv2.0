@@ -2,6 +2,7 @@
 
 package com.rk.betanalyst.ui.tournaments
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,7 +78,14 @@ fun TournamentsScreen(container: AppContainer, modifier: Modifier = Modifier) {
     var editing by remember { mutableStateOf<Tournament?>(null) }
     var creating by remember { mutableStateOf(false) }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    val c = com.rk.betanalyst.ui.redesign.rd()
+    val home = ui.rows.firstOrNull { it.tournament.id == ui.activeId } ?: ui.rows.firstOrNull()
+    Column(modifier.fillMaxSize().background(c.bg)) {
+    com.rk.betanalyst.ui.redesign.ScreenHeader(
+        title = home?.tournament?.name ?: "Tournaments",
+        subtitle = home?.let { com.rk.betanalyst.ui.redesign.TournamentText.subtitle(it.tournament) } ?: "Create one to start",
+    )
+    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
         when {
             ui.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
             ui.rows.isEmpty() -> Column(Modifier.align(Alignment.Center)) {
@@ -95,6 +103,12 @@ fun TournamentsScreen(container: AppContainer, modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxSize(),
             ) {
                 ui.error?.let { msg -> item { ErrorCard(msg, "Dismiss") { vm.clearError() } } }
+                home?.let { h ->
+                    item(key = "home") {
+                        com.rk.betanalyst.ui.redesign.TournamentHome(h.tournament, h.balance) { editing = h.tournament }
+                    }
+                    item(key = "all-head") { SectionHeader("All tournaments") }
+                }
                 items(ui.rows, key = { it.tournament.id }) { row ->
                     TournamentCard(
                         row = row,
@@ -113,6 +127,7 @@ fun TournamentsScreen(container: AppContainer, modifier: Modifier = Modifier) {
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
             )
         }
+    }
     }
 
     if (creating) {

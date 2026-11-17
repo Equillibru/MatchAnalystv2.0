@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountCircle
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material3.DropdownMenu
@@ -92,6 +94,10 @@ object Routes {
     const val STATS = "stats"
     const val SETTINGS = "settings"
     const val ACCOUNT = "account"
+    const val MATCHES = "matches"
+    const val SERVER_MATCH = "smatch/{id}"
+    const val BUILDER = "builder"
+    fun serverMatch(id: Long) = "smatch/$id"
     const val PROFILE = "profile"
     fun detail(id: Long) = "suggestion/$id"
     /** Fixture ids contain ':' (e.g. "fd:123"), so they are URL-encoded; navigation decodes the argument. */
@@ -101,16 +107,17 @@ object Routes {
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
 private val TABS = listOf(
+    Tab(Routes.MATCHES, "Matches", Icons.Filled.Home),
     Tab(Routes.TOURNAMENTS, "Tournaments", Icons.Filled.EmojiEvents),
-    Tab(Routes.SUGGESTIONS, "Matches", Icons.Filled.SportsSoccer),
-    Tab(Routes.TRACKER, "Bets", Icons.Filled.Receipt),
+    Tab(Routes.TRACKER, "My bets", Icons.Filled.Receipt),
     Tab(Routes.STATS, "Stats", Icons.Filled.Analytics),
 )
 
 private fun titleFor(route: String?): String = when (route) {
     Routes.TOURNAMENTS -> "Tournaments"
     Routes.SCAN -> "Scan for matches"
-    Routes.SUGGESTIONS -> "Matches"
+    Routes.SUGGESTIONS -> "My scanned picks"
+    Routes.MATCHES -> "Matches"
     Routes.PROFILE -> "You"
     Routes.DETAIL -> "Suggestion"
     Routes.MATCH -> "Match"
@@ -158,7 +165,7 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
     }
 
     val showBack = route == Routes.DETAIL || route == Routes.MATCH || route == Routes.SETTINGS || route == Routes.ACCOUNT ||
-        route == Routes.SCAN || route == Routes.PROFILE
+        route == Routes.SCAN || route == Routes.PROFILE || route == Routes.SUGGESTIONS
 
     val context = LocalContext.current
     val slipVm: SlipViewModel = viewModel(factory = AppVmFactory(container) { SlipViewModel(it) })
@@ -169,10 +176,15 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
     val onboardingDone by OnboardingStore.done.collectAsStateWithLifecycle()
     val showOnboarding = onboardingDone == false
 
+    // Redesigned screens draw their own header (title, subtitle, avatar); the others keep the app bar.
+    val ownHeader = route == Routes.MATCHES || route == Routes.TOURNAMENTS || route == Routes.STATS ||
+        route == Routes.SERVER_MATCH || route == Routes.BUILDER
+    val rdc = com.rk.betanalyst.ui.redesign.rd()
     Box(Modifier.fillMaxSize()) {
     Scaffold(
+        containerColor = if (ownHeader) rdc.bg else MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
+            if (!ownHeader) TopAppBar(
                 title = {
                     TitleWithSwitcher(
                         title = titleFor(route),
@@ -215,11 +227,17 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
                 androidx.compose.ui.platform.LocalDensity provides
                     androidx.compose.ui.unit.Density(density.density, density.fontScale.coerceAtMost(1.3f)),
             ) {
-            NavigationBar {
+            NavigationBar(containerColor = rdc.nav, contentColor = rdc.muted) {
                 TABS.forEach { tab ->
                     val selected = route == tab.route ||
-                        (tab.route == Routes.SUGGESTIONS && (route == Routes.DETAIL || route == Routes.MATCH || route == Routes.SCAN))
+                        (tab.route == Routes.MATCHES && (route == Routes.DETAIL || route == Routes.MATCH || route == Routes.SCAN ||
+                            route == Routes.SUGGESTIONS || route == Routes.SERVER_MATCH || route == Routes.BUILDER))
                     NavigationBarItem(
+                        colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                            selectedIconColor = rdc.green, selectedTextColor = rdc.green,
+                            unselectedIconColor = rdc.muted, unselectedTextColor = rdc.muted,
+                            indicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                        ),
                         selected = selected,
                         onClick = { nav.goTab(tab.route) },
                         icon = { Icon(tab.icon, contentDescription = null) },
@@ -233,9 +251,19 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
     ) { padding ->
         NavHost(
             navController = nav,
-            startDestination = Routes.TOURNAMENTS,
-            modifier = Modifier.padding(padding),
+            startDestination = Routes.MATCHES,
+            modifier = Modifier.padding(padding).then(if (ownHeader) Modifier.statusBarsPadding() else Modifier),
         ) {
+            composable(Routes.MATCHES) {
+                com.rk.betanalyst.ui.redesign.MatchesScreen(
+                    container = container,
+                    tournamentName = activeTournament?.name,
+                    onOpenMatch = { id -> nav.navigate(Routes.serverMatch(id)) },
+                    onOpenAccount = { nav.navigate(Routes.PROFILE) { launchSingleTop = true } },
+                    onScan = { nav.navigate(Routes.SCAN) { launchSingleTop = true } },
+                    onScannedPicks = { nav.navigate(Routes.SUGGESTIONS) { launchSingleTop = true } },
+                )
+            }
             composable(Routes.TOURNAMENTS) {
                 TournamentsScreen(container)
             }
@@ -292,6 +320,19 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
                     onSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } },
                 )
             }
+            composable(
+                Routes.SERVER_MATCH,
+                arguments = listOf(navArgument("id") { type = NavType.LongType }),
+            ) { entry ->
+                com.rk.betanalyst.ui.redesign.MatchDetailServerScreen(
+                    fixtureId = entry.arguments?.getLong("id") ?: 0L,
+                    onBack = { nav.popBackStack() },
+                    onOpenBuilder = { nav.navigate(Routes.BUILDER) { launchSingleTop = true } },
+                )
+            }
+            composable(Routes.BUILDER) {
+                com.rk.betanalyst.ui.redesign.BuilderScreen(container, onClose = { nav.popBackStack() })
+            }
             composable(Routes.ACCOUNT) {
                 com.rk.betanalyst.v2.AccountScreen()
             }
@@ -310,24 +351,10 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
     }
 
     if (showOnboarding) {
-        val doneSteps = remember(tournaments) {
-            buildSet {
-                val keys = try { container.settings.keys() } catch (e: Exception) { null }
-                if (keys != null && (!keys.footballData.isNullOrBlank() || !keys.apiFootball.isNullOrBlank())) {
-                    add(OnboardingTarget.SETTINGS)
-                }
-                if (tournaments.isNotEmpty()) add(OnboardingTarget.TOURNAMENTS)
-            }
-        }
-        OnboardingOverlay(doneSteps = doneSteps) { target ->
+        com.rk.betanalyst.ui.redesign.WelcomeScreen(onDone = {
             OnboardingStore.finish(context)
-            when (target) {
-                OnboardingTarget.SETTINGS -> nav.navigate(Routes.SETTINGS) { launchSingleTop = true }
-                OnboardingTarget.TOURNAMENTS -> nav.goTab(Routes.TOURNAMENTS)
-                OnboardingTarget.SCAN -> nav.goTab(Routes.SUGGESTIONS)
-                null -> {}
-            }
-        }
+            nav.goTab(Routes.MATCHES)
+        })
     }
     }
 }

@@ -87,7 +87,8 @@ fun SettingsScreen(container: AppContainer, modifier: Modifier = Modifier) {
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        SectionHeader("API keys")
+        AppearanceSection()
+        SectionHeader("Advanced: API keys")
         Text(
             "Stored encrypted on this phone. Free tiers are enough.",
             style = MaterialTheme.typography.bodySmall,

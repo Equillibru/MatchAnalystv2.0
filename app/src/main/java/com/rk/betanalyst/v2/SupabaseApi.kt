@@ -32,6 +32,7 @@ data class SharedForecast(
     val basis: String?,
     val home: Double?, val draw: Double?, val away: Double?,
     val over25: Double?, val bttsYes: Double?,
+    val dc1X: Double? = null, val dcX2: Double? = null, val dc12: Double? = null,
 )
 
 data class FixtureWithForecast(
@@ -74,11 +75,13 @@ object SupabaseParsers {
         val mr = mp?.get("match_result") as? JsonObject
         val tg = (mp?.get("total_goals") as? JsonObject)?.get("2.5") as? JsonObject
         val bt = mp?.get("btts") as? JsonObject
+        val dcm = mp?.get("double_chance") as? JsonObject
         return SharedForecast(
             fixtureId = o["fixture_id"]!!.jsonPrimitive.content.toLong(),
             basis = o["basis"]?.jsonPrimitive?.contentOrNull,
             home = num(mr?.get("1")), draw = num(mr?.get("X")), away = num(mr?.get("2")),
             over25 = num(tg?.get("over")), bttsYes = num(bt?.get("yes")),
+            dc1X = num(dcm?.get("1X")), dcX2 = num(dcm?.get("X2")), dc12 = num(dcm?.get("12")),
         )
     }
 
@@ -103,10 +106,14 @@ object SupabaseParsers {
         fun num(e: JsonElement?): Double? = (e as? JsonPrimitive)?.doubleOrNull
         val mr = p["match_result"] as? JsonObject
         val tg = (p["total_goals"] as? JsonObject)?.get("2.5") as? JsonObject
+        val bt = p["btts"] as? JsonObject
+        val dc = p["double_chance"] as? JsonObject
         return ServerOdds(
             home = num(mr?.get("1")), draw = num(mr?.get("X")), away = num(mr?.get("2")),
             over25 = num(tg?.get("over")), under25 = num(tg?.get("under")),
             fetchedAt = fetchedAt, lastSeenAt = lastSeenAt,
+            bttsYes = num(bt?.get("yes")), bttsNo = num(bt?.get("no")),
+            dc1X = num(dc?.get("1X")), dcX2 = num(dc?.get("X2")), dc12 = num(dc?.get("12")),
         )
     }
 
@@ -244,7 +251,7 @@ class SupabaseApi(private val store: SessionStore) {
     } catch (e: SupabaseException) { false }
 
     /** Upcoming fixtures plus the current shared ('blend') forecast, both read under row-level security. */
-    suspend fun upcomingFixtures(limit: Int = 30): List<FixtureWithForecast> {
+    suspend fun upcomingFixtures(limit: Int = 60): List<FixtureWithForecast> {
         val fUrl = base("/rest/v1/fixtures").newBuilder()
             .addQueryParameter("select", FIXTURE_SELECT)
             .addQueryParameter("kickoff_at", "gte.${Instant.now()}")

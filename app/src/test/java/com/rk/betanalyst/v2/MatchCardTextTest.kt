@@ -41,3 +41,55 @@ class MatchCardTextTest {
         assertEquals(true, withMine.endsWith("My model: home 58 percent, draw 23 percent, away 19 percent"))
     }
 }
+
+class RedesignTextTest {
+    private val shared = SharedForecast(1, "blend", 0.42, 0.27, 0.31, 0.5, 0.5)
+
+    @org.junit.Test fun gapLineOnlyAtFivePointsAndPicksLargest() {
+        assertEquals(null, MyModelText.gapLine(shared, MlProbs(0.45, 0.25, 0.30, 0.5, 0.5)))
+        assertEquals("Gap: +7 points on Away win", MyModelText.gapLine(shared, MlProbs(0.38, 0.24, 0.38, 0.5, 0.5)))
+        assertEquals("Gap: −6 points on Home win", MyModelText.gapLine(shared, MlProbs(0.36, 0.30, 0.34, 0.5, 0.5)))
+    }
+
+    @org.junit.Test fun staleOddsTagOnlyAfterSixHours() {
+        val now = Instant.parse("2026-11-27T12:00:00Z").toEpochMilli()
+        fun o(seen: String) = ServerOdds(1.9, 3.5, 4.0, null, null, null, seen)
+        assertEquals(null, MyModelText.staleOddsTag(o("2026-11-27T06:30:00+00:00"), now))
+        assertEquals("Odds 9 h old", MyModelText.staleOddsTag(o("2026-11-27T03:00:00+00:00"), now))
+        assertEquals(null, MyModelText.staleOddsTag(null, now))
+    }
+
+    @org.junit.Test fun filtersByDay() {
+        val today = java.time.LocalDate.of(2026, 11, 17) // Tuesday
+        val z = java.time.ZoneOffset.UTC
+        assertEquals(true, MatchFilters.matches(MatchFilter.TODAY, "2026-11-17T20:45:00+00:00", today, z))
+        assertEquals(true, MatchFilters.matches(MatchFilter.TOMORROW, "2026-11-18T20:45:00+00:00", today, z))
+        assertEquals(true, MatchFilters.matches(MatchFilter.WEEKEND, "2026-11-21T15:00:00+00:00", today, z))
+        assertEquals(false, MatchFilters.matches(MatchFilter.WEEKEND, "2026-11-19T15:00:00+00:00", today, z))
+        assertEquals(true, MatchFilters.matches(MatchFilter.ALL, "2026-12-01T15:00:00+00:00", today, z))
+    }
+
+    @org.junit.Test fun marketRowsNeedAPriceForAdd() {
+        val f = FixtureWithForecast(
+            1, "2026-11-28T15:00:00+00:00", "NL", "Israel", "Austria",
+            SharedForecast(1, "blend", 0.23, 0.24, 0.53, 0.67, 0.67, 0.47, 0.77, 0.76),
+            odds = ServerOdds(4.0, 3.5, 1.7, 1.85, 2.0, bttsYes = 1.72, dcX2 = 1.28),
+        )
+        val rows = MarketRows.of(f).associateBy { it.key }
+        assertEquals("67% / 33%", rows["o25"]!!.split()); assertEquals(1.85, rows["o25"]!!.odds!!, 1e-9)
+        assertEquals(1.28, rows["X2"]!!.odds!!, 1e-9); assertEquals("Austria or draw", rows["X2"]!!.title)
+        assertEquals(null, rows["1X"]!!.odds)
+        assertEquals(3.18, ServerBetStore.combinedOdds(listOf("o25", "btts").map { MarketRows.leg(f, rows[it]!!) })!!, 0.01)
+    }
+
+    @org.junit.Test fun builderChecksWording() {
+        val rules = com.rk.betanalyst.core.TournamentRules(minSingleOdds = 1.5, maxSingleOdds = 500.0)
+        val now = Instant.parse("2026-11-17T18:45:00Z").toEpochMilli()
+        val c = BuilderChecks.of(rules, 3.18, 50.0, 1240.0, 10.0, "2026-11-17T20:45:00+00:00", now)
+        assertEquals("Odds within this tournament's limit (between 1.50 and 500)", c[0].text)
+        assertEquals("Stake within the tournament rule", c[1].text)
+        assertEquals("One leg starts in 2 hours. You can cancel until then.", c[2].text)
+        assertEquals(BuilderChecks.Kind.PROBLEM, BuilderChecks.of(rules, 1.2, 50.0, 1240.0, 10.0, null, now)[0].kind)
+        assertEquals(BuilderChecks.Kind.PROBLEM, BuilderChecks.of(rules, 3.0, 5.0, 1240.0, 10.0, null, now)[1].kind)
+    }
+}

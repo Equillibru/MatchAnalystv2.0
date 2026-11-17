@@ -1,0 +1,248 @@
+package com.rk.betanalyst.ui.redesign
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.rk.betanalyst.BetAnalystApp
+import com.rk.betanalyst.core.AppContainer
+import com.rk.betanalyst.v2.FixtureWithForecast
+import com.rk.betanalyst.v2.MatchCardText
+import com.rk.betanalyst.v2.MatchFilter
+import com.rk.betanalyst.v2.MatchFilters
+import com.rk.betanalyst.v2.MyModelPhase
+import com.rk.betanalyst.v2.MyModelResult
+import com.rk.betanalyst.v2.MyModelText
+import com.rk.betanalyst.v2.ServerMatches
+import com.rk.betanalyst.v2.SessionStore
+import com.rk.betanalyst.v2.SharedForecast
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+internal fun kickoffShort(iso: String): String = try {
+    OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE HH:mm"))
+} catch (e: Exception) { iso }
+
+internal fun kickoffLong(iso: String): String = try {
+    OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE d MMM, HH:mm"))
+} catch (e: Exception) { iso }
+
+@Composable
+internal fun profileInitials(): String {
+    val context = LocalContext.current
+    val email = remember { SessionStore(context).load()?.email }
+    val local = email?.substringBefore('@')?.filter { it.isLetter() }.orEmpty()
+    return if (local.isEmpty()) "?" else local.take(2).uppercase()
+}
+
+/** Matches tab: the server matches as cards (redesign Matches.dc.html). */
+@Composable
+fun MatchesScreen(
+    container: AppContainer,
+    tournamentName: String?,
+    onOpenMatch: (Long) -> Unit,
+    onOpenAccount: () -> Unit,
+    onScan: () -> Unit,
+    onScannedPicks: () -> Unit,
+) {
+    val context = LocalContext.current
+    val c = rd()
+    val st by ServerMatches.state.collectAsState()
+    var refreshTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(refreshTick) { ServerMatches.refresh(context, container) }
+
+    val today = remember { LocalDate.now() }
+    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    val list = st.fixtures
+    val filter = chosen?.let { runCatching { MatchFilter.valueOf(it) }.getOrNull() }
+        ?: (list?.let { MatchFilters.default(it, today) } ?: MatchFilter.ALL)
+    var info by remember { mutableStateOf<InfoKind?>(null) }
+
+    Column(Modifier.fillMaxSize().background(c.bg)) {
+        ScreenHeader("Matches", tournamentName?.let { "Tournament: $it" } ?: "No tournament yet") {
+            AvatarButton(profileInitials(), onOpenAccount)
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MatchFilter.values().forEach { f -> RdChip(f.label, f == filter) { chosen = f.name } }
+        }
+        LazyColumn(
+            Modifier.weight(1f),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            when {
+                !st.signedIn -> item { NoticeCard("Sign in to see the shared forecasts.", "Sign in", onOpenAccount) }
+                st.error != null -> item { NoticeCard(st.error ?: "", "Try again") { refreshTick++ } }
+                list == null -> item { Text(if (st.loading) "Loading matches..." else "", color = c.muted) }
+                else -> {
+                    val shown = list.filter { MatchFilters.matches(filter, it.kickoffAt, today) }
+                    if (shown.isEmpty()) {
+                        item {
+                            Text(
+                                if (list.isEmpty()) "No matches on the server yet." else "No matches for ${filter.label.lowercase()}.",
+                                color = c.muted, fontSize = 15.sp,
+                            )
+                        }
+                    }
+                    items(shown, key = { it.id }) { f ->
+                        MatchCard(f, st.my, onClick = { onOpenMatch(f.id) }, onInfo = { info = it })
+                    }
+                }
+            }
+            item {
+                Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LinkRow("Scan for new matches", onScan)
+                    LinkRow("My scanned picks", onScannedPicks)
+                    LinkRow(if (st.loading) "Refreshing..." else "Refresh matches") { refreshTick++ }
+                }
+            }
+        }
+    }
+    info?.let { k -> InfoDialog(k, (st.my as? MyModelPhase.Ready)?.learnedFrom, onDismiss = { info = null }) }
+}
+
+@Composable
+private fun LinkRow(text: String, onClick: () -> Unit) {
+    val c = rd()
+    Box(
+        Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp)).background(c.inner).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+}
+
+@Composable
+private fun NoticeCard(text: String, action: String, onAction: () -> Unit) {
+    val c = rd()
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.card).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(text, color = c.text, fontSize = 15.sp)
+        RdPrimaryButton(action, onAction)
+    }
+}
+
+enum class InfoKind { FORECASTS, GAP }
+
+/** One match card: competition line, two team rows, Shared forecast, My model, optional gap line (mockup). */
+@Composable
+fun MatchCard(f: FixtureWithForecast, my: MyModelPhase, onClick: () -> Unit, onInfo: (InfoKind) -> Unit) {
+    val c = rd()
+    val now = remember { System.currentTimeMillis() }
+    val fc = f.forecast
+    val mine = ((my as? MyModelPhase.Ready)?.results?.get(f.id) as? MyModelResult.Ready)?.probs
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.card).clickable(onClick = onClick).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(f.competition, color = c.muted, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
+            Text(kickoffShort(f.kickoffAt), color = c.muted, fontSize = 12.sp)
+        }
+        TeamRow(f.homeName, null)
+        TeamRow(f.awayName, MyModelText.staleOddsTag(f.odds, now))
+        if (fc == null) {
+            Text("No forecast yet.", color = c.muted, fontSize = 14.sp)
+        } else {
+            ForecastBlock("Shared forecast", "same for everyone", c.green, fc.home, fc.draw, fc.away, big = true) { onInfo(InfoKind.FORECASTS) }
+            MyModelBlock(fc, my, f.id, big = false, onInfo = { onInfo(InfoKind.FORECASTS) })
+            val gap = mine?.let { MyModelText.gapLine(fc, it) }
+            if (gap != null) {
+                Row(Modifier.fillMaxWidth().clickable { onInfo(InfoKind.GAP) }, verticalAlignment = Alignment.CenterVertically) {
+                    Text("ⓘ  $gap", color = c.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text("What does this mean?", color = c.blue, fontSize = 13.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TeamRow(name: String, tag: String?) {
+    val c = rd()
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        TeamBadge(name)
+        Text(name, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+        if (tag != null) {
+            Text(
+                tag, color = c.muted, fontSize = 12.sp,
+                modifier = Modifier.border(1.dp, c.line, RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
+    }
+}
+
+/** My model: smaller and blue, or one muted line when there is nothing to show. No Add button, ever. */
+@Composable
+fun MyModelBlock(fc: SharedForecast, phase: MyModelPhase, fixtureId: Long, big: Boolean, onInfo: () -> Unit) {
+    val c = rd()
+    when (phase) {
+        MyModelPhase.Loading -> Text("My model: loading...", color = c.muted, fontSize = 13.sp)
+        is MyModelPhase.CatchingUp -> Text(MyModelText.catchingUp(phase.n), color = c.muted, fontSize = 13.sp)
+        MyModelPhase.Error -> Text(MyModelText.NOT_AVAILABLE, color = c.muted, fontSize = 13.sp)
+        is MyModelPhase.Ready -> when (val r = phase.results[fixtureId]) {
+            null, MyModelResult.Unavailable -> Text(MyModelText.NOT_AVAILABLE_FOR_MATCH, color = c.muted, fontSize = 13.sp)
+            MyModelResult.NotCovered -> Text(MyModelText.NOT_COVERED, color = c.muted, fontSize = 13.sp)
+            MyModelResult.TeamNotMatched -> Text(MyModelText.TEAM_NOT_MATCHED, color = c.muted, fontSize = 13.sp)
+            is MyModelResult.Ready -> ForecastBlock(
+                "My model", if (r.limited) "on your phone · rough" else "on your phone", c.blue,
+                r.probs.home, r.probs.draw, r.probs.away, big = big, onInfo = onInfo,
+            )
+        }
+    }
+}
+
+@Composable
+fun InfoDialog(kind: InfoKind, learnedFrom: Int?, onDismiss: () -> Unit) {
+    val body = when (kind) {
+        InfoKind.FORECASTS -> buildString {
+            append("Shared forecast: The same for everyone. Every bet is priced from this.\n\n")
+            append("My model: ").append(MyModelText.EXPLAINER)
+            if (learnedFrom != null) append("\n\n").append(MyModelText.learnedFrom(learnedFrom))
+            append("\n\n").append(MyModelText.UNDER_BOTH)
+        }
+        InfoKind.GAP -> MyModelText.GAP_HELP
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (kind == InfoKind.GAP) "What the gap means" else "Two forecasts") },
+        text = { Text(body) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
