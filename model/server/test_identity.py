@@ -349,5 +349,30 @@ ok("repair with --confirm=repair runs on sample data", r2.returncode == 0, r2.st
 r3 = subprocess.run([sys.executable, "-B", "-I", run_py, "audit", "--dry-run"], capture_output=True, text=True, env=env)
 ok("audit --dry-run exits 0 on the sample data and lists fixtures", r3.returncode == 0 and "AUDIT:" in r3.stdout and "fixture " in r3.stdout, r3.stdout[-300:])
 
+# ---------------------------------------------------------------- crests: filter, backfill, audit report
+ok("safe_crest keeps https football-data and wikimedia, rejects http, other hosts, ports, credentials, junk",
+   jobs.safe_crest("https://crests.football-data.org/57.svg") and jobs.safe_crest("https://upload.wikimedia.org/a/b.svg")
+   and not jobs.safe_crest("http://crests.football-data.org/57.png") and not jobs.safe_crest("https://evil.example/x.png")
+   and not jobs.safe_crest("https://crests.football-data.org:8443/x.png") and not jobs.safe_crest("https://u:p@crests.football-data.org/x.png")
+   and not jobs.safe_crest(None) and not jobs.safe_crest("file:///x"))
+cs = store.MemoryStore(NOW)
+cs.t["teams"] = [{"id": 1, "name": "Old FC", "football_data_id": 900, "odds_api_name": None, "is_national": False, "image_url": None},
+                 {"id": 2, "name": "Has FC", "football_data_id": 901, "odds_api_name": None, "is_national": False, "image_url": "https://crests.football-data.org/901.png"}]
+tm = jobs.Teams(cs)
+ok("fill_crest backfills an existing team with a null image_url", tm.fill_crest(900, "https://crests.football-data.org/900.svg") and cs.t["teams"][0]["image_url"].endswith("900.svg"))
+ok("fill_crest never overwrites and never accepts a foreign host", not tm.fill_crest(901, "https://crests.football-data.org/new.png") and not tm.fill_crest(900, "https://x.example/a.png"))
+cc = jobs.Ctx(cs, NOW, log=lambda x: None)
+logs = []
+cc.log = logs.append
+cs.t["competitions"] = [{"id": 1, "name": "Premier League", "is_international": False}]
+cs.t["fixtures"] = [{"id": 1, "competition_id": 1, "home_team_id": 1, "away_team_id": 2}]
+cs.t["teams"][1]["image_url"] = "http://bad.example/x.gif"
+n0 = len(cs.calls)
+tally = jobs.crest_report(cc)
+out = "\n".join(logs)
+ok("crest report counts by kind, lists hosts, extensions, rejections and samples; select only",
+   tally["league"]["set"] == 2 and "http://bad.example" in out and ".gif" in out and "rejected by safe_crest: 1" in out and "CRESTS sample" in out
+   and all(c[0] == "select" for c in cs.calls[n0:]))
+
 print("TESTS: %d failed" % len(FAILS))
 sys.exit(1 if FAILS else 0)

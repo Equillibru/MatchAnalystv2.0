@@ -26,6 +26,22 @@ class Ctx:
 
 
 # --------------------------------------------------------------------------------------------- teams / fixtures
+CREST_HOSTS = ("crests.football-data.org", "upload.wikimedia.org")
+
+
+def safe_crest(url):
+    """A crest/flag URL is stored only when it is https on an allowed host (no credentials, no port); else None."""
+    if not isinstance(url, str):
+        return None
+    from urllib.parse import urlsplit
+    try:
+        u = urlsplit(url.strip())
+        ok = u.scheme == "https" and (u.hostname or "").lower() in CREST_HOSTS and u.port is None and not u.username
+    except ValueError:
+        return None
+    return url.strip() if ok else None
+
+
 class Teams:
     """Team rows. Identity rules (docs/v2/model/TEAM_IDENTITY.md): football_data_id is the key; a name match is only a
     fallback, only between teams of the same kind (national or club), never onto a row that already has another
@@ -70,10 +86,20 @@ class Teams:
                 break
         return None
 
+    def fill_crest(self, fd_id, crest):
+        """Backfill image_url of an EXISTING team found by football_data_id (never creates, never overwrites)."""
+        c = safe_crest(crest)
+        r = next((x for x in self.rows if fd_id is not None and x.get("football_data_id") == fd_id), None)
+        if r is not None and c and not r.get("image_url"):
+            self.store.update("teams", {"id": "eq.%s" % r["id"]}, {"image_url": c})
+            r["image_url"] = c
+            return True
+        return False
+
     def get_or_create(self, name, fd_id=None, crest=None, odds_name=None, national=False, country=None):
         r = self.find(name, fd_id, odds_name, national)
         if r is None:
-            row = {"name": name, "football_data_id": fd_id, "odds_api_name": odds_name, "image_url": crest,
+            row = {"name": name, "football_data_id": fd_id, "odds_api_name": odds_name, "image_url": safe_crest(crest),
                    "is_national": bool(national), "country": country}
             if odds_name and any(x.get("odds_api_name") == odds_name for x in self.rows):
                 row["odds_api_name"] = None          # never share an Odds API name between two rows
@@ -86,8 +112,8 @@ class Teams:
             patch["football_data_id"] = fd_id
         if odds_name and r.get("odds_api_name") is None and not any(x.get("odds_api_name") == odds_name for x in self.rows):
             patch["odds_api_name"] = odds_name
-        if crest and not r.get("image_url"):
-            patch["image_url"] = crest
+        if safe_crest(crest) and not r.get("image_url"):
+            patch["image_url"] = safe_crest(crest)
         if patch:
             self.store.update("teams", {"id": "eq.%s" % r["id"]}, patch)
             r.update(patch)
@@ -141,6 +167,10 @@ def upsert_fd(ctx, comp, matches, teams):
             full.update(row)
             new_rows.append(dict(full, football_data_id=m["fd_id"], competition_id=comp["id"], home_team_id=h["id"], away_team_id=a["id"]))
         else:
+            # teams created before crests were stored (or by an earlier run) never got one: fill them on every pass
+            for side in ("home", "away"):
+                if teams.fill_crest(m[side]["fd_id"], m[side]["crest"]):
+                    ctx.count("crests_backfilled")
             changed = {k: v for k, v in row.items() if k in ("kickoff_at", "status", "stage", "season") and cur.get(k) != v}
             newly = state == "final" and cur.get("status") != "finished"
             if newly:
@@ -542,7 +572,49 @@ def run_forecast(ctx):
 def run_audit(ctx):
     """Read-only: no insert, update or delete. Returns True when there are no findings."""
     findings = identity.audit(ctx)
+    crest_report(ctx)
     return not findings
+
+
+def crest_report(ctx):
+    """Read-only (selects only; prints no key and no secret): why badges/flags may be missing. Counts of teams with
+    image_url NULL v set by the kind of competition they play in, hosts and extensions of stored URLs, which would be
+    rejected by safe_crest, and 10 sample URLs."""
+    from urllib.parse import urlsplit
+    comps = {c["id"]: c for c in ctx.store.select("competitions", {})}
+    teams = ctx.store.select("teams", {"select": "id,name,football_data_id,is_national,image_url"})
+    kinds = {}
+    for f in ctx.store.select("fixtures", {"select": "competition_id,home_team_id,away_team_id"}):
+        k = seed.comp_kind(comps.get(f["competition_id"], {}))
+        for col in ("home_team_id", "away_team_id"):
+            kinds.setdefault(f[col], set()).add(k)
+    tally, hosts, exts, rejected, samples = {}, {}, {}, 0, []
+    for t in teams:
+        label = "+".join(sorted(kinds.get(t["id"], {"no_fixture"})))
+        row = tally.setdefault(label, {"null": 0, "set": 0, "no_fd_id": 0})
+        u = (t.get("image_url") or "").strip()
+        row["set" if u else "null"] += 1
+        if t.get("football_data_id") is None:
+            row["no_fd_id"] += 1
+        if u:
+            try:
+                sp = urlsplit(u)
+                h, ext = "%s://%s" % (sp.scheme, sp.hostname), (os.path.splitext(sp.path)[1].lower() or "(none)")
+            except ValueError:
+                h, ext = "(unparseable)", "(none)"
+            hosts[h], exts[ext] = hosts.get(h, 0) + 1, exts.get(ext, 0) + 1
+            if safe_crest(u) is None:
+                rejected += 1
+            if len(samples) < 10:
+                samples.append("%s -> %s" % (t["name"], u))
+    ctx.log("CRESTS: %d teams; image_url NULL v set by competition kind (kind: null/set/without football_data_id):" % len(teams))
+    for k, v in sorted(tally.items()):
+        ctx.log("CRESTS   %-22s null=%d set=%d no_fd_id=%d" % (k, v["null"], v["set"], v["no_fd_id"]))
+    ctx.log("CRESTS: hosts of stored URLs %s; extensions %s; would be rejected by safe_crest: %d (allowed hosts %s)" % (
+        dict(sorted(hosts.items())), dict(sorted(exts.items())), rejected, list(CREST_HOSTS)))
+    for x in samples:
+        ctx.log("CRESTS sample " + x)
+    return tally
 
 
 def run_repair(ctx, refetch_odds=False, plan_only=False):
