@@ -175,7 +175,7 @@ def report_spend(ctx, log, comps):
 def report_jobs(ctx, log):
     log("")
     log("== last 5 ingest job_runs (newest first)")
-    keys = ("odds_calls", "scores_calls", "snapshots_new", "events_attached", "events_unmatched", "events_unsafe_teams", "odds_errors", "events_errors",
+    keys = ("events_listed", "odds_calls", "scores_calls", "snapshots_new", "events_attached", "events_unmatched", "events_unsafe_teams", "odds_errors", "events_errors",
             "fd_calls", "fd_errors", "fixtures_new", "closing_no_odds", "closing_marked")
     for r in ctx.store.select("job_runs", {"job": "eq.ingest", "order": "started_at.desc", "limit": "5", "select": "id,started_at,finished_at,ok,detail"}):
         d = r.get("detail") or {}

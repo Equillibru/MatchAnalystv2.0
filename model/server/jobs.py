@@ -6,7 +6,7 @@ import sys
 import traceback
 
 from . import forecast as fc
-from . import crests, governor, identity, markets, providers, seed, util
+from . import crests, governor, identity, markets, oddsnames, providers, seed, util
 
 sys.path.insert(0, os.path.join(seed.ROOT, "tools", "ml", "src"))
 from normalize import normalize, token_similarity  # noqa: E402
@@ -21,6 +21,7 @@ class Ctx:
         self.store, self.now, self.fd, self.odds = store, now, fd, odds
         self.engine, self.aliases, self.log, self.full = engine, aliases, log, full
         self.stats = {}
+        self.miss = {}           # Odds API sport key -> [(home, away, kickoff)] of events no fixture matched (football-data.org leagues)
 
     def count(self, k, n=1):
         self.stats[k] = self.stats.get(k, 0) + n
@@ -234,9 +235,10 @@ def event_fixture(ctx, comp, ev, teams, fixtures, pool):
              and abs(util.parse_iso(f["kickoff_at"]) - ev["kickoff"]) <= 2 * HOUR]
     best, bs = None, 0.0
     for f in cands:
-        if not (identity.same_name(ev["home"], f["_home"]) and identity.same_name(ev["away"], f["_away"])):
+        if not (oddsnames.same(ev["home"], f["_home"]) and oddsnames.same(ev["away"], f["_away"])):
             continue
-        s = min(token_similarity(normalize(ev["home"]), normalize(f["_home"])), token_similarity(normalize(ev["away"]), normalize(f["_away"])))
+        s = 1.0 if (oddsnames.alias_match(ev["home"], f["_home"]) or oddsnames.alias_match(ev["away"], f["_away"])) else min(
+            token_similarity(normalize(ev["home"]), normalize(f["_home"])), token_similarity(normalize(ev["away"]), normalize(f["_away"])))
         if s > bs:
             best, bs = f, s
     if best is not None:
@@ -252,6 +254,7 @@ def event_fixture(ctx, comp, ev, teams, fixtures, pool):
         return best
     if comp.get("football_data_code"):
         ctx.count("events_unmatched")
+        ctx.miss.setdefault(comp.get("odds_api_sport_key"), []).append((ev["home"], ev["away"], util.iso(ev["kickoff"])))
         return None
     h = teams.get_or_create(ev["home"], odds_name=ev["home"], national=seed.comp_is_national(comp))
     a = teams.get_or_create(ev["away"], odds_name=ev["away"], national=seed.comp_is_national(comp))
@@ -354,6 +357,55 @@ def write_market(ctx, fx, ev):
     return snap["id"]
 
 
+def log_unmatched(ctx, sport_comp, fixtures, listed, now, cap=15):
+    """Per sport: events no fixture matched, and scheduled fixtures (next 7 days) with no event id, so a name mismatch can be read from the log."""
+    for sport, n in sorted(listed.items()):
+        c = sport_comp[sport]
+        fx = [f for f in fixtures if f["competition_id"] == c["id"] and f["status"] == "scheduled" and not f.get("odds_api_id")
+              and now <= util.parse_iso(f["kickoff_at"]) <= now + 7 * DAY]
+        miss = ctx.miss.get(sport, [])
+        ctx.log("events %s: %d listed, %d unmatched; %d fixtures in the next 7 days without an event id" % (sport, n, len(miss), len(fx)))
+        for h, a, k in miss[:cap]:
+            ctx.log("   unmatched event: %s v %s @ %s" % (h, a, k))
+        for f in sorted(fx, key=lambda r: r["kickoff_at"])[:cap]:
+            ctx.log("   fixture without event: %s v %s @ %s" % (f["_home"], f["_away"], f["kickoff_at"]))
+
+
+FILL_HORIZON_H = 72
+FILL_MIN_GAP_H = 20      # one fill call per sport per day at most: events whose bookmakers are too few for a market row must not be re-bought
+
+
+def fill_candidates(ctx, comps, fixtures, now, last_odds, already):
+    """Odds calls for a sport with a scheduled fixture that has an Odds API event id, kicks off within 72 h and has no market row.
+    -> candidates for governor.plan, nearest kickoff first (plan orders by nearest_ts)."""
+    sport_of = {c["id"]: c["odds_api_sport_key"] for c in comps if c.get("odds_api_sport_key")}
+    near = [f for f in fixtures if f["status"] == "scheduled" and f.get("odds_api_id") and f["competition_id"] in sport_of
+            and now <= util.parse_iso(f["kickoff_at"]) <= now + FILL_HORIZON_H * HOUR]
+    if not near:
+        return []
+    have = set()
+    ids = [f["id"] for f in near]
+    for i in range(0, len(ids), 50):
+        for r in ctx.store.select("odds_snapshots", {"bookmaker": "eq.market", "select": "fixture_id",
+                                                      "fixture_id": "in.(%s)" % ",".join(str(x) for x in ids[i:i + 50])}):
+            have.add(r["fixture_id"])
+    first = {}
+    for f in near:
+        if f["id"] in have:
+            continue
+        sp = sport_of[f["competition_id"]]
+        k = util.parse_iso(f["kickoff_at"])
+        if sp not in first or k < first[sp]:
+            first[sp] = k
+    out = []
+    for sp, k in first.items():
+        lc = last_odds.get(sp)
+        if sp in already or (lc is not None and (now - lc) < FILL_MIN_GAP_H * HOUR):
+            continue
+        out.append({"sport": sp, "kind": "fill", "anchor": None, "urgent": False, "nearest_ts": k.timestamp()})
+    return out
+
+
 def ingest_odds(ctx, comps, teams):
     if ctx.odds is None:
         ctx.log("The Odds API: no key, skipped")
@@ -362,17 +414,28 @@ def ingest_odds(ctx, comps, teams):
     sport_comp = {c["odds_api_sport_key"]: c for c in comps if c.get("odds_api_sport_key")}
     fixtures = load_fixtures(ctx, now - 4 * DAY)
     by_odds = {f["odds_api_id"]: f for f in fixtures if f.get("odds_api_id")}
-    # free: events for odds-only competitions create their fixtures (daily run)
+    # Free (no credits: PILOT_DATA_PLAN section 0, providers.OddsApi.events logs no spend): on a full run list the events of every sport key that
+    # can matter. Odds-only competitions: always (the events create their fixtures). football-data.org competitions: when a scheduled fixture
+    # kicks off within 7 days; events are then attached to those fixtures by name (with aliases) and kickoff, which is what gives a fixture its
+    # odds_api_id. Before this, attach happened only inside a paid odds call, and a call was only ever planned for a sport that already
+    # had a cluster within 48 h (and the old loop skipped every football-data.org sport).
     if ctx.full:
+        soon = {f["competition_id"] for f in fixtures if f["status"] == "scheduled" and now <= util.parse_iso(f["kickoff_at"]) <= now + 7 * DAY}
+        ctx.miss = {}
+        listed = {}
         for sport, c in sport_comp.items():
-            if c.get("football_data_code"):
+            if c.get("football_data_code") and c["id"] not in soon:
                 continue
             try:
-                for ev in ctx.odds.events(sport):
+                evs = ctx.odds.events(sport)
+                listed[sport] = len(evs)
+                for ev in evs:
                     event_fixture(ctx, c, ev, teams, by_odds, fixtures)
+                ctx.count("events_listed", len(evs))
             except Exception as e:
                 ctx.log("events %s failed: %s" % (sport, e))
                 ctx.count("events_errors")
+        log_unmatched(ctx, sport_comp, fixtures, listed, now)
         fixtures = load_fixtures(ctx, now - 4 * DAY)
         by_odds = {f["odds_api_id"]: f for f in fixtures if f.get("odds_api_id")}
     remaining, spent_today, last, days_left = month_state(ctx)
@@ -383,6 +446,7 @@ def ingest_odds(ctx, comps, teams):
             upcoming.setdefault(c["odds_api_sport_key"], []).append(util.parse_iso(f["kickoff_at"]))
     last_odds = {s: t for (k, s), t in last.items() if k == "odds"}
     cand_odds = governor.odds_due(now, upcoming, last_odds)
+    cand_odds += fill_candidates(ctx, comps, fixtures, now, last_odds, {c["sport"] for c in cand_odds})
     cand_scores = []
     for sport, c in sport_comp.items():
         if c.get("football_data_code"):

@@ -5,6 +5,7 @@ HOUR = dt.timedelta(hours=1)
 COST_ODDS = 2
 COST_SCORES = 2
 RESERVE = 60                 # credits kept for settlement
+ODDS_HORIZON_H = 72          # a cluster is considered once its first kickoff is this close (was 48)
 SCORES_TRIGGER_H = 18        # oldest unfinished match this many hours past kickoff + 2 h
 SCORES_MIN_GAP_H = 30
 SCORES_URGENT_H = 40         # 48 h void rule minus a safety margin
@@ -43,7 +44,7 @@ def odds_due(now, sports, last_call):
         lc = last_call.get(sport)
         for cl in clusters(kicks):
             future = [k for k in cl if k > now]
-            if not future or cl[0] - now > 48 * HOUR:
+            if not future or cl[0] - now > ODDS_HORIZON_H * HOUR:
                 continue
             hit = None
             for at, kind in anchors(cl):
@@ -76,11 +77,11 @@ def plan(now, remaining, month_days_left, spent_today, odds_candidates, scores_c
     allowance = max(0.0, (remaining - RESERVE) / max(1, month_days_left))
     pri = []
     for c in odds_candidates:
-        rank = 0 if c["urgent"] else (3 if c["kind"] == "opening" else (4 if c["kind"] == "extra" else 1))
+        rank = 0 if c["urgent"] else (3 if c["kind"] == "opening" else (4 if c["kind"] == "extra" else 1))   # fill and pre: 1
         pri.append((rank, "odds", c))
     for s in scores_candidates:
         pri.append((2, "scores", s))
-    pri.sort(key=lambda x: (x[0], x[2]["sport"]))
+    pri.sort(key=lambda x: (x[0], x[2].get("nearest_ts", 1e18), x[2]["sport"]))
     chosen, left, spent = [], remaining, spent_today
     for rank, typ, c in pri:
         cost = COST_ODDS if typ == "odds" else COST_SCORES
