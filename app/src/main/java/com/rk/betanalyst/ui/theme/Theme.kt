@@ -11,6 +11,12 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.toArgb
+import com.rk.betanalyst.ui.redesign.toRd
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -201,12 +207,59 @@ private fun appTypography(): Typography {
 
 private val AppTypography: Typography = appTypography()
 
+/** Material scheme for a theme: the old dark/light scheme with the theme's tokens laid over it. */
+private fun schemeFor(t: ThemeSpec): androidx.compose.material3.ColorScheme {
+    val base = if (t.dark) DarkColors else LightColors
+    return base.copy(
+        primary = Color(t.accent), onPrimary = Color(t.onAccent),
+        primaryContainer = Color(t.inner), onPrimaryContainer = Color(t.text),
+        secondary = Color(t.accent2), onSecondary = Color(t.bg),
+        secondaryContainer = Color(t.inner), onSecondaryContainer = Color(t.text),
+        tertiary = Color(t.accent2), onTertiary = Color(t.bg),
+        background = Color(t.bg), onBackground = Color(t.text),
+        surface = Color(t.bg), onSurface = Color(t.text),
+        surfaceVariant = Color(t.inner), onSurfaceVariant = Color(t.muted),
+        outline = Color(t.muted), outlineVariant = Color(t.line),
+        surfaceDim = Color(t.bg), surfaceBright = Color(t.inner),
+        surfaceContainerLowest = Color(t.bg), surfaceContainerLow = Color(t.bg),
+        surfaceContainer = Color(t.card), surfaceContainerHigh = Color(t.card), surfaceContainerHighest = Color(t.inner),
+        inversePrimary = Color(t.accent),
+    )
+}
+
 @Composable
 fun BetAnalystTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    CompositionLocalProvider(LocalBetColors provides if (dark) DarkBet else LightBet) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    ThemeStore.init(context)
+    val choice by ThemeStore.id.collectAsState()
+    val spec = AppThemes.resolve(choice, isSystemInDarkTheme())
+    val tokens = remember(spec) { spec.toRd() }
+
+    // Status and navigation bars follow the theme (colour and light/dark icons).
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            var ctx: android.content.Context? = view.context
+            while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) ctx = ctx.baseContext
+            val window = (ctx as? android.app.Activity)?.window
+            if (window != null) {
+                @Suppress("DEPRECATION")
+                window.statusBarColor = Color(spec.bg).toArgb()
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = Color(spec.nav).toArgb()
+                val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = !spec.dark
+                controller.isAppearanceLightNavigationBars = !spec.dark
+            }
+        }
+    }
+
+    CompositionLocalProvider(
+        LocalBetColors provides if (spec.dark) DarkBet else LightBet,
+        com.rk.betanalyst.ui.redesign.LocalRd provides tokens,
+    ) {
         MaterialTheme(
-            colorScheme = if (dark) DarkColors else LightColors,
+            colorScheme = schemeFor(spec),
             shapes = AppShapes,
             typography = AppTypography,
             content = content,

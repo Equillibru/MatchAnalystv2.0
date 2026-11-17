@@ -2,7 +2,6 @@ package com.rk.betanalyst.ui.redesign
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +16,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.rk.betanalyst.ui.theme.AppThemes
+import com.rk.betanalyst.ui.theme.ThemeSpec
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -37,34 +39,36 @@ import kotlin.math.roundToInt
 @Immutable
 class RdColors(
     val bg: Color, val card: Color, val inner: Color, val line: Color, val text: Color, val muted: Color,
-    val green: Color, val blue: Color, val onGreen: Color, val nav: Color,
+    /** Accent role: Shared forecast, primary buttons, selected tab. */
+    val green: Color,
+    /** Second role: My model (always a different lightness from [green]). */
+    val blue: Color,
+    val onGreen: Color, val nav: Color,
+    val badges: List<Color>, val onBadge: Color, val dark: Boolean,
 )
 
-private val RdDark = RdColors(
-    bg = Color(0xFF0B100D), card = Color(0xFF151D18), inner = Color(0xFF1C2620), line = Color(0xFF2A372F),
-    text = Color(0xFFE9F1EB), muted = Color(0xFFA3B5A9), green = Color(0xFF22C55E), blue = Color(0xFF8FB8FF),
-    onGreen = Color(0xFF06210F), nav = Color(0xFF0F1612),
-)
-private val RdLight = RdColors(
-    bg = Color(0xFFF4F8F5), card = Color(0xFFFFFFFF), inner = Color(0xFFE8F0EA), line = Color(0xFFD0DDD3),
-    text = Color(0xFF101A13), muted = Color(0xFF55665B), green = Color(0xFF15803D), blue = Color(0xFF2559B8),
-    onGreen = Color(0xFFFFFFFF), nav = Color(0xFFFFFFFF),
+fun ThemeSpec.toRd(): RdColors = RdColors(
+    bg = Color(bg), card = Color(card), inner = Color(inner), line = Color(line), text = Color(text), muted = Color(muted),
+    green = Color(accent), blue = Color(accent2), onGreen = Color(onAccent), nav = Color(nav),
+    badges = badges.map { Color(it) }, onBadge = Color(onBadge), dark = dark,
 )
 
+val LocalRd = staticCompositionLocalOf { AppThemes.pitch.toRd() }
+
+/** The colours of the current theme. Every redesigned screen reads its colours from here and nowhere else. */
 @Composable
-fun rd(): RdColors = if (isSystemInDarkTheme()) RdDark else RdLight
-
-private val badgePalette = listOf(0xFF2F4A3A, 0xFF3B4A66, 0xFF7A4E2F, 0xFF5A3B66, 0xFF2F5A58).map { Color(it) }
+fun rd(): RdColors = LocalRd.current
 
 /** Placeholder badge: initials on a colour taken from the name (real badges need image URLs, M6). */
 @Composable
 fun TeamBadge(name: String, size: Int = 28, fontSp: Int = 11) {
     val letters = name.filter { it.isLetter() }.take(3).uppercase().ifEmpty { "?" }
-    val c = badgePalette[(name.hashCode() and 0x7fffffff) % badgePalette.size]
+    val pal = rd()
+    val c = pal.badges[(name.hashCode() and 0x7fffffff) % pal.badges.size]
     Box(
         Modifier.size(size.dp).clip(CircleShape).background(c),
         contentAlignment = Alignment.Center,
-    ) { Text(letters, color = Color.White, fontSize = fontSp.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+    ) { Text(letters, color = pal.onBadge, fontSize = fontSp.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
 }
 
 /** 24sp title, 13sp muted subtitle, optional trailing content (the profile avatar). */
@@ -89,11 +93,11 @@ fun ScreenHeader(title: String, subtitle: String?, modifier: Modifier = Modifier
 fun AvatarButton(initials: String, onClick: () -> Unit) {
     val c = rd()
     Box(
-        Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF2F4A3A))
+        Modifier.size(44.dp).clip(CircleShape).background(c.badges[0])
             .semantics { contentDescription = "Your account"; role = androidx.compose.ui.semantics.Role.Button }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(initials, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+    ) { Text(initials, color = c.onBadge, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
 }
 
 /** Three shares of ONE bar: home full, draw 55%, away 30% opacity (mockup). Weights are the probabilities. */
