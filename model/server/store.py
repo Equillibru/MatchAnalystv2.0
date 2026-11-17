@@ -232,6 +232,10 @@ class MemoryStore:
         if not params:
             raise StoreError("refusing to delete without a filter")
         gone = self._rows(table, params)
+        if table == "odds_snapshots":      # the live database refuses this: set-null on a forecast trips the immutability guard
+            ids = {g["id"] for g in gone}
+            if any(f.get(c) in ids for f in self.t.get("forecasts", []) for c in ("odds_snapshot_id", "closing_odds_snapshot_id")):
+                raise StoreError("delete odds_snapshots: forecasts still reference them (delete forecasts first)")
         self.calls.append(("delete", table))
         self.t[table] = [r for r in self.t.get(table, []) if r not in gone]
         if table == "odds_snapshots":      # on delete set null

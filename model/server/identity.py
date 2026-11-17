@@ -108,10 +108,17 @@ def audit(ctx, since_days=120):
     for i, a in enumerate(tl):
         for b in tl[i + 1:]:
             if near_names(a["name"], b["name"]):
+                la = {k for k in w.plays_in(a["id"]) if w.comp_kind(next((c for c in w.comps.values() if c["name"] == k), {})) == "league"}
+                lb = {k for k in w.plays_in(b["id"]) if w.comp_kind(next((c for c in w.comps.values() if c["name"] == k), {})) == "league"}
                 if bool(a.get("is_national")) != bool(b.get("is_national")):
                     notes.append("NEAR_NAMES (national v club, kept apart on purpose): %s  ~  %s" % (w.desc(a), w.desc(b)))
+                elif la and lb and not (la & lb):
+                    notes.append("NEAR_NAMES (clubs in different leagues %s v %s, kept apart): %s  ~  %s" % (sorted(la), sorted(lb), w.desc(a), w.desc(b)))
                 else:
                     findings.append("POSSIBLE_DUPLICATE: %s  ~  %s" % (w.desc(a), w.desc(b)))
+    for t in sorted(w.teams.values(), key=lambda x: x["id"]):
+        if not w.appear.get(t["id"]):
+            findings.append("ORPHAN_TEAM: %s has no fixture at all" % w.desc(t))
     leagues = {}
     for tid in w.teams:
         names = {c["name"] for _, c in w.appear.get(tid, []) if c and w.comp_kind(c) == "league"}
@@ -241,6 +248,37 @@ def plan_repair(ctx, teams, ev_names):
             if t["id"] not in cleared and t.get("odds_api_name") and not same_name(t["name"], t["odds_api_name"]):
                 plan.append({"action": "clear_odds_name", "team": t["id"], "team_name": t["name"], "odds_api_name": t["odds_api_name"], "why": "unrelated"})
                 cleared.add(t["id"])
+    # E. an odds-created fixture in a domestic league whose team has football-data fixtures only in other leagues
+    def fd_leagues(tid):
+        return {c["id"] for f, c in w.appear.get(tid, []) if c and w.comp_kind(c) == "league" and f.get("football_data_id") is not None}
+    for f in w.all_fixtures:
+        c = w.comps.get(f["competition_id"])
+        if not c or w.comp_kind(c) != "league" or f.get("football_data_id") is not None:
+            continue
+        ev = ev_names.get(f.get("odds_api_id"))
+        for col, idx in (("home_team_id", 0), ("away_team_id", 1)):
+            t = w.teams.get(f[col])
+            if t is None or (f["id"], col) in repointed or t.get("football_data_id") is None:
+                continue
+            fl = fd_leagues(t["id"])
+            if not fl or c["id"] in fl:
+                continue
+            if ev and same_name(t["name"], ev[idx]):
+                continue
+            side = col[:4]
+            if not ev:
+                plan.append({"action": "unresolved", "fixture": f["id"], "label": fx_label(f), "side": side, "team": t["id"], "team_name": t["name"],
+                             "why": "%s team '%s' (fd %s) plays in other leagues only, but the Odds API event %s was not in the events list. Manual action: "
+                                    "run repair --plan-only with ODDS_API_KEY set (the /events call is free) while the match is still upcoming; or set fixtures.%s_team_id "
+                                    "of fixture %s to the team named on that event (create it as a club with odds_api_name = the event name if it does not exist)"
+                                    % (side, t["name"], t["football_data_id"], f.get("odds_api_id"), side, f["id"])})
+                continue
+            to, tname, nat = target(ev[idx], False)
+            plan.append({"action": "repoint_fixture", "fixture": f["id"], "label": fx_label(f), "side": side, "from": t["id"], "from_name": t["name"],
+                         "to": to["id"] if to else None, "to_name": tname, "to_kind": "club", "new_team": to is None,
+                         "why": "rule E: '%s' plays in other leagues only; the Odds API event says '%s'" % (t["name"], ev[idx])})
+            repointed.add((f["id"], col))
+            touched[f["id"]] = f
     # C
     held = {}
     for t in w.teams.values():
@@ -341,11 +379,12 @@ def repair(ctx, teams_cls, plan_only=False):
             s.update("fixtures", {"id": "eq.%s" % a["fixture"]}, {a["side"] + "_team_id": t["id"]})
         elif a["action"] == "detach_event":
             s.update("fixtures", {"id": "eq.%s" % a["fixture"]}, {"odds_api_id": None})
-    for a in plan:                                   # phase 3: derived rows
-        if a["action"] == "delete_derived":
-            rec["deleted_forecasts"] += len(s.delete("forecasts", {"fixture_id": "eq.%s" % a["fixture"]}))
-            rec["deleted_snapshots"] += len(s.delete("odds_snapshots", {"fixture_id": "eq.%s" % a["fixture"]}))
-            rec["regenerated_for"].append(a["fixture"])
+    dd = [a for a in plan if a["action"] == "delete_derived"]
+    for a in dd:                                     # phase 3a: forecasts first (deleting a snapshot sets forecasts.odds_snapshot_id to null,
+        rec["deleted_forecasts"] += len(s.delete("forecasts", {"fixture_id": "eq.%s" % a["fixture"]}))   # which the immutability guard refuses)
+    for a in dd:                                     # phase 3b: then snapshots
+        rec["deleted_snapshots"] += len(s.delete("odds_snapshots", {"fixture_id": "eq.%s" % a["fixture"]}))
+        rec["regenerated_for"].append(a["fixture"])
     ctx.log("repair applied: %d forecasts and %d snapshots deleted for %d fixtures" % (
         rec["deleted_forecasts"], rec["deleted_snapshots"], len(rec["regenerated_for"])))
     return rec

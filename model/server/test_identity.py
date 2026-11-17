@@ -277,6 +277,65 @@ ok("a team in both club and national competitions is never re-flagged; its fixtu
    not [a for a in p3 if a["action"] == "set_flag" and a["team"] == 40]
    and {a["fixture"] for a in p3 if a["action"] == "repoint_fixture" and a["from"] == 40} == {5}, [a for a in p3 if a["action"] in ("set_flag", "repoint_fixture")])
 
+
+# ---------------------------------------------------------------- regression: Lille / Lillestrom after the first repair (live, 17 Nov)
+class EventsOnly:
+    """Odds API stand-in: only the free /events call, listing the upcoming Eliteserien event."""
+    last_cost, remaining = 0, 400
+
+    def events(self, sport):
+        return [{"id": "6c5dd9f62aa1de9bd0da603891428bce", "home": "Sarpsborg FK", "away": "Lillestrom"}] if sport == "soccer_norway_eliteserien" else []
+
+
+def lille_state():
+    c = live_copy()
+    identity.repair(c, jobs.Teams)                               # the first repair, which cleared the names
+    st = c.store
+    club = next(x for x in st.t["teams"] if x["name"] == "Lillestrom")
+    st.t["teams"].append({"id": 255, "name": "Sarpsborg FK", "football_data_id": None, "odds_api_name": "Sarpsborg FK", "is_national": False})
+    el = next(x["id"] for x in st.t["competitions"] if x["name"] == "Eliteserien")
+    st.t["fixtures"].append({"id": 224, "competition_id": el, "home_team_id": 255, "away_team_id": 29, "kickoff_at": t(130), "status": "scheduled",
+                             "odds_api_id": "6c5dd9f62aa1de9bd0da603891428bce", "football_data_id": None})
+    st.t["odds_snapshots"].append({"id": 3224, "fixture_id": 224, "bookmaker": "market"})
+    st.t["forecasts"].append({"id": 4224, "fixture_id": 224, "kind": "blend", "odds_snapshot_id": 3224})
+    c.store.calls.clear()
+    c.logs.clear()
+    return c, club
+
+
+lc, lill = lille_state()
+a_ = identity.audit(lc)
+ok("state before: audit shows exactly the two live findings, MULTI_LEAGUE for Lille and POSSIBLE_DUPLICATE Lille ~ Lillestrom", len(a_) == 2
+   and any("MULTI_LEAGUE" in x and "Lille OSC" in x for x in a_) and any("POSSIBLE_DUPLICATE" in x and "Lillestrom" in x for x in a_), a_)
+ok("state before: the plan without events says nothing changes except an UNRESOLVED line with the manual action",
+   [a["action"] for a in identity.plan_repair(lc, jobs.Teams(lc.store), {})] == ["unresolved"]
+   and "ODDS_API_KEY" in identity.plan_repair(lc, jobs.Teams(lc.store), {})[0]["why"] and "fixture 224" in identity.plan_repair(lc, jobs.Teams(lc.store), {})[0]["why"])
+lc.odds = EventsOnly()
+lc.logs.clear()
+snap_before = len(lc.store.t["teams"])
+pl = identity.plan_repair(lc, jobs.Teams(lc.store), {"6c5dd9f62aa1de9bd0da603891428bce": ("Sarpsborg FK", "Lillestrom")})
+ok("with the event list the plan re-points fixture 224 away team Lille -> existing Lillestrom row, deletes its derived rows, nothing else",
+   [(a["action"], a.get("fixture")) for a in pl] == [("repoint_fixture", 224), ("delete_derived", 224)] and pl[0]["to"] == lill["id"] and not pl[0]["new_team"], pl)
+rec = identity.repair(lc, jobs.Teams)
+fx224 = next(f for f in lc.store.t["fixtures"] if f["id"] == 224)
+ok("repair uses the event list (free call), points fixture 224 at the Lillestrom row with odds_api_name 'Lillestrom', creates no team",
+   fx224["away_team_id"] == lill["id"] and lill["odds_api_name"] == "Lillestrom" and len(lc.store.t["teams"]) == snap_before and fx224["home_team_id"] == 255)
+ok("forecasts were deleted before snapshots (the guard of the live database would refuse the reverse)",
+   rec["deleted_forecasts"] == 1 and rec["deleted_snapshots"] == 1 and [c[1] for c in lc.store.calls if c[0] == "delete"] == ["forecasts", "odds_snapshots"], lc.store.calls)
+lc.logs.clear()
+a2 = identity.audit(lc)
+ok("audit on the repaired copy is clean: no findings", a2 == [], a2)
+ok("no orphan team: every team is used by a fixture", all(any(x in (f["home_team_id"], f["away_team_id"]) for f in lc.store.t["fixtures"]) for x in [r["id"] for r in lc.store.t["teams"]]))
+ok("a further plan is empty", identity.plan_repair(lc, jobs.Teams(lc.store), {"6c5dd9f62aa1de9bd0da603891428bce": ("Sarpsborg FK", "Lillestrom")}) == [])
+# the guard in the stand-in store really refuses the wrong order
+lc2, _ = lille_state()
+try:
+    lc2.store.delete("odds_snapshots", {"fixture_id": "eq.224"})
+    guard = False
+except store.StoreError:
+    guard = True
+ok("the in-memory store refuses to delete a snapshot that a forecast still references", guard)
+
 # CLI guards
 env = {k: v for k, v in os.environ.items() if k not in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "ODDS_API_KEY", "FOOTBALL_DATA_KEY")}
 import subprocess  # noqa: E402
