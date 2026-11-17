@@ -517,7 +517,7 @@ Matches tab shows one short row per match by default (Compact), under sticky day
 
 ## Verified, assumed
 
-- Not built or run by this agent: the workspace could not download Gradle (proxy 403), so nothing was compiled locally. Compile and tests rely on the CI run for this branch (assembleDebug + testDebugUnitTest); see the final message for the run id and result.
+- Not built locally: the workspace could not download Gradle (proxy 403). GitHub Actions "Android build" run 44167846573 (assembleDebug + testDebugUnitTest) on the first commit: green, 3m39s. Test count not read (reports not downloadable by agents).
 - Row heights, rows-per-screen and the look on a real device are estimates from layout arithmetic, never seen on a screen. Dropdown menu colours follow the Material theme and were not checked per theme.
 - `MatchDensityTest` (9 tests) covers the pure logic only; the Compose layout has no UI test.
 
