@@ -88,6 +88,7 @@ fun SettingsScreen(container: AppContainer, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         AppearanceSection()
+        DensitySection()
         SectionHeader("Advanced: API keys")
         Text(
             "Stored encrypted on this phone. Free tiers are enough.",
