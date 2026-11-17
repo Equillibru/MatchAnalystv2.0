@@ -108,13 +108,14 @@ fun MatchesScreen(
     androidx.compose.runtime.remember { MatchSortStore.init(context) }
     val sort by MatchSortStore.sort.collectAsState()
     val setSort: (MatchSort) -> Unit = { MatchSortStore.set(context, it.normalised()) }
-    var sheetOpen by remember { mutableStateOf(false) }
+    var sortOpen by remember { mutableStateOf(false) }
+    var filterOpen by remember { mutableStateOf(false) }
     // Sorting and filtering only re-order and narrow what is already loaded: no network call, My model numbers stay on the phone.
     val myProbs: (Long) -> com.rk.betanalyst.engine.ml.MlProbs? = { id -> ExpandedStrip.myProbs(st.my, id) }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         if (compact) {
-            CompactTopBar(filter, tournamentName, sort, setSort, onOpenSheet = { sheetOpen = true }, onFilter = { chosen = it.name }) { AvatarButton(profileInitials(), onOpenAccount) }
+            CompactTopBar(sort, onOpenSort = { sortOpen = true }, onOpenFilter = { filterOpen = true }) { AvatarButton(profileInitials(), onOpenAccount) }
         } else {
             ScreenHeader("Matches", tournamentName?.let { "Tournament: $it" } ?: "No tournament yet") {
                 AvatarButton(profileInitials(), onOpenAccount)
@@ -124,9 +125,8 @@ fun MatchesScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 MatchFilter.values().forEach { f -> RdChip(f.label, f == filter) { chosen = f.name } }
-                SortFilterPill(sort) { sheetOpen = true }
+                SortFilterButtons(sort, { sortOpen = true }, { filterOpen = true })
             }
-            if (!sort.isDefault) SortFilterLine(sort, setSort, { sheetOpen = true }, showPill = false)
         }
         LazyColumn(
             Modifier.weight(1f),
@@ -151,7 +151,7 @@ fun MatchesScreen(
                     val ranked = MatchSortLogic.apply(shown, sort, myProbs)
                     if (shown.isNotEmpty() && ranked.isEmpty()) item { Text(MatchSortLogic.emptyMessage(sort, st.my), color = c.muted, fontSize = 15.sp) }
                     if (compact && sort.ranking) {
-                        if (ranked.isNotEmpty()) stickyHeader(key = "sort-header") { SortedHeader(sort, ranked.size) { setSort(MatchSortLogic.remove(sort, com.rk.betanalyst.v2.ActiveChip.Kind.MARKET)) } }
+                        if (ranked.isNotEmpty()) stickyHeader(key = "sort-header") { SortedHeader(sort, ranked.size) { setSort(MatchSortLogic.setMarket(sort, null)) } }
                         items(ranked, key = { it.id }) { f ->
                             CompactMatchRow(
                                 f, st.my, expanded = expandedId == f.id, stacked = stacked, sort = sort,
@@ -186,9 +186,16 @@ fun MatchesScreen(
             }
         }
     }
-    if (sheetOpen) {
+    if (sortOpen) {
         val dayShown = list?.filter { MatchFilters.matches(filter, it.kickoffAt, today) } ?: emptyList()
-        SortFilterSheet(sort, setSort, count = { MatchSortLogic.apply(dayShown, it.normalised(), myProbs).size }, onDismiss = { sheetOpen = false })
+        SortSheet(sort, setSort, count = { MatchSortLogic.apply(dayShown, it.normalised(), myProbs).size }, onDismiss = { sortOpen = false })
+    }
+    if (filterOpen) {
+        FilterSheet(
+            sort, setSort, filter, onDay = { chosen = it.name }, tournamentName = tournamentName,
+            count = { s, d -> MatchSortLogic.apply(list?.filter { MatchFilters.matches(d, it.kickoffAt, today) } ?: emptyList(), s.normalised(), myProbs).size },
+            onResetDay = { chosen = null }, onDismiss = { filterOpen = false },
+        )
     }
     info?.let { k -> InfoDialog(k, (st.my as? MyModelPhase.Ready)?.learnedFrom, onDismiss = { info = null }) }
 }

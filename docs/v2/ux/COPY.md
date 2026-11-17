@@ -848,3 +848,23 @@ Reasoning: `docs/v2/mobile/SORTING.md`, `docs/v2/mobile/ODDS_FINDING.md`. Replac
 | `About these numbers` | adds `Odds read failed: <server answer>` only when the odds read failed |
 | Bet builder leg | the quote it was added at, small `Quote`, until the server prices the bet; then the server's price |
 | Bet builder total | `Quotes multiplied` (before pricing; only legs in different matches) then `Combined odds` (server price, two or more legs) |
+
+
+## C33 — Separate Sort and Filter buttons (Mobile, 17 Nov, owner feedback). Proposed wording, UX to confirm.
+
+Reasoning: `docs/v2/mobile/SORTING.md`. Replaces the single `Sort / filter` button and sheet of C32 (button, sheet title and sections, order chips, market chips, active chips line). Other C32 wording (rows, empty states, odds) is unchanged, except that the row cell label for 1, X and 2 is now `1`, `X`, `2` instead of a team name or `Draw`.
+
+| Where | Text |
+| --- | --- |
+| Title-row buttons | `Sort`, `Filter`; active: `Sort: 1 ↓`, `Sort: X2 ↑`, `Sort: O2.5 ↓`, `Sort: U2.5 ↓`, `Sort: BTTS ↓` (↓ highest first, ↑ lowest first); `Filter: My model`, `Filter: 2` |
+| TalkBack, Sort | `Sort matches. Now: Kickoff time (default)` / `Sort matches. Now: 1 · Home win, My model, Highest first` |
+| TalkBack, Filter | `Filter matches. Now: no extra filter` / `Filter matches. Now: Forecast source: My model. Only matches My model covers. Chance of at least 60 percent` |
+| Sort sheet | title `Sort matches`; `Ranking by: My model` / `Ranking by: Shared forecast` with button `Use Shared forecast` / `Use My model`; section `Rank by`; section `Order` |
+| Rank by chips | `Kickoff time`, `1 · Home win`, `X · Draw`, `2 · Away win`, `1X · Home or draw`, `X2 · Draw or away`, `12 · Home or away`, `Over 2.5 goals`, `Under 2.5 goals`, `Both teams to score` |
+| Order chips | `Highest first`, `Lowest first`; note `A match without that number goes last.` |
+| Filter sheet | title `Filter matches`; sections `When` (`Today`, `Tomorrow`, `Weekend`, `All leagues`; `Active tournament: Europe`), `Forecast source` (`Shared forecast`, `My model`; note `Shared is the same for everyone. My model is calculated on this phone.`) |
+| Covered switch | `Only matches My model covers`; note `Hides matches My model has no number for.` |
+| Minimum chance | `Minimum chance: 1 · Home win`; `Any`, `40%`, `50%`, `60%`, `70%`; note `A match without that number is left out.`; without an outcome: `To set a minimum chance, first choose what to rank by in Sort.` |
+| Buttons | `Show 12 matches` / `Show 1 match`; `Reset` (TalkBack `Reset sort` / `Reset filter`) |
+| Sorted list line | `1 · Home win, My model  ·  12 matches`, `Over 2.5 goals, Shared, lowest first, at least 60%  ·  12 matches`; button `Kickoff order` |
+| Row cell, ranked | label `1`, `X`, `2`, `1X`, `X2`, `12`, `Over 2.5`, `Under 2.5`, `Both score` over the percentage |
