@@ -1,3 +1,19 @@
+# Backend — handoff (migrations 0003 and 0004, 17 Nov)
+
+Branch `v2/p1-backend-0003`. `0003_tournaments_terms.sql`: `accept_terms`, `create_tournament`, `create_invite`, `revoke_invite`, `get_invite`,
+`preview_invite`, `correct_bet`; `place_bet` and `join_tournament` replaced with the same bodies plus the terms check (join also the block rule).
+`0004_qa_r3.sql`: QA round 3 M-1, L-1, L-2, L-3. 0001 and 0002 untouched; 0003 and 0004 apply twice without error. Tests: `08_tournaments_terms.sql`
+(93 checks), `09_qa_r3.sql` (22); all nine suites pass on 0001 to 0004 (86, 73, 34, 58, 62, 57, 51, 93, 22). `deploy/apply.sh` skipped 0001 and 0002 and applied 0003 and 0004
+on a database that had only the first two; counts stay 29 tables, 32 policies (no table or policy added; columns `app_config.terms_enforced` and `tournaments.client_request_id`).
+
+Decisions: **terms are enforced only when the owner turns the switch on** (accounts that exist today have no terms row, and the app does not call `accept_terms` over RPC
+yet; flipping it before the app does would block betting). Whole-number goals lines are refused as well (QA said multiples of 0.5; with no push rule, only x.5 lines are safe).
+Creator-only invites (members read the code with `get_invite`, FLOWS OQ-23 default). Rate limits are not in the database (rolled-back calls cannot count).
+Left out: re-settle correction, leaving a tournament, `list_feed`/share/copy, real rate limits, QA H-1/H-2/M-2..M-5 (not backend code: workflows and app; H-2 needs the job to call `settle_bets`
+and `close_due_tournaments`).
+
+---
+
 # Backend — handoff (fix: permission denied for schema private, 17 Nov)
 
 Branch `v2/p1-backend-fix-private`. New additive migration `0002_fix_private_usage.sql` (0001 untouched; its recorded checksum stays valid).

@@ -149,8 +149,13 @@ create function t.f2() returns bigint language sql stable as $$ select f from t.
 grant execute on function t.f2() to authenticated, service_role;
 
 -- ---- placing
-select t.is('20 legs are allowed (10 under-lines on each of two fixtures)',
-  $$select jsonb_array_length(p->'legs') from (select public.price_builder((select jsonb_agg(t.leg(case when k = 0 then t.f(1) else t.f2() end, 'total_goals', 'under', 0.5 + i)) from generate_series(0, 9) i cross join generate_series(0, 1) k), null)->'price' p) x$$, '20');
+select t.is('20 legs are allowed (7 + 7 + 6 compatible legs on three fixtures)',
+  $$select jsonb_array_length(p->'legs') from (select public.price_builder((
+      select jsonb_agg(t.leg(fx, m, sel, ln)) from (
+        select f.fx, v.m, v.sel, v.ln, row_number() over (partition by f.fx order by v.o) rn, f.cap
+        from (values (t.f(1), 7), (t.f2(), 7), (t.f(5), 6)) f(fx, cap)
+        cross join (values (1, 'total_goals', 'under', 0.5), (2, 'total_goals', 'under', 1.5), (3, 'total_goals', 'under', 2.5), (4, 'total_goals', 'under', 3.5),
+                           (5, 'total_goals', 'under', 4.5), (6, 'double_chance', '1X', null::numeric), (7, 'double_chance', 'X2', null::numeric)) v(o, m, sel, ln)) q where rn <= cap), null)->'price' p) x$$, '20');
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 select t.is('place a single tournament bet: odds, stake and balance 900',
