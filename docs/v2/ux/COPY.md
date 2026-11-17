@@ -788,3 +788,18 @@ Rule: one primary thing per screen, 3 to 4 pieces of information above the fold,
 | Account, signed out | `Sign in with Google to see the shared forecasts and play with friends. All money in the app is virtual. You confirm your age on the next screen.` | two paragraphs |
 | Account, signed in | email; display name (`Loading your profile...` while waiting); Sign out | `Profile: Name (avatar 3)` |
 | Settings > Appearance | group labels `Dark`, `Light`, `Warm`, `Automatic`; new theme blurbs: `Ember` Warm dark, amber accent; `Cocoa` Dark chocolate, soft gold; `Terracotta` Dark clay brown, coral accent; `Sand` Warm light, terracotta accent; `Midnight` Deep navy, soft blue accent | flat list of six |
+
+## C30 — Dense Matches list (Mobile, 17 Nov, owner: "more games on the first page")
+
+Full reasoning: `docs/v2/mobile/DENSITY.md`. Proposed wording, UX to confirm.
+
+| Where | Text |
+| --- | --- |
+| Settings, section | `Match list` |
+| Settings, choices | `Compact`: `One short row per match. Tap the forecast to see both.` / `Comfortable`: `A full card per match with both forecasts.` |
+| Matches (Compact), day header | `Today`, `Tomorrow`, `Sat 21 Nov`, with `7 matches` or `1 match` on the right; unreadable date: `Date to be confirmed` |
+| Matches (Compact), row | time `15:00`; two team names; summary `Home 52%` (the most likely result of the Shared forecast, Draw / Away likewise) with a small bar; no forecast: `No forecast` |
+| Matches (Compact), filter button | shows the chosen filter (`Today`); menu `Today`, `Tomorrow`, `Weekend`, `All leagues`; TalkBack `Show matches for Today` |
+| Matches (Compact), forecast button (TalkBack) | `Show both forecasts` / `Hide forecasts`, state Collapsed / Expanded |
+| Matches (Compact), open row | competition line, `Shared forecast  same for everyone`, `My model  on your phone` (as C27), button `Open match` |
+| Row, TalkBack | `Arsenal v Chelsea, kickoff 15:00, Shared forecast: home win, 52 percent` (draw: `draw, 40 percent`; none: `No forecast yet`) |

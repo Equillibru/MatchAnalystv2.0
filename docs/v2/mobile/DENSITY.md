@@ -1,0 +1,55 @@
+# Matches tab: more games on the first page (17 Nov 2026)
+
+Branch `v2/p1-mobile-dense`. Owner request: the declutter round made each match card clean but tall, so only a few matches fit per screen. Goal: roughly 6 to 8 matches visible on a 6.8-inch phone (Galaxy S22 Ultra) without scrolling, still readable.
+
+## Rows per screen (estimate, not measured on a device)
+
+Assumptions: S22 Ultra at its default FHD+ setting is about 412 x 883 dp. Status bar about 28 dp, bottom tab bar about 80 dp, gesture area about 16 dp, so the app area for the screen is about 755 dp. Default font size. Line heights are the usual 1.2 x text size.
+
+| | Before (card) | After (compact row) |
+| --- | --- | --- |
+| Header + filters | title block 72 + chip row 52 + list padding 8 = 132 dp | one bar 56 dp + sticky day header 36 dp = 92 dp |
+| One match | padding 32 + kickoff 16 + 2 team rows 2 x 28 + Shared forecast 55 + My model 55 + 4 gaps x 12 = 262 dp, plus 14 dp between cards = 276 dp | 64 dp row (8 padding + 2 x 20 dp badge/name lines + 4 gap + 12 slack) + 1 dp divider = 65 dp |
+| Space for matches | 755 - 132 = 623 dp | 755 - 92 = 663 dp |
+| Matches visible | 623 / 276 = **2.3** | 663 / 65 = **10.2**; minus one more day header (36 dp) when the day changes on screen = **about 9** |
+
+On a 360 x 780 dp phone (app area about 656 dp): before 524 / 276 = **1.9**; after (656 - 92) / 65 = **8.7**, about **8**. At 130% font scale or more the forecast moves under the teams (row about 100 dp): about 5 to 6 rows on the S22 Ultra. At 200% rows grow and text wraps to two lines; nothing is clipped.
+
+The goal was 6 to 8; the design gives 8 to 9 on the S22 Ultra at default text, so rows were kept at 64 dp (not squeezed to 48) to stay uncrowded.
+
+## Ideas evaluated and the choice
+
+| Idea | Decision | Why |
+| --- | --- | --- |
+| One compact row per match with a one-line forecast summary | **Done** | The big win: 276 dp became 65 dp. Two short team lines (not one line `Home v Away`) because long names such as "Wolverhampton Wanderers" would otherwise be cut on a 412 dp screen; the time sits on the left, the summary on the right |
+| Summary content: the favourite and its percentage plus a tiny three-segment bar | **Done** | `Home 52%` plus the same stacked bar as the big forecast, 5 dp high. Same green as Shared forecast, so the colour meaning does not change. Tie: Home, then Draw, then Away |
+| Full two forecast rows in an expandable row | **Done** | Tapping the forecast summary (48 dp or more, announced as a button, Expanded / Collapsed) opens the competition, the full Shared forecast, My model and `Open match`. One row open at a time. Tapping the rest of the row opens match detail directly |
+| My model vs Shared forecast distinction kept | **Done** | The summary is the Shared forecast only. My model (blue) is in the expanded row and in match detail, unchanged. No Add button anywhere |
+| Sticky day headers instead of a line per card | **Done** | `Today`, `Tomorrow`, `Sat 21 Nov` with a match count; the day is not repeated in each row, only `15:00` |
+| Competition header per group | **Not done** | A header for each competition costs one 28 dp line per league per day (about half a row each) and mixes the time order. The competition is in the expanded row and in match detail. The filter button already narrows by day. Can be added later if the owner wants it |
+| Hide chips behind one compact filter button | **Done** | The chip row became one pill (`Today`) with a four-item menu in the same bar as the title and the account circle. Saves 52 dp. Comfortable keeps the chips |
+| Collapsing top bar that hides on scroll | **Not done** | The bar is already only 56 dp; hiding it would take the filter out of reach while scrolling and needs scroll-connection code that cannot be tried here. The tournament line scrolls away with the list instead. The `More` row is the last item of the list, so it never takes space on the first screen |
+| `Compact / Comfortable` setting, default Compact | **Done** | Settings > Match list. Applies at once, stored on this phone only (SharedPreferences `ui_density`). Comfortable is exactly the old card list and chips, so the owner can compare |
+| Smaller padding but 48 dp targets | **Done** | Row 64 dp minimum, forecast toggle 64 dp, filter pill and menu items 48 dp, `Open match` 48 dp |
+
+## Layout, accessibility and fonts
+
+- Badges: same fixed square (`TeamBadge`), 20 dp here (28 dp in Comfortable); initials fallback unchanged; no new image host.
+- Rows use `heightIn(min = 64.dp)`, never a fixed height. From font scale 1.3 (or a screen under 340 dp wide) the forecast cell moves under the teams and team names may wrap to two lines (`MatchRowText.stackedForecast`).
+- TalkBack: the match part of a row reads as one button: `Arsenal v Chelsea, kickoff 15:00, Shared forecast: home win, 52 percent`. Next stop is the forecast button (`Show forecasts` with state Collapsed or Expanded), then, when open, the competition, both forecasts (each reads its three numbers) and `Open match`. Day headers are headings, so the heading rotor jumps day to day.
+- Contrast: no new colours or tokens. Text uses `text` and `muted` on `bg` / `card` as before, the favourite uses the accent on `bg`; all pairs are already covered by `ThemeContrastTest`.
+
+## Code
+
+| File | What |
+| --- | --- |
+| `v2/MatchDensity.kt` | pure: `MatchDensity` (default Compact, unknown name falls back), `StringKv` + `MatchDensityPref`, `MatchRowText` (time, `byDay`, `dayLabel`, `favourite`, `favouriteText`, `spoken`, `stackedForecast`) |
+| `ui/redesign/CompactMatchRow.kt` | `CompactMatchRow`, `DayHeader`, `CompactTopBar`, `MatchDensityStore` |
+| `ui/redesign/MatchesScreen.kt` | picks Compact or Comfortable; sticky headers |
+| `ui/settings/DensitySection.kt` | the Settings choice |
+| `ui/redesign/Rd.kt` | `StackedBar` got an optional `barHeight` |
+| `test/.../v2/MatchDensityTest.kt` | 9 tests: default and fallback, persistence through a fake store, grouping by local day (time zones, sort, unreadable dates last), day labels, favourite and ties, spoken sentence, large-text rule, wording |
+
+## Not changed
+
+v1.3 scan code, My model (numbers stay on the phone and are never sent), server calls, image hosts, themes and tokens, match detail.

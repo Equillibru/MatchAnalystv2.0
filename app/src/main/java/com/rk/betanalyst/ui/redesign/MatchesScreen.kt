@@ -15,6 +15,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import com.rk.betanalyst.v2.MatchDensity
+import com.rk.betanalyst.v2.MatchRowText
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -69,7 +74,8 @@ internal fun profileInitials(): String {
     return if (local.isEmpty()) "?" else local.take(2).uppercase()
 }
 
-/** Matches tab: the server matches as cards (redesign Matches.dc.html). */
+/** Matches tab: Compact (default): one short row per match under sticky day headers; Comfortable: the full cards. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MatchesScreen(
     container: AppContainer,
@@ -91,22 +97,35 @@ fun MatchesScreen(
     val filter = chosen?.let { runCatching { MatchFilter.valueOf(it) }.getOrNull() }
         ?: (list?.let { MatchFilters.default(it, today) } ?: MatchFilter.ALL)
     var info by remember { mutableStateOf<InfoKind?>(null) }
+    androidx.compose.runtime.remember { MatchDensityStore.init(context) }
+    val density by MatchDensityStore.id.collectAsState()
+    val compact = density == MatchDensity.COMPACT
+    val stacked = MatchRowText.stackedForecast(LocalDensity.current.fontScale, LocalConfiguration.current.screenWidthDp)
+    var expandedId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        ScreenHeader("Matches", tournamentName?.let { "Tournament: $it" } ?: "No tournament yet") {
-            AvatarButton(profileInitials(), onOpenAccount)
-        }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            MatchFilter.values().forEach { f -> RdChip(f.label, f == filter) { chosen = f.name } }
+        if (compact) {
+            CompactTopBar(filter, onFilter = { chosen = it.name }) { AvatarButton(profileInitials(), onOpenAccount) }
+        } else {
+            ScreenHeader("Matches", tournamentName?.let { "Tournament: $it" } ?: "No tournament yet") {
+                AvatarButton(profileInitials(), onOpenAccount)
+            }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                MatchFilter.values().forEach { f -> RdChip(f.label, f == filter) { chosen = f.name } }
+            }
         }
         LazyColumn(
             Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = if (compact) PaddingValues(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 16.dp)
+            else PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
+            verticalArrangement = if (compact) Arrangement.spacedBy(0.dp) else Arrangement.spacedBy(14.dp),
         ) {
+            if (compact && tournamentName != null) {
+                item(key = "tournament") { Text("Tournament: $tournamentName", color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) }
+            }
             when {
                 !st.signedIn -> item { NoticeCard("Sign in to see the shared forecasts.", "Sign in", onOpenAccount) }
                 st.error != null -> item { NoticeCard(st.error ?: "", "Try again") { refreshTick++ } }
@@ -121,8 +140,21 @@ fun MatchesScreen(
                             )
                         }
                     }
-                    items(shown, key = { it.id }) { f ->
-                        MatchCard(f, st.my, onClick = { onOpenMatch(f.id) }, onInfo = { info = it })
+                    if (compact) {
+                        MatchRowText.byDay(shown).forEach { g ->
+                            stickyHeader(key = "day-${g.date}") { DayHeader(MatchRowText.dayLabel(g.date, today), g.items.size) }
+                            items(g.items, key = { it.id }) { f ->
+                                CompactMatchRow(
+                                    f, st.my, expanded = expandedId == f.id, stacked = stacked,
+                                    onToggle = { expandedId = if (expandedId == f.id) null else f.id },
+                                    onOpen = { onOpenMatch(f.id) }, onInfo = { info = it },
+                                )
+                            }
+                        }
+                    } else {
+                        items(shown, key = { it.id }) { f ->
+                            MatchCard(f, st.my, onClick = { onOpenMatch(f.id) }, onInfo = { info = it })
+                        }
                     }
                 }
             }
@@ -139,7 +171,7 @@ fun MatchesScreen(
 }
 
 @Composable
-private fun LinkRow(text: String, onClick: () -> Unit) {
+internal fun LinkRow(text: String, onClick: () -> Unit) {
     val c = rd()
     Box(
         Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp)).background(c.inner).clickable(onClick = onClick),

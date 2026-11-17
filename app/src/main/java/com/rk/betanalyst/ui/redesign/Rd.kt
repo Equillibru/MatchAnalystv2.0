@@ -124,15 +124,15 @@ fun AvatarButton(initials: String, onClick: () -> Unit) {
 
 /** Three shares of ONE bar: home full, draw 55%, away 30% opacity (mockup). Weights are the probabilities. */
 @Composable
-fun StackedBar(home: Double?, draw: Double?, away: Double?, color: Color, modifier: Modifier = Modifier) {
+fun StackedBar(home: Double?, draw: Double?, away: Double?, color: Color, modifier: Modifier = Modifier, barHeight: androidx.compose.ui.unit.Dp = 8.dp) {
     fun w(p: Double?) = ((p ?: 0.0).coerceIn(0.0, 1.0).toFloat()).coerceAtLeast(0.02f)
     Row(
-        modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+        modifier.fillMaxWidth().height(barHeight).clip(RoundedCornerShape(4.dp)),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Box(Modifier.weight(w(home)).height(8.dp).background(color))
-        Box(Modifier.weight(w(draw)).height(8.dp).background(color).alpha(0.55f))
-        Box(Modifier.weight(w(away)).height(8.dp).background(color).alpha(0.3f))
+        Box(Modifier.weight(w(home)).height(barHeight).background(color))
+        Box(Modifier.weight(w(draw)).height(barHeight).background(color).alpha(0.55f))
+        Box(Modifier.weight(w(away)).height(barHeight).background(color).alpha(0.3f))
     }
 }
 

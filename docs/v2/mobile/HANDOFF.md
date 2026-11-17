@@ -503,3 +503,26 @@ Install over the existing app: newest green "Android build" for this branch.
 5. Matches: cards show kickoff, two teams with badges, Shared forecast and My model only; "More" holds Scan, Scanned picks, Refresh. Open a match: forecast first, "Match result" open, other sections closed, "About these numbers" at the bottom. Add a pick in Goals: the section title shows "1 chosen".
 6. Badges: a team without a crest shows a neat initials circle of the same size as crests.
 7. Send screenshots of anything still crowded or unreadable, in two themes.
+
+
+---
+
+# Phase 1: dense Matches list
+
+17 Nov 2026 · Mobile agent · branch `v2/p1-mobile-dense` (from origin/main 6543375)
+
+## What changed
+
+Matches tab shows one short row per match by default (Compact), under sticky day headers, with one forecast summary per row (`Home 52%` and a thin bar). Tapping the summary opens both forecasts (Shared forecast and My model) inline; tapping the rest of the row opens match detail. The four filter chips became one filter button. Settings > Match list switches between Compact (default) and Comfortable (the previous cards). Estimate: about 2 matches per screen before, about 8 to 9 after on an S22 Ultra; the arithmetic is in `docs/v2/mobile/DENSITY.md`. COPY C30 lists the new wording. No server, engine, scan, image-host or theme-token changes; My model numbers are not sent anywhere.
+
+## Verified, assumed
+
+- Not built or run by this agent: the workspace could not download Gradle (proxy 403), so nothing was compiled locally. Compile and tests rely on the CI run for this branch (assembleDebug + testDebugUnitTest); see the final message for the run id and result.
+- Row heights, rows-per-screen and the look on a real device are estimates from layout arithmetic, never seen on a screen. Dropdown menu colours follow the Material theme and were not checked per theme.
+- `MatchDensityTest` (9 tests) covers the pure logic only; the Compose layout has no UI test.
+
+## Decisions for the owner
+
+1. Is 64 dp per row right, or squeeze to about 56 dp (10 to 11 rows)?
+2. Competition lines: none in Compact (inside the opened row and detail). Add a small header per league if wanted.
+3. Keep Compact as the default?
