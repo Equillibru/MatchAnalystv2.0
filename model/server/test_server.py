@@ -549,6 +549,14 @@ from server import oddsnames  # noqa: E402
 ok("alias: Athletic Club = Athletic Bilbao, Espanyol, Bayern, Troyes, Southampton",
    oddsnames.same("Athletic Club", "Athletic Bilbao") and oddsnames.same("RCD Espanyol de Barcelona", "Espanyol")
    and oddsnames.same("FC Bayern M\u00fcnchen", "Bayern Munich") and oddsnames.same("ES Troyes AC", "Troyes") and oddsnames.same("Southampton FC", "Southampton"))
+ok("alias round 3: Dutch and UEFA names from the live /events listing",
+   all(oddsnames.same(a, b) for a, b in (("Feyenoord", "Feyenoord Rotterdam"), ("Excelsior", "SBV Excelsior"), ("FC Utrecht", "FC Utrecht"), ("SC Cambuur", "SC Cambuur-Leeuwarden"),
+        ("SC Telstar", "Telstar 1963"), ("FC Zwolle", "PEC Zwolle"), ("FC Twente Enschede", "FC Twente '65"), ("Willem II", "Willem II Tilburg"),
+        ("AZ Alkmaar", "AZ"), ("Sparta Rotterdam", "Sparta Rotterdam"), ("Groningen", "FC Groningen"), ("Bod\u00f8/Glimt", "FK Bod\u00f8/Glimt"),
+        ("LASK", "LASK Linz"), ("Como", "Como 1907"), ("AEK Athens", "PAE AEK"), ("Young Boys", "BSC Young Boys"), ("Ferencvaros", "Ferencv\u00e1rosi TC"))))
+ok("alias round 3 never merges different clubs",
+   not any(oddsnames.same(a, b) for a, b in (("Willem II", "AZ Alkmaar"), ("SC Cambuur", "SC Telstar"), ("FC Zwolle", "FC Utrecht"), ("FC Twente Enschede", "FC Groningen"),
+        ("Excelsior", "Sparta Rotterdam"), ("Feyenoord", "PSV"), ("AEK Athens", "Olympiacos"), ("LASK", "Lazio"), ("Como", "Parma"), ("Young Boys", "Boys"))))
 ok("alias groups never merge different clubs", not oddsnames.same("Real Madrid CF", "Real Sociedad") and not oddsnames.same("AS Roma", "Romania")
    and not oddsnames.same("Athletic Club", "Atletico Madrid") and not oddsnames.same("Inter Milan", "AC Milan"))
 ev_ctx = fresh_ctx(full=True)

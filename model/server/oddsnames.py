@@ -31,13 +31,18 @@ GROUPS = [
     ("Lille OSC", "LOSC Lille", "Lille"), ("OGC Nice", "Nice"), ("RC Strasbourg Alsace", "Strasbourg"), ("Stade Brestois 29", "Brest"),
     ("Le Havre AC", "Le Havre"), ("AJ Auxerre", "Auxerre"), ("Angers SCO", "Angers"),
     # Eredivisie, Primeira Liga
-    ("AFC Ajax", "Ajax"), ("PSV", "PSV Eindhoven"), ("Feyenoord Rotterdam", "Feyenoord"), ("FC Twente '65", "FC Twente", "Twente"), ("NEC Nijmegen", "NEC"),
+    ("AFC Ajax", "Ajax"), ("PSV", "PSV Eindhoven"), ("Feyenoord Rotterdam", "Feyenoord"), ("FC Twente '65", "FC Twente", "Twente", "FC Twente Enschede"), ("NEC Nijmegen", "NEC"),
     ("sc Heerenveen", "Heerenveen"), ("Sporting Clube de Portugal", "Sporting CP", "Sporting Lisbon"), ("SL Benfica", "Sport Lisboa e Benfica", "Benfica"),
     ("Vitória SC", "Vitoria Guimaraes", "Vitória Guimarães"), ("SC Braga", "Braga", "Sporting Braga"),
+    ("Excelsior", "SBV Excelsior"), ("SC Cambuur", "SC Cambuur-Leeuwarden", "Cambuur"), ("SC Telstar", "Telstar 1963", "Telstar"),
+    ("PEC Zwolle", "FC Zwolle", "Zwolle"), ("Willem II", "Willem II Tilburg"), ("AZ Alkmaar", "AZ"), ("FC Groningen", "Groningen"),
+    ("Sparta Rotterdam", "Sparta"), ("Go Ahead Eagles", "GA Eagles"),
     # European cups
     ("Club Brugge KV", "Club Brugge"), ("FK Bodø/Glimt", "Bodo/Glimt", "FK Bodo/Glimt"), ("PAE Olympiakos SFP", "Olympiacos", "Olympiakos Piraeus"),
     ("FC København", "FC Copenhagen"), ("FK Qarabağ", "Qarabag"), ("Royale Union Saint-Gilloise", "Union Saint-Gilloise"),
-    ("SK Slavia Praha", "Slavia Prague"), ("FC Barcelona", "Barcelona"), ("Real Madrid CF", "Real Madrid"),
+    ("SK Slavia Praha", "Slavia Prague"),
+    ("LASK", "LASK Linz"), ("AEK Athens", "PAE AEK", "AEK Athens FC"), ("BSC Young Boys", "Young Boys"), ("FK Crvena Zvezda", "Red Star Belgrade"),
+    ("Ferencvárosi TC", "Ferencvaros"), ("FC Red Bull Salzburg", "Red Bull Salzburg"), ("FC Shakhtar Donetsk", "Shakhtar Donetsk"), ("FC Barcelona", "Barcelona"), ("Real Madrid CF", "Real Madrid"),
 ]
 
 _CANON = {}
