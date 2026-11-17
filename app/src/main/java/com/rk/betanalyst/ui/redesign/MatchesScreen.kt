@@ -47,6 +47,9 @@ import com.rk.betanalyst.v2.FixtureWithForecast
 import com.rk.betanalyst.v2.MatchCardText
 import com.rk.betanalyst.v2.MatchFilter
 import com.rk.betanalyst.v2.MatchFilters
+import com.rk.betanalyst.v2.ExpandedStrip
+import com.rk.betanalyst.v2.MatchSort
+import com.rk.betanalyst.v2.MatchSortLogic
 import com.rk.betanalyst.v2.MyModelPhase
 import com.rk.betanalyst.v2.MyModelResult
 import com.rk.betanalyst.v2.MyModelText
@@ -102,10 +105,13 @@ fun MatchesScreen(
     val compact = density == MatchDensity.COMPACT
     val stacked = MatchRowText.stackedForecast(LocalDensity.current.fontScale, LocalConfiguration.current.screenWidthDp)
     var expandedId by rememberSaveable { mutableStateOf<Long?>(null) }
+    androidx.compose.runtime.remember { MatchSortStore.init(context) }
+    val sort by MatchSortStore.sort.collectAsState()
+    val setSort: (MatchSort) -> Unit = { MatchSortStore.set(context, it) }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         if (compact) {
-            CompactTopBar(filter, tournamentName, onFilter = { chosen = it.name }) { AvatarButton(profileInitials(), onOpenAccount) }
+            CompactTopBar(filter, tournamentName, sort, setSort, onFilter = { chosen = it.name }) { AvatarButton(profileInitials(), onOpenAccount) }
         } else {
             ScreenHeader("Matches", tournamentName?.let { "Tournament: $it" } ?: "No tournament yet") {
                 AvatarButton(profileInitials(), onOpenAccount)
@@ -115,6 +121,7 @@ fun MatchesScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 MatchFilter.values().forEach { f -> RdChip(f.label, f == filter) { chosen = f.name } }
+                SortPill(sort, setSort)
             }
         }
         LazyColumn(
@@ -137,20 +144,31 @@ fun MatchesScreen(
                             )
                         }
                     }
-                    if (compact) {
+                    // Sorting only re-orders what is already loaded: no network call, My model numbers stay on the phone.
+                    val ranked = if (sort.isDefault) shown else MatchSortLogic.sort(shown, sort) { id -> ExpandedStrip.myProbs(st.my, id) }
+                    if (compact && !sort.isDefault) {
+                        if (ranked.isNotEmpty()) stickyHeader(key = "sort-header") { SortedHeader(sort, ranked.size) { setSort(MatchSort.DEFAULT) } }
+                        items(ranked, key = { it.id }) { f ->
+                            CompactMatchRow(
+                                f, st.my, expanded = expandedId == f.id, stacked = stacked, sort = sort,
+                                onToggle = { expandedId = if (expandedId == f.id) null else f.id },
+                                onOpen = { onOpenMatch(f.id) }, onInfo = { info = it },
+                            )
+                        }
+                    } else if (compact) {
                         MatchRowText.byDay(shown).forEach { g ->
                             stickyHeader(key = "day-${g.date}") { DayHeader(MatchRowText.dayLabel(g.date, today), g.items.size) }
                             items(g.items, key = { it.id }) { f ->
                                 CompactMatchRow(
-                                    f, st.my, expanded = expandedId == f.id, stacked = stacked,
+                                    f, st.my, expanded = expandedId == f.id, stacked = stacked, sort = MatchSort.DEFAULT,
                                     onToggle = { expandedId = if (expandedId == f.id) null else f.id },
                                     onOpen = { onOpenMatch(f.id) }, onInfo = { info = it },
                                 )
                             }
                         }
                     } else {
-                        items(shown, key = { it.id }) { f ->
-                            MatchCard(f, st.my, onClick = { onOpenMatch(f.id) }, onInfo = { info = it })
+                        items(ranked, key = { it.id }) { f ->
+                            MatchCard(f, st.my, onClick = { onOpenMatch(f.id) }, onInfo = { info = it }, longTime = !sort.isDefault)
                         }
                     }
                 }
@@ -192,14 +210,14 @@ enum class InfoKind { FORECASTS, GAP }
 
 /** One match card: kickoff, two team rows with badges, Shared forecast, My model. Nothing else (gap, odds age, competition: match detail). */
 @Composable
-fun MatchCard(f: FixtureWithForecast, my: MyModelPhase, onClick: () -> Unit, onInfo: (InfoKind) -> Unit) {
+fun MatchCard(f: FixtureWithForecast, my: MyModelPhase, onClick: () -> Unit, onInfo: (InfoKind) -> Unit, longTime: Boolean = false) {
     val c = rd()
     val fc = f.forecast
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.card).clickable(onClick = onClick).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(kickoffShort(f.kickoffAt), color = c.muted, fontSize = 13.sp)
+        Text(if (longTime) kickoffLong(f.kickoffAt) else kickoffShort(f.kickoffAt), color = c.muted, fontSize = 13.sp)
         TeamRow(f.homeName, f.homeImage)
         TeamRow(f.awayName, f.awayImage)
         if (fc == null) {

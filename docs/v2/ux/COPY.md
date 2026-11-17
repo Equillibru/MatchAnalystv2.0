@@ -804,3 +804,20 @@ Full reasoning: `docs/v2/mobile/DENSITY.md`. Proposed wording, UX to confirm.
 | Matches (Compact), open row | competition line, `Shared forecast  same for everyone`, `My model  on your phone` (as C27), button `Open match` |
 | Row, TalkBack | `Arsenal v Chelsea, kickoff 15:00, Shared forecast: Arsenal to win, 52 percent` (draw: `draw, 40 percent`; none: `No forecast yet`) |
 | Matches (Compact), filter menu | first line `Active tournament: Europe` (replaces the `Tournament: Europe` line in the list) |
+
+## C31 — Sort and compact opened row (Mobile, 17 Nov, owner feedback). Proposed wording, UX to confirm.
+
+Reasoning: `docs/v2/mobile/SORTING.md`, `docs/v2/mobile/DENSITY.md` (last section). C27 and C30 wording is unchanged except where noted.
+
+| Where | Text |
+| --- | --- |
+| Sort pill | `Sort` (default); `Sort: Shared`, `Sort: My model` (active) |
+| Sort menu | `Kickoff time (default)`; captions `Shared forecast`, `My model`; choices `Strongest favourite`, `Home win`, `Draw`, `Away win` under each |
+| Sorted list line | `Strongest favourite, My model  ·  12 matches` (also `Home win, Shared` and so on) and button `Kickoff order` (TalkBack `Back to kickoff order`) |
+| Sorted row time | `Sat 21 Nov` over `15:00` (spoken `Sat 21 Nov 15:00`) |
+| Sorted row, no My model number | `My model n/a`; while working `My model loading`, `My model catching up` |
+| Opened row | caption: the competition; column labels `Home`, `Draw`, `Away` once; lines `Shared` and `My model` with three percentages; button `Open match ›`; info icon (TalkBack `About these forecasts`) opens the existing help sheet |
+| Opened row, My model has no numbers | short muted `n/a` (also `loading...`, `catching up`). Short form of C27 `My model does not cover this competition.`, which stays the approved full wording: it is what TalkBack reads, and match detail and the help sheet still show it |
+
+Replaces in C30: opened row `competition line, Shared forecast  same for everyone, My model  on your phone, button Open match`.
+

@@ -533,3 +533,15 @@ Matches tab shows one short row per match by default (Compact), under sticky day
 # Dense list fix: rows without teams
 
 Branch `v2/p1-mobile-dense-fix` (from origin/main ac22b04). Root cause, fix and tests: `docs/v2/mobile/DENSITY.md`, last section. In short: the forecast cell's full-width bar took the whole row, leaving the teams 0 dp; the cell is now a fixed 104 dp without a bar, names the favourite team, and the tournament line moved into the filter menu. COPY C30 row and summary wording updated. Not seen on a device by this agent.
+
+---
+
+# Compact opened row and sorting
+
+Branch `v2/p1-mobile-sort` (from origin/main f4a7ebe). Details: `docs/v2/mobile/SORTING.md`, `docs/v2/mobile/DENSITY.md` (last section), COPY C31.
+
+- Opened row: about 200 dp before (My model not covering) or 238 dp (with My model), about 92 dp now: one strip with `Shared` and `My model` lines, Home / Draw / Away labelled once, `Open match ›` as a text button, tinted square band, light animation.
+- Sort pill next to the filter pill: Kickoff time (default), Shared and My model each with Strongest favourite / Home win / Draw / Away win. Flat list with date and time on each row, sticky `Kickoff order` way back, missing My model numbers at the end with `My model n/a`, ties by kickoff, persists on the phone, no network call, numbers stay on the phone.
+- Verification: no Android SDK here (assembleDebug and tests run only in GitHub Actions); layout never seen on a screen. New tests in `MatchSortTest`.
+- Decisions for the owner: Over 2.5 and Both teams to score are not sortable (the row does not show them); the Sort pill moves to a second bar row while a forecast sort is active on a 412 dp phone (long label); `n/a` as the short My model fallback in the opened row.
+
