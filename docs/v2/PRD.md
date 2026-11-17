@@ -169,3 +169,7 @@ D1 gap wording: "Gap: +4 points" with a help sheet (no "value"/"EDGE"). D2 final
 
 ## Added 17 Nov (14:20): themes
 Selectable colour themes are in scope (replaces D6 "follow the phone"): Pitch (default), Midnight, Graphite, Daylight, Sunrise, Follow phone. Settings > Appearance, stored on the phone only. Contrast 4.5:1 body / 3:1 large, tested; forecasts stay distinguishable by lightness and label, never by hue alone.
+
+---
+## 17 Nov 21:14 — Owner decision: terms wording approved
+The owner approved the interim friends-only terms wording (COPY C28 / C2: age confirmation plus five plain lines of terms, no separate Terms of use / Privacy documents). A lawyer-reviewed version is required before any public release. `app_config.terms_enforced` is switched on by the PM after the owner's own account has passed the terms screen once on a phone.
