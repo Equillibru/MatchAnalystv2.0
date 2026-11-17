@@ -484,7 +484,7 @@ Install over the existing app (no uninstall): newest green "Android build" for b
 
 ## Ran vs read-only
 - Ran on the JVM with the PyPI Kotlin compiler (same method as phase 1 task 5): `DeclutterTest`, `TabNavTest`, `TournamentApiTest` (53 tests, 0 failed) and `ThemeContrastTest` (12, 0 failed, with a 6-line `Context` stand-in). Contrast ratios of all nine palettes were also recomputed in Python.
-- CI (assembleDebug + testDebugUnitTest): see the final report for the run id of the last commit; Compose files compile only there. No Android SDK in this workspace.
+- CI "Android build" (assembleDebug + testDebugUnitTest), run 44147899967 on the code commit: green (4m19s), so the Compose files compile. No Android SDK in this workspace; test counts not read from the report.
 - Read-only: every screen's look (layout, spacing, 200% font, TalkBack order of the new `Show` rows), the share sheet and date picker per theme, back-stack behaviour on a device.
 
 ## Decisions for the owner
