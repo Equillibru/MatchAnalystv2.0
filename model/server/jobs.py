@@ -132,8 +132,8 @@ def upsert_fd(ctx, comp, matches, teams):
             row.update({"home_goals": m["hg"], "away_goals": m["ag"], "result_source": "football_data",
                         "score_basis": "regular_time", "finished_at": now, "result_fetched_at": now})
         if cur is None:
-            h = teams.get_or_create(m["home"]["name"], m["home"]["fd_id"], m["home"]["crest"], national=comp["is_international"])
-            a = teams.get_or_create(m["away"]["name"], m["away"]["fd_id"], m["away"]["crest"], national=comp["is_international"])
+            h = teams.get_or_create(m["home"]["name"], m["home"]["fd_id"], m["home"]["crest"], national=seed.comp_is_national(comp))
+            a = teams.get_or_create(m["away"]["name"], m["away"]["fd_id"], m["away"]["crest"], national=seed.comp_is_national(comp))
             if h["id"] == a["id"]:
                 continue
             full = {"home_goals": None, "away_goals": None, "result_source": None, "score_basis": None,
@@ -186,9 +186,9 @@ def event_fixture(ctx, comp, ev, teams, fixtures, pool):
     if comp.get("football_data_code"):
         ctx.count("events_unmatched")
         return None
-    h = teams.get_or_create(ev["home"], odds_name=ev["home"], national=comp["is_international"])
-    a = teams.get_or_create(ev["away"], odds_name=ev["away"], national=comp["is_international"])
-    if h["id"] == a["id"] or bool(h.get("is_national")) != bool(comp["is_international"]) or bool(a.get("is_national")) != bool(comp["is_international"]):
+    h = teams.get_or_create(ev["home"], odds_name=ev["home"], national=seed.comp_is_national(comp))
+    a = teams.get_or_create(ev["away"], odds_name=ev["away"], national=seed.comp_is_national(comp))
+    if h["id"] == a["id"] or bool(h.get("is_national")) != seed.comp_is_national(comp) or bool(a.get("is_national")) != seed.comp_is_national(comp):
         ctx.count("events_unsafe_teams")
         return None
     f = ctx.store.insert("fixtures", {"odds_api_id": ev["id"], "competition_id": comp["id"], "home_team_id": h["id"],
@@ -494,7 +494,7 @@ def run_forecast(ctx):
         fixtures = [f for f in load_fixtures(ctx, now, now + 14 * DAY) if f["status"] == "scheduled" and f["competition_id"] in comps]
         for f in fixtures:
             comp = comps[f["competition_id"]]
-            if bool(f.get("_hnat")) != bool(comp["is_international"]) or bool(f.get("_anat")) != bool(comp["is_international"]):
+            if bool(f.get("_hnat")) != seed.comp_is_national(comp) or bool(f.get("_anat")) != seed.comp_is_national(comp):
                 ctx.log("fixture %s: team kind does not match competition kind (%s), no forecast" % (f["id"], comp["name"]))
                 ctx.count("forecast_unsafe_teams")
                 continue
@@ -545,11 +545,14 @@ def run_audit(ctx):
     return not findings
 
 
-def run_repair(ctx, refetch_odds=False):
+def run_repair(ctx, refetch_odds=False, plan_only=False):
+    if plan_only:      # writes nothing at all, not even a job_runs row
+        identity.repair(ctx, lambda st: Teams(st, ctx.log), plan_only=True)
+        return True
     run = ctx.store.insert("job_runs", {"job": "repair", "started_at": util.iso(ctx.now())})[0]
     ok, err, rec = True, None, {}
     try:
-        rec = identity.repair(ctx, lambda st: Teams(st, ctx.log), refetch_odds)
+        rec = identity.repair(ctx, lambda st: Teams(st, ctx.log))
         if refetch_odds and ctx.odds is not None and rec["regenerated_for"]:
             comps = {c["id"]: c for c in ctx.store.select("competitions", {})}
             fx = {f["id"]: f for f in ctx.store.select("fixtures", {})}
@@ -568,6 +571,8 @@ def run_repair(ctx, refetch_odds=False):
                         write_market(ctx, f, ev)
         if rec["regenerated_for"]:
             run_forecast(ctx)
+        else:
+            run_forecast(ctx)      # flag fixes may unblock fixtures the kind guard had skipped
     except Exception as e:
         ok, err = False, util.SECRETS.redact("%s: %s" % (type(e).__name__, e))
         ctx.log(traceback.format_exc(limit=3))

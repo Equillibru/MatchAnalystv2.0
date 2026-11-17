@@ -17,11 +17,11 @@ def main(argv):
     what = args[0] if args else "all"
     opts = {a.split("=", 1)[0]: a.split("=", 1)[1] for a in flags if "=" in a}
     flags = {a for a in flags if "=" not in a}
-    if what not in ("ingest", "forecast", "all", "results", "backfill", "audit", "repair") or flags - {"--dry-run", "--full", "--refetch-odds"} or set(opts) - {"--from", "--to", "--confirm"}:
-        print("usage: run.py {ingest|forecast|all|results|backfill|audit|repair} [--dry-run] [--full] [--from=D --to=D] [--confirm=repair] [--refetch-odds]")
+    if what not in ("ingest", "forecast", "all", "results", "backfill", "audit", "repair") or flags - {"--dry-run", "--full", "--refetch-odds", "--plan-only"} or set(opts) - {"--from", "--to", "--confirm"}:
+        print("usage: run.py {ingest|forecast|all|results|backfill|audit|repair} [--dry-run] [--full] [--from=D --to=D] [--confirm=repair] [--plan-only] [--refetch-odds]")
         return 2
-    if what == "repair" and opts.get("--confirm") != "repair":
-        print("repair changes data: add --confirm=repair (run the audit first)")
+    if what == "repair" and opts.get("--confirm") != "repair" and "--plan-only" not in flags:
+        print("repair changes data: add --confirm=repair (run the audit and --plan-only first)")
         return 2
     engine, aliases = seed.load_engine()
     now = util.now_utc
@@ -49,7 +49,7 @@ def main(argv):
     if what == "audit":
         ok = jobs.run_audit(ctx) and ok
     if what == "repair":
-        ok = jobs.run_repair(ctx, "--refetch-odds" in flags)
+        ok = jobs.run_repair(ctx, "--refetch-odds" in flags, "--plan-only" in flags)
     if what == "backfill":
         d_from = opts.get("--from") or "2026-10-06"
         d_to = opts.get("--to") or now().strftime("%Y-%m-%d")

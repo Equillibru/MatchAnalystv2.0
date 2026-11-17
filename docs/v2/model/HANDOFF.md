@@ -1,3 +1,12 @@
+# Model and Data: phase 1, audit fix
+
+17 Nov 2026 · branch `v2/p1-model-auditfix` (from main 699d40f) · see `TEAM_IDENTITY.md` section "Audit fix".
+Done: competitions get a kind from the seed (`league`, `club_cup`, `national`; `seed.comp_kind`), because the database flag `is_international` is true for Champions, Europa and Conference League and caused the 130 false KIND_MISMATCH findings. Audit and repair use the kind. Audit prints every finding with competition, fixture and both teams with ids, adds MULTI_LEAGUE, and gives each mismatch a verdict: WRONG_FLAG (team plays only in one kind of competition, so `is_national` is wrong) or WRONG_POINTER (team plays in both kinds, so the fixture points at the wrong team). Repair is now plan then apply: it prints `PLAN n ...` lines for every row it would change and a summary; `--plan-only` (workflow input `plan_only`) writes nothing, not even a `job_runs` row.
+Expectation: the 5 national-in-club-league cases are most likely clubs flagged national when an Odds API event of a UEFA club cup created them; the plan sets `is_national` false for them. Likely more than 5 flag fixes in the live data (any club created that way), check the plan.
+Ran offline: `test_identity.py` (copy of the live facts: AS Roma/Romania, Lille/Lillestrom, 5 odd fixtures; plan equals exactly 2 names cleared, 2 fixtures re-pointed, 5 flags, derived rows of 2 fixtures; apply changes only those; second plan empty), `test_server.py`, `test_grid_markets.py`. Only read: live data, DELETE permission, the real Odds API event names.
+
+---
+
 # Model and Data: phase 1, team identity fix
 
 17 Nov 2026 · branch `v2/p1-model-teamfix` · see `TEAM_IDENTITY.md`. Root cause: name fuzzy match across kinds (`token_similarity('romania','roma') = 1.0`) stamped `odds_api_name 'Romania'` on the club AS Roma. Fixed (football_data_id first, same kind only, no prefix similarity, no re-pointing), `audit` (read-only) and `repair` (explicit, main only) added.

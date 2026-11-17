@@ -37,6 +37,11 @@ on:
         description: "repair only: type the word repair to confirm (run audit first)"
         required: false
         default: ""
+      plan_only:
+        description: "repair only: print the plan (every row it would change) and write nothing; no confirm needed"
+        required: false
+        default: false
+        type: boolean
       refetch_odds:
         description: "repair only: spend one Odds API call (2 credits) per affected sport to re-read odds"
         required: false
@@ -140,8 +145,8 @@ jobs:
         run: python3 -B -I model/server/run.py audit
 
   repair:
-    # Writes. Main only, and only with confirm = repair.
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'repair' && inputs.confirm == 'repair'
+    # Main only. Writes only with confirm = repair; plan_only prints the plan and writes nothing.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'repair' && (inputs.confirm == 'repair' || inputs.plan_only)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -159,4 +164,5 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           REFETCH: ${{ inputs.refetch_odds && '--refetch-odds' || '' }}
-        run: python3 -B -I model/server/run.py repair --confirm=repair $REFETCH
+          PLAN: ${{ inputs.plan_only && '--plan-only' || '--confirm=repair' }}
+        run: python3 -B -I model/server/run.py repair $PLAN $REFETCH

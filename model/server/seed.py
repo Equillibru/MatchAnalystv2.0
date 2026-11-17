@@ -32,6 +32,24 @@ COMPETITIONS = [
     ("Africa Cup of Nations Qualifiers", "Africa", True, None, None, None, "out", "INT_Q"),
 ]
 RATINGS_CODE = {c[0]: c[7] for c in COMPETITIONS}
+# Competition kind, derived from the list above. 'national' = national-team competitions; 'club_cup' = UEFA club cups
+# (the database column is_international is true for these too, which is why it cannot tell them apart); 'league' = domestic leagues.
+NATIONAL_NAMES = {"UEFA Nations League", "World Cup Qualifiers (Europe)", "Africa Cup of Nations", "Africa Cup of Nations Qualifiers"}
+CLUB_CUP_NAMES = {"UEFA Champions League", "UEFA Europa League", "UEFA Conference League"}
+COMP_KIND = {c[0]: ("national" if c[0] in NATIONAL_NAMES else "club_cup" if c[0] in CLUB_CUP_NAMES else "league") for c in COMPETITIONS}
+
+
+def comp_kind(comp):
+    """'league', 'club_cup' or 'national' for a competitions row (by name; unknown names: national only if flagged
+    international and the name does not look like a UEFA club cup)."""
+    k = COMP_KIND.get(comp.get("name"))
+    if k:
+        return k
+    return "league" if not comp.get("is_international") else ("club_cup" if "UEFA" in (comp.get("name") or "") and "Nations" not in comp.get("name", "") else "national")
+
+
+def comp_is_national(comp):
+    return comp_kind(comp) == "national"
 DEFAULT_PARAMS = {"blend_weight": 0.70, "rho": -0.06, "max_goals": 10, "freshness_hours": 36}
 PARAMS_VERSION = "v1"
 

@@ -114,9 +114,9 @@ ctx_a = jobs.Ctx(st, ctx.now, ctx.fd, ctx.odds, ENGINE, ALIASES, log=ctx.logs.ap
 ctx.logs.clear()
 ok("audit reports problems", jobs.run_audit(ctx_a) is False)
 text = "\n".join(ctx.logs)
-ok("audit flags the kind mismatch on the Nations League fixture", "KIND_MISMATCH(away is club in a international competition)" in text)
+ok("audit flags the kind mismatch on the Nations League fixture", "KIND_MISMATCH(away AS Roma is club in a national competition)" in text and "WRONG_POINTER" in text)
 ok("audit flags AS Roma's odds_api_name 'Romania' as unrelated", "ODDS_NAME_UNRELATED" in text and "'Romania'" in text)
-ok("audit lists every fixture with name, football_data_id, odds name, kind and competition", text.count("fixture ") >= len(st.t["fixtures"]) and "NATIONAL" in text and "club" in text and "(international)" in text)
+ok("audit lists every fixture with name, football_data_id, odds name, kind and competition", text.count("fixture ") >= len(st.t["fixtures"]) and "NATIONAL" in text and "club" in text and "(national)" in text)
 ok("audit is read-only: only select calls were made", all(c[0] == "select" for c in st.calls[before_calls:]))
 ok("audit output contains no secret", "k-fd-123456" not in text and "k-odds-123456" not in text)
 
@@ -142,7 +142,7 @@ st.t["job_runs"] = [r for r in st.t["job_runs"] if r["job"] != "repair"]
 n_t, n_f = len(st.t["teams"]), len(st.t["forecasts"])
 jobs.run_repair(ctx_a)
 rec2 = [r for r in st.t["job_runs"] if r["job"] == "repair"][0]["detail"]
-ok("a second repair changes nothing", not rec2["repointed"] and not rec2["odds_name_cleared"] and rec2["deleted_forecasts"] == 0 and len(st.t["teams"]) == n_t, rec2)
+ok("a second repair changes nothing", not rec2["repointed"] and not rec2["odds_name_cleared"] and rec2["deleted_forecasts"] == 0 and not rec2["flags_set"] and len(st.t["teams"]) == n_t, rec2)
 
 # repair with a fresh odds call: the regenerated forecast uses the market again
 ctx_b = run()
@@ -160,6 +160,123 @@ blend = [f for f in stb.t["forecasts"] if f["fixture_id"] == fb["id"] and f["kin
 ok("repair with --refetch-odds re-reads the odds once and the regenerated blend uses the market again", blend and blend[-1]["basis"] == "blend"
    and any(r["purpose"] == "odds:soccer_uefa_nations_league" for r in stb.t["api_spend_log"][-3:]), blend[-1:] and blend[-1]["basis"])
 
+
+# ---------------------------------------------------------------- a copy of the live facts (17 Nov audit, run 44097578575)
+def live_copy():
+    ctx = run(ingest_twice=False)
+    st = ctx.store
+    for k in ("fixtures", "forecasts", "odds_snapshots", "teams", "bet_legs"):
+        st.t[k] = []
+    cid = {c["name"]: c["id"] for c in st.t["competitions"]}
+    team_rows = [
+        (62, "AS Roma", 100, "Romania", False), (63, "Romania", None, "Romania", True), (64, "Bosnia & Herzegovina", None, "Bosnia & Herzegovina", True),
+        (29, "Lille OSC", 524, "Lillestrom", False), (30, "Brest", 512, "Brest", False), (31, "Juventus FC", 109, "Juventus", False),
+        (40, "Galatasaray", 610, None, True), (41, "Trabzonspor", 998, None, True), (42, "Molde", None, "Molde", True), (43, "Bodo/Glimt", None, "Bodo/Glimt", True),
+        (44, "Club Brugge", 851, None, True), (45, "Fenerbahce", 611, None, False), (46, "Rosenborg", None, "Rosenborg", False), (47, "Anderlecht", 852, None, False),
+        (48, "Real Madrid CF", 86, None, False), (49, "Arsenal FC", 57, None, False), (50, "Lillestrom", None, None, False)]
+    st.t["teams"] = [{"id": i, "name": n, "football_data_id": fd, "odds_api_name": on, "is_national": nat, "crest_url": None} for i, n, fd, on, nat in team_rows]
+    st.t["teams"] = [x for x in st.t["teams"] if x["id"] != 50]          # the real Lillestrom does not exist yet
+    fixtures = [
+        (1, "UEFA Nations League", 64, 62, "n1", None), (2, "Serie A", 62, 31, None, 7001), (3, "Ligue 1", 29, 30, None, 7002),
+        (4, "Eliteserien", 29, 46, "e0", None),                                                     # Lillestrom v Rosenborg stored as Lille
+        (5, "Turkish Super Lig", 40, 45, "t1", None), (6, "Turkish Super Lig", 41, 45, "t2", None),
+        (7, "Eliteserien", 42, 46, "e1", None), (8, "Eliteserien", 46, 43, "e2", None), (9, "Belgian Pro League", 44, 47, "b1", None),
+        (10, "UEFA Champions League", 48, 49, "c1", None), (11, "UEFA Europa League", 40, 45, "u1", None), (12, "UEFA Europa League", 41, 42, "u2", None),
+        (13, "UEFA Conference League", 43, 44, "u3", None), (14, "UEFA Champions League", 29, 48, "c2", None), (15, "UEFA Europa League", 40, 41, "u4", None)]
+    st.t["fixtures"] = [{"id": i, "competition_id": cid[c], "home_team_id": h, "away_team_id": a, "kickoff_at": t(24 + i), "status": "scheduled",
+                         "odds_api_id": oa, "football_data_id": fd} for i, c, h, a, oa, fd in fixtures]
+    for f in st.t["fixtures"]:
+        st.t["forecasts"].append({"id": 1000 + f["id"], "fixture_id": f["id"], "kind": "model"})
+        st.t["odds_snapshots"].append({"id": 2000 + f["id"], "fixture_id": f["id"], "bookmaker": "market"})
+    ctx.store = st
+    ctx.odds = None
+    return ctx
+
+
+def snap(st):
+    return json.loads(json.dumps({k: st.t[k] for k in ("teams", "fixtures", "forecasts", "odds_snapshots")}, sort_keys=True, default=str))
+
+
+cl = live_copy()
+cl.logs.clear()
+before = snap(cl.store)
+jr0 = len(cl.store.t["job_runs"])
+calls0 = len(cl.store.calls)
+found = identity.audit(cl)
+text = "\n".join(cl.logs)
+ok("live copy audit: no false KIND_MISMATCH for clubs in Champions/Europa/Conference League", "fixture 10 " in text and "fixture 14 " in text
+   and not any(("fixture %d (" % i) in "\n".join(found) for i in (10, 14)))
+ok("live copy audit: finds AS Roma 'Romania' and Lille 'Lillestrom'", "ODDS_NAME_UNRELATED: AS Roma" in text and "ODDS_NAME_UNRELATED: Lille OSC" in text)
+mism = [x for x in found if "KIND_MISMATCH" in x and ", club_cup," not in x]
+ok("live copy audit: exactly 6 kind mismatches outside UEFA club cups (1 Nations League club + 5 national in club leagues)", len(mism) == 6, len(mism))
+ok("live copy audit: the 5 national-in-club cases are named with team id and verdict WRONG_FLAG", sum("WRONG_FLAG" in x for x in mism) == 5
+   and all(("team id %d" % i) in "\n".join(mism) for i in (40, 41, 42, 43, 44)))
+ok("live copy audit: prints competition, both teams with ids for each finding", all(("home:" in x and "away:" in x and "team id" in x) for x in mism))
+ok("live copy audit is read-only", all(c[0] == "select" for c in cl.store.calls[calls0:]) and snap(cl.store) == before)
+
+# plan only: prints every row, writes nothing, not even a job_runs row
+cl.logs.clear()
+calls0 = len(cl.store.calls)
+ok("plan-only run succeeds", jobs.run_repair(cl, plan_only=True) is True)
+ptext = "\n".join(cl.logs)
+ok("plan-only writes nothing (select calls only, no job_runs row, tables identical)", all(c[0] == "select" for c in cl.store.calls[calls0:])
+   and snap(cl.store) == before and len(cl.store.t["job_runs"]) == jr0)
+for needle, label in (("PLAN 1 ", "numbered plan lines"), ("clear_odds    team 62 'AS Roma': odds_api_name 'Romania'", "AS Roma Romania cleared"),
+                      ("clear_odds    team 29 'Lille OSC': odds_api_name 'Lillestrom'", "Lille Lillestrom cleared"),
+                      ("PLAN SUMMARY:", "summary"), ("PLAN ONLY: nothing was written", "plan-only banner")):
+    ok("plan output has " + label, needle in ptext)
+plan = identity.plan_repair(cl, jobs.Teams(cl.store), {})
+acts = sorted((a["action"], a.get("team") or a.get("fixture")) for a in plan if a["action"] != "unresolved")
+ok("Lille's odds-created Champions League fixture is reported unresolved, not changed", [(a["team"], a["fixture"]) for a in plan if a["action"] == "unresolved"] == [(29, 14)])
+expected = sorted([("clear_odds_name", 62), ("clear_odds_name", 29), ("repoint_fixture", 1), ("repoint_fixture", 4),
+                   ("set_flag", 40), ("set_flag", 41), ("set_flag", 42), ("set_flag", 43), ("set_flag", 44),
+                   ("delete_derived", 1), ("delete_derived", 4)])
+ok("the plan is exactly: 2 names cleared, 2 fixtures re-pointed, 5 flags set, 2 fixtures' derived rows deleted", acts == expected, acts)
+rp = {a["fixture"]: a for a in plan if a["action"] == "repoint_fixture"}
+ok("fixture 1 goes to national Romania (63), fixture 4 to a new club Lillestrom", rp[1]["to"] == 63 and rp[4]["to"] is None and rp[4]["to_name"] == "Lillestrom" and rp[4]["to_kind"] == "club")
+
+# apply
+rec = identity.repair(cl, jobs.Teams)
+after = snap(cl.store)
+bt = {x["id"]: x for x in before["teams"]}
+at = {x["id"]: x for x in after["teams"]}
+chg_t = sorted(i for i in at if i in bt and at[i] != bt[i])
+new_t = sorted(set(at) - set(bt))
+ok("apply changes only teams 29, 62, 40, 41, 42, 43, 44 and adds one team", chg_t == [29, 40, 41, 42, 43, 44, 62] and len(new_t) == 1, (chg_t, new_t))
+ok("AS Roma stays a club with fd 100 and no odds name; Lille keeps fd 524", at[62]["odds_api_name"] is None and at[62]["football_data_id"] == 100 and at[62]["is_national"] is False
+   and at[29]["odds_api_name"] is None and at[29]["football_data_id"] == 524)
+ok("the five clubs are now clubs", all(at[i]["is_national"] is False for i in (40, 41, 42, 43, 44)))
+ok("the new team is the club Lillestrom with its Odds API name", at[new_t[0]]["name"] == "Lillestrom" and at[new_t[0]]["odds_api_name"] == "Lillestrom" and at[new_t[0]]["is_national"] is False)
+bf = {x["id"]: x for x in before["fixtures"]}
+af = {x["id"]: x for x in after["fixtures"]}
+ok("apply changes only fixtures 1 and 4", sorted(i for i in af if af[i] != bf[i]) == [1, 4])
+ok("fixture 1 is Bosnia & Herzegovina v Romania; fixture 4 is Lillestrom v Rosenborg", (af[1]["home_team_id"], af[1]["away_team_id"]) == (64, 63) and af[4]["home_team_id"] == new_t[0] and af[4]["away_team_id"] == 46)
+ok("only fixtures 1 and 4 lose forecasts and snapshots", sorted({f["fixture_id"] for f in before["forecasts"]} - {f["fixture_id"] for f in after["forecasts"]}) == [1, 4]
+   and sorted({f["fixture_id"] for f in before["odds_snapshots"]} - {f["fixture_id"] for f in after["odds_snapshots"]}) == [1, 4])
+cl.logs.clear()
+ok("audit after the apply has no kind mismatches and no unrelated odds names", not [x for x in identity.audit(cl) if "KIND_MISMATCH" in x or "ODDS_NAME_UNRELATED" in x])
+plan2 = identity.plan_repair(cl, jobs.Teams(cl.store), {})
+ok("second plan is empty (idempotent)", plan2 == [], plan2)
+
+# variant: the Romania national row does not exist yet
+cl2 = live_copy()
+cl2.store.t["teams"] = [x for x in cl2.store.t["teams"] if x["id"] != 63]
+p2 = identity.plan_repair(cl2, jobs.Teams(cl2.store), {})
+r1_ = next(a for a in p2 if a["action"] == "repoint_fixture" and a["fixture"] == 1)
+ok("without a Romania row the plan creates it as a national team", r1_["to"] is None and r1_["to_kind"] == "national" and r1_["to_name"] == "Romania")
+
+# a team with a real double life (plays in a league and a national competition) is re-pointed, not re-flagged
+cl3 = live_copy()
+for f in cl3.store.t["fixtures"]:
+    if f["id"] == 5:
+        f["odds_api_id"] = "t1"
+cl3.store.t["fixtures"].append({"id": 99, "competition_id": next(c["id"] for c in cl3.store.t["competitions"] if c["name"] == "UEFA Nations League"),
+                                "home_team_id": 40, "away_team_id": 64, "kickoff_at": t(5), "status": "scheduled", "odds_api_id": "n9", "football_data_id": None})
+p3 = identity.plan_repair(cl3, jobs.Teams(cl3.store), {"t1": ("Turkey", "Fenerbahce")})
+ok("a team in both club and national competitions is never re-flagged; its fixtures are re-pointed",
+   not [a for a in p3 if a["action"] == "set_flag" and a["team"] == 40]
+   and {a["fixture"] for a in p3 if a["action"] == "repoint_fixture" and a["from"] == 40} == {5}, [a for a in p3 if a["action"] in ("set_flag", "repoint_fixture")])
+
 # CLI guards
 env = {k: v for k, v in os.environ.items() if k not in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "ODDS_API_KEY", "FOOTBALL_DATA_KEY")}
 import subprocess  # noqa: E402
@@ -167,6 +284,8 @@ run_py = os.path.join(HERE, "run.py")
 r1 = subprocess.run([sys.executable, "-B", "-I", run_py, "repair", "--dry-run"], capture_output=True, text=True, env=env)
 ok("repair without --confirm=repair refuses (exit 2)", r1.returncode == 2 and "--confirm=repair" in r1.stdout)
 r2 = subprocess.run([sys.executable, "-B", "-I", run_py, "repair", "--dry-run", "--confirm=repair"], capture_output=True, text=True, env=env)
+r2b = subprocess.run([sys.executable, "-B", "-I", run_py, "repair", "--dry-run", "--plan-only"], capture_output=True, text=True, env=env)
+ok("repair --plan-only needs no confirm and prints the plan", r2b.returncode == 0 and "PLAN SUMMARY" in r2b.stdout, r2b.stdout[-300:] + r2b.stderr[-300:])
 ok("repair with --confirm=repair runs on sample data", r2.returncode == 0, r2.stdout[-300:] + r2.stderr[-300:])
 r3 = subprocess.run([sys.executable, "-B", "-I", run_py, "audit", "--dry-run"], capture_output=True, text=True, env=env)
 ok("audit --dry-run exits 0 on the sample data and lists fixtures", r3.returncode == 0 and "AUDIT:" in r3.stdout and "fixture " in r3.stdout, r3.stdout[-300:])

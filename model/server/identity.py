@@ -38,56 +38,109 @@ def kind(is_national):
     return "national" if is_national else "club"
 
 
+# ------------------------------------------------------------------------------------------------ shared analysis
+import datetime as dt  # noqa: E402
+
+
+class World:
+    """Everything the audit and the repair plan need, read once (select only)."""
+
+    def __init__(self, store, now, since_days=120):
+        self.comps = {c["id"]: c for c in store.select("competitions", {})}
+        self.teams = {t["id"]: t for t in store.select("teams", {"select": "*"})}
+        self.all_fixtures = store.select("fixtures", {"select": "*", "order": "kickoff_at.asc"})
+        cut = util.iso(now - dt.timedelta(days=since_days))
+        self.recent = [f for f in self.all_fixtures if f["kickoff_at"] >= cut]
+        self.appear = {}                       # team id -> list of (fixture, competition)
+        for f in self.all_fixtures:
+            c = self.comps.get(f["competition_id"])
+            for col in ("home_team_id", "away_team_id"):
+                self.appear.setdefault(f[col], []).append((f, c))
+
+    def comp_kind(self, c):
+        return seed.comp_kind(c or {})
+
+    def expects_national(self, c):
+        return self.comp_kind(c) == "national"
+
+    def plays_in(self, team_id):
+        out = {}
+        for f, c in self.appear.get(team_id, []):
+            k = (c or {}).get("name")
+            out[k] = out.get(k, 0) + 1
+        return out
+
+    def desc(self, t):
+        if t is None:
+            return "MISSING"
+        return "%s [team id %s, fd %s, odds '%s', %s]" % (t["name"], t["id"], t.get("football_data_id"), t.get("odds_api_name"),
+                                                           "NATIONAL" if t.get("is_national") else "club")
+
+    def verdict(self, t, c):
+        """For a team whose flag disagrees with the competition: is the FLAG wrong or the fixture's TEAM pointer wrong?"""
+        want = self.expects_national(c)
+        kinds = {self.expects_national(cc) for _, cc in self.appear.get(t["id"], [])}
+        if kinds == {want}:
+            return "WRONG_FLAG: plays only in %s competitions (%s); is_national should be %s" % (
+                "national-team" if want else "club", ", ".join(sorted(self.plays_in(t["id"]))), want)
+        return "WRONG_POINTER: also plays in %s competitions (%s); this fixture points at the wrong team" % (
+            "club" if t.get("is_national") is False or not t.get("is_national") else "national-team",
+            ", ".join("%s x%d" % kv for kv in sorted(self.plays_in(t["id"]).items())))
+
+
 # ------------------------------------------------------------------------------------------------ audit
 def audit(ctx, since_days=120):
-    """Read-only. Logs one line per fixture and a list of findings. -> list of finding strings."""
-    s = ctx.store
-    comps = {c["id"]: c for c in s.select("competitions", {})}
-    teams = {t["id"]: t for t in s.select("teams", {"select": "*"})}
-    now = ctx.now()
-    fixtures = [f for f in s.select("fixtures", {"kickoff_at": "gte." + util.iso(now - __import__("datetime").timedelta(days=since_days)),
-                                                  "order": "kickoff_at.asc", "select": "*"})]
+    """Read-only. Logs every fixture of the last `since_days` and then every real finding with full detail. -> findings."""
+    w = World(ctx.store, ctx.now(), since_days)
     findings, notes = [], []
-
-    def desc(t):
-        return "%s [id %s, fd %s, odds '%s', %s]" % (t["name"], t["id"], t.get("football_data_id"), t.get("odds_api_name"),
-                                                      "NATIONAL" if t.get("is_national") else "club")
     shared = {}
-    for t in teams.values():
+    for t in w.teams.values():
         if t.get("odds_api_name"):
             shared.setdefault(t["odds_api_name"], []).append(t["id"])
     for name, ids in sorted(shared.items()):
         if len(ids) > 1:
-            findings.append("ODDS_NAME_SHARED: odds_api_name '%s' is held by teams %s" % (name, ids))
-    for t in teams.values():
+            findings.append("ODDS_NAME_SHARED: odds_api_name '%s' is held by teams %s" % (name, [w.desc(w.teams[i]) for i in ids]))
+    for t in w.teams.values():
         if t.get("odds_api_name") and not same_name(t["name"], t["odds_api_name"]):
-            findings.append("ODDS_NAME_UNRELATED: team %s has odds_api_name '%s'" % (desc(t), t["odds_api_name"]))
-    tl = sorted(teams.values(), key=lambda x: x["id"])
+            findings.append("ODDS_NAME_UNRELATED: %s has odds_api_name '%s'; plays in: %s" % (
+                w.desc(t), t["odds_api_name"], dict(sorted(w.plays_in(t["id"]).items()))))
+    tl = sorted(w.teams.values(), key=lambda x: x["id"])
     for i, a in enumerate(tl):
         for b in tl[i + 1:]:
             if near_names(a["name"], b["name"]):
                 if bool(a.get("is_national")) != bool(b.get("is_national")):
-                    notes.append("NEAR_NAMES (national v club, kept apart on purpose): %s  ~  %s" % (desc(a), desc(b)))
+                    notes.append("NEAR_NAMES (national v club, kept apart on purpose): %s  ~  %s" % (w.desc(a), w.desc(b)))
                 else:
-                    findings.append("POSSIBLE_DUPLICATE: %s  ~  %s" % (desc(a), desc(b)))
-    for f in fixtures:
-        c = comps.get(f["competition_id"], {})
-        ck = "international" if c.get("is_international") else "club"
-        h, a = teams.get(f["home_team_id"]), teams.get(f["away_team_id"])
+                    findings.append("POSSIBLE_DUPLICATE: %s  ~  %s" % (w.desc(a), w.desc(b)))
+    leagues = {}
+    for tid in w.teams:
+        names = {c["name"] for _, c in w.appear.get(tid, []) if c and w.comp_kind(c) == "league"}
+        if len(names) > 1:
+            leagues[tid] = sorted(names)
+            findings.append("MULTI_LEAGUE: %s plays in %d domestic leagues: %s" % (w.desc(w.teams[tid]), len(names), leagues[tid]))
+    for f in w.recent:
+        c = w.comps.get(f["competition_id"], {})
+        h, a = w.teams.get(f["home_team_id"]), w.teams.get(f["away_team_id"])
+        head = "fixture %s | %s | %s | %s (%s) | home %s | away %s | fd %s odds '%s'" % (
+            f["id"], f["status"], f["kickoff_at"], c.get("name"), w.comp_kind(c), w.desc(h), w.desc(a),
+            f.get("football_data_id"), f.get("odds_api_id"))
         flags = []
         for side, t in (("home", h), ("away", a)):
             if t is None:
                 flags.append("MISSING_TEAM(%s)" % side)
-            elif bool(t.get("is_national")) != bool(c.get("is_international")):
-                flags.append("KIND_MISMATCH(%s is %s in a %s competition)" % (side, kind(t.get("is_national")), ck))
+            elif bool(t.get("is_national")) != w.expects_national(c):
+                flags.append("KIND_MISMATCH(%s %s is %s in a %s competition) -> %s" % (
+                    side, t["name"], "national" if t.get("is_national") else "club", w.comp_kind(c), w.verdict(t, c)))
+            if t is not None and t["id"] in leagues:
+                flags.append("MULTI_LEAGUE(%s %s)" % (side, t["name"]))
         if h and a and h["id"] == a["id"]:
             flags.append("SAME_TEAM")
-        ctx.log("fixture %s | %s | %s | %s (%s) | home %s | away %s | fd %s odds '%s'%s" % (
-            f["id"], f["status"], f["kickoff_at"], c.get("name"), ck, desc(h) if h else None, desc(a) if a else None,
-            f.get("football_data_id"), f.get("odds_api_id"), " | FLAGS: " + "; ".join(flags) if flags else ""))
+        ctx.log(head + (" | FLAGS: " + " ; ".join(flags) if flags else ""))
         for fl in flags:
-            findings.append("fixture %s (%s): %s" % (f["id"], c.get("name"), fl))
-    ctx.log("AUDIT: %d fixtures, %d teams, %d findings, %d notes" % (len(fixtures), len(teams), len(findings), len(notes)))
+            if not fl.startswith("MULTI_LEAGUE"):
+                findings.append("fixture %s (%s, %s, %s): %s\n    home: %s\n    away: %s" % (
+                    f["id"], c.get("name"), w.comp_kind(c), f["kickoff_at"], fl, w.desc(h), w.desc(a)))
+    ctx.log("AUDIT: %d fixtures in the window, %d teams, %d findings, %d notes" % (len(w.recent), len(w.teams), len(findings), len(notes)))
     for x in findings:
         ctx.log("FINDING " + x)
     for x in notes:
@@ -100,91 +153,199 @@ def _has_bets(s, fixture_id):
     return bool(s.select("bet_legs", {"fixture_id": "eq.%s" % fixture_id, "limit": "1", "select": "fixture_id"}))
 
 
-def repair(ctx, teams_cls, refetch_odds=False, since_days=120):
-    """Fix team rows and fixtures, delete and regenerate the affected fixtures' snapshots and forecasts.
-    Never touches a fixture that has bets (reported instead). -> dict record, also stored in job_runs.detail."""
-    import datetime as dt
-    s, now = ctx.store, ctx.now()
-    comps = {c["id"]: c for c in s.select("competitions", {})}
-    teams = teams_cls(s)
-    fixtures = s.select("fixtures", {"kickoff_at": "gte." + util.iso(now - dt.timedelta(days=since_days)), "select": "*"})
-    rec = {"repointed": [], "odds_name_cleared": [], "detached_events": [], "skipped_no_name": [], "skipped_bets": [],
-           "deleted_forecasts": 0, "deleted_snapshots": 0, "regenerated_for": []}
-    # true names from the free events lists, when an Odds API key is available
+def plan_repair(ctx, teams, ev_names):
+    """Pure planning, select only. Returns a list of action dicts, in the order they would be applied. Rules:
+    A. a team with a football_data_id whose odds_api_name is unrelated to its name: clear the name, and re-point its
+       odds-created fixtures (no football_data_id) to the team that name belongs to;
+    B. a fixture whose team flag disagrees with the competition kind: if the team plays only in competitions of the
+       fixture's kind its FLAG is wrong (set is_national); otherwise the fixture's TEAM is wrong (re-point);
+    C. an odds_api_name held by two teams: keep it on the one it matches;
+    D. a football-data fixture whose attached Odds API event has other team names: detach the event;
+    then delete the snapshots and forecasts of every re-pointed or detached fixture (not when it has bets)."""
+    s = ctx.store
+    w = World(s, ctx.now(), 100000)
+    plan, touched, cleared, flagged, repointed = [], {}, set(), set(), set()
+
+    def fx_label(f):
+        c = w.comps.get(f["competition_id"], {})
+        return "fixture %s (%s, %s, %s)" % (f["id"], c.get("name"), w.comp_kind(c), f["kickoff_at"])
+
+    teams.rows = [dict(r) for r in teams.rows]          # planning must not touch the live rows
+
+    def target(name, national):
+        for r in teams.rows:                           # a name that the plan clears no longer identifies its old holder
+            if r["id"] in cleared:
+                r["odds_api_name"] = None
+        t = teams.find(name, odds_name=name, national=national)
+        return ({"id": t["id"], "name": t["name"]} if t else None), name, national
+
+    # A
+    for t in sorted(w.teams.values(), key=lambda x: x["id"]):
+        n = t.get("odds_api_name")
+        if n and t.get("football_data_id") is not None and not same_name(t["name"], n):
+            plan.append({"action": "clear_odds_name", "team": t["id"], "team_name": t["name"], "odds_api_name": n,
+                         "why": "unrelated to the team's name"})
+            cleared.add(t["id"])
+            home_leagues = {c["id"] for f, c in w.appear.get(t["id"], []) if c and w.comp_kind(c) == "league" and f.get("football_data_id") is not None}
+            for f, c in w.appear.get(t["id"], []):
+                if f.get("football_data_id") is None:
+                    col = "home_team_id" if f["home_team_id"] == t["id"] else "away_team_id"
+                    evn = ev_names.get(f.get("odds_api_id"))
+                    if evn:                        # the event names decide
+                        if same_name(t["name"], evn[0 if col == "home_team_id" else 1]):
+                            continue
+                    elif w.comp_kind(c) == "league":
+                        if c["id"] in home_leagues:
+                            continue
+                    elif bool(t.get("is_national")) != w.expects_national(c):
+                        pass                       # a club in a national-team competition (or the reverse) is certainly wrong
+                    else:                          # a cup: cannot tell without the event
+                        plan.append({"action": "unresolved", "fixture": f["id"], "label": fx_label(f), "side": col[:4], "team": t["id"],
+                                     "team_name": t["name"], "why": "odds-created fixture in a cup; re-run with Odds API events to decide"})
+                        continue
+                    to, tname, nat = target(n, w.expects_national(c))
+                    plan.append({"action": "repoint_fixture", "fixture": f["id"], "label": fx_label(f), "side": col[:4], "from": t["id"],
+                                 "from_name": t["name"], "to": to["id"] if to else None, "to_name": tname,
+                                 "to_kind": "national" if nat else "club", "new_team": to is None, "why": "rule A"})
+                    repointed.add((f["id"], col))
+                    touched[f["id"]] = f
+    # B
+    for f in w.all_fixtures:
+        c = w.comps.get(f["competition_id"])
+        if not c:
+            continue
+        for col, idx in (("home_team_id", 0), ("away_team_id", 1)):
+            t = w.teams.get(f[col])
+            if t is None or (f["id"], col) in repointed or bool(t.get("is_national")) == w.expects_national(c):
+                continue
+            want = w.expects_national(c)
+            kinds = {w.expects_national(cc) for _, cc in w.appear.get(t["id"], [])}
+            if kinds == {want}:
+                if t["id"] not in flagged:
+                    plan.append({"action": "set_flag", "team": t["id"], "team_name": t["name"], "is_national_from": bool(t.get("is_national")),
+                                 "is_national_to": want, "plays_in": sorted(w.plays_in(t["id"])), "why": "rule B: plays only in %s competitions" % ("national" if want else "club")})
+                    flagged.add(t["id"])
+                continue
+            ev = ev_names.get(f.get("odds_api_id"))
+            true_name = (ev[idx] if ev else None) or t.get("odds_api_name")
+            if not true_name:
+                plan.append({"action": "unresolved", "fixture": f["id"], "label": fx_label(f), "side": col[:4], "team": t["id"], "team_name": t["name"],
+                             "why": "wrong team but no event or odds name to find the right one"})
+                continue
+            to, tname, nat = target(true_name, want)
+            plan.append({"action": "repoint_fixture", "fixture": f["id"], "label": fx_label(f), "side": col[:4], "from": t["id"], "from_name": t["name"],
+                         "to": to["id"] if to else None, "to_name": tname, "to_kind": "national" if nat else "club", "new_team": to is None,
+                         "why": "rule B: team also plays in %s competitions" % ("club" if want else "national-team")})
+            repointed.add((f["id"], col))
+            touched[f["id"]] = f
+            if t["id"] not in cleared and t.get("odds_api_name") and not same_name(t["name"], t["odds_api_name"]):
+                plan.append({"action": "clear_odds_name", "team": t["id"], "team_name": t["name"], "odds_api_name": t["odds_api_name"], "why": "unrelated"})
+                cleared.add(t["id"])
+    # C
+    held = {}
+    for t in w.teams.values():
+        if t.get("odds_api_name") and t["id"] not in cleared:
+            held.setdefault(t["odds_api_name"], []).append(t)
+    for name, ts in held.items():
+        if len(ts) > 1:
+            good = [t for t in ts if same_name(t["name"], name)] or ts[:1]
+            for t in ts:
+                if t is not good[0]:
+                    plan.append({"action": "clear_odds_name", "team": t["id"], "team_name": t["name"], "odds_api_name": name, "why": "shared with another team"})
+                    cleared.add(t["id"])
+    # D
+    for f in w.all_fixtures:
+        c = w.comps.get(f["competition_id"])
+        ev = ev_names.get(f.get("odds_api_id"))
+        if c and c.get("football_data_code") and ev and f.get("football_data_id") is not None:
+            h, a = w.teams.get(f["home_team_id"]), w.teams.get(f["away_team_id"])
+            if h and a and not (same_name(h["name"], ev[0]) and same_name(a["name"], ev[1])):
+                plan.append({"action": "detach_event", "fixture": f["id"], "label": fx_label(f), "event": f["odds_api_id"], "event_names": list(ev)})
+                touched[f["id"]] = f
+    # deletions for touched fixtures
+    for fid, f in sorted(touched.items()):
+        if _has_bets(s, fid):
+            plan.append({"action": "skip_has_bets", "fixture": fid, "label": fx_label(f)})
+            continue
+        nf = len(s.select("forecasts", {"fixture_id": "eq.%s" % fid, "select": "id"}))
+        ns = len(s.select("odds_snapshots", {"fixture_id": "eq.%s" % fid, "select": "id"}))
+        plan.append({"action": "delete_derived", "fixture": fid, "label": fx_label(f), "forecasts": nf, "snapshots": ns})
+    return plan
+
+
+def format_plan(plan):
+    out = []
+    for i, a in enumerate(plan, 1):
+        k = a["action"]
+        if k == "set_flag":
+            out.append("PLAN %d set_flag      team %s '%s': is_national %s -> %s (%s)  [%s]" % (i, a["team"], a["team_name"], a["is_national_from"], a["is_national_to"], "; ".join(a["plays_in"]), a["why"]))
+        elif k == "clear_odds_name":
+            out.append("PLAN %d clear_odds    team %s '%s': odds_api_name '%s' -> NULL  [%s]" % (i, a["team"], a["team_name"], a["odds_api_name"], a["why"]))
+        elif k == "repoint_fixture":
+            out.append("PLAN %d repoint       %s %s team: %s '%s' -> %s '%s' [%s]%s  [%s]" % (
+                i, a["label"], a["side"], a["from"], a["from_name"], a["to"] if a["to"] else "NEW", a["to_name"], a["to_kind"],
+                " (team row will be created)" if a["new_team"] else "", a["why"]))
+        elif k == "detach_event":
+            out.append("PLAN %d detach_event  %s: Odds API event %s (%s) -> NULL" % (i, a["label"], a["event"], " v ".join(a["event_names"])))
+        elif k == "delete_derived":
+            out.append("PLAN %d delete_derived %s: %d forecasts, %d odds snapshots, then forecasts are regenerated" % (i, a["label"], a["forecasts"], a["snapshots"]))
+        elif k == "skip_has_bets":
+            out.append("PLAN %d SKIP          %s has bet legs: forecasts and snapshots are kept" % (i, a["label"]))
+        elif k == "unresolved":
+            out.append("PLAN %d UNRESOLVED    %s %s team %s '%s': %s (nothing is changed)" % (i, a["label"], a["side"], a["team"], a["team_name"], a["why"]))
+    return out
+
+
+def summarise(plan):
+    c = {}
+    for a in plan:
+        c[a["action"]] = c.get(a["action"], 0) + 1
+    return "PLAN SUMMARY: %s" % (", ".join("%s=%d" % kv for kv in sorted(c.items())) or "nothing to change")
+
+
+def repair(ctx, teams_cls, plan_only=False):
+    """Print the plan; unless plan_only, apply it. -> record dict (also stored in job_runs.detail by the caller)."""
+    s = ctx.store
     ev_names = {}
     if ctx.odds is not None:
-        for sport in sorted({c["odds_api_sport_key"] for c in comps.values() if c.get("odds_api_sport_key")}):
+        comps = s.select("competitions", {})
+        for sport in sorted({c["odds_api_sport_key"] for c in comps if c.get("odds_api_sport_key")}):
             try:
                 for e in ctx.odds.events(sport):
                     ev_names[e["id"]] = (e["home"], e["away"])
             except Exception as e:
                 ctx.log("repair: events %s unavailable: %s" % (sport, e))
-    byid = {t["id"]: t for t in teams.rows}
-    full = {t["id"]: t for t in s.select("teams", {"select": "*"})}
-    affected = set()
-
-    def clear_odds_name(t, why):
-        if t.get("odds_api_name"):
-            rec["odds_name_cleared"].append({"team": t["id"], "name": t["name"], "odds_api_name": t["odds_api_name"], "why": why})
-            s.update("teams", {"id": "eq.%s" % t["id"]}, {"odds_api_name": None})
-            t["odds_api_name"] = None
-            for r in teams.rows:
-                if r["id"] == t["id"]:
-                    r["odds_api_name"] = None
-
-    # 1. fixtures whose team has the wrong kind: re-point to the right team, named by the event or the stored Odds API name
-    for f in fixtures:
-        c = comps.get(f["competition_id"])
-        if not c:
-            continue
-        ev = ev_names.get(f.get("odds_api_id"))
-        for col, idx in (("home_team_id", 0), ("away_team_id", 1)):
-            t = full.get(f[col])
-            if t is None or bool(t.get("is_national")) == bool(c.get("is_international")):
-                continue
-            true_name = (ev[idx] if ev else None) or t.get("odds_api_name")
-            if not true_name:
-                rec["skipped_no_name"].append({"fixture": f["id"], "team": t["id"]})
-                continue
-            new = teams.get_or_create(true_name, odds_name=true_name, national=bool(c.get("is_international")))
-            if new["id"] != f[col]:
-                s.update("fixtures", {"id": "eq.%s" % f["id"]}, {col: new["id"]})
-                rec["repointed"].append({"fixture": f["id"], "side": col[:4], "from": t["id"], "to": new["id"], "name": true_name})
-                f[col] = new["id"]
-                affected.add(f["id"])
-    full = {t["id"]: t for t in s.select("teams", {"select": "*"})}
-    # 2. odds_api_name that does not belong to the team, or is shared: clear it; fixtures of that team are affected
-    by_name = {}
-    for t in full.values():
-        if t.get("odds_api_name"):
-            by_name.setdefault(t["odds_api_name"], []).append(t)
-    for name, ts in by_name.items():
-        good = [t for t in ts if same_name(t["name"], name)]
-        for t in ts:
-            if t not in good or len(good) > 1 and t is not good[0]:
-                clear_odds_name(t, "unrelated" if t not in good else "shared")
-                for f in fixtures:
-                    if t["id"] in (f["home_team_id"], f["away_team_id"]):
-                        affected.add(f["id"])
-    # 3. fixtures of competitions with a football-data code whose attached Odds API event has other names: detach the event
-    for f in fixtures:
-        c = comps.get(f["competition_id"])
-        ev = ev_names.get(f.get("odds_api_id"))
-        if c and c.get("football_data_code") and ev:
-            h, a = full.get(f["home_team_id"]), full.get(f["away_team_id"])
-            if h and a and not (same_name(h["name"], ev[0]) and same_name(a["name"], ev[1])):
-                s.update("fixtures", {"id": "eq.%s" % f["id"]}, {"odds_api_id": None})
-                rec["detached_events"].append({"fixture": f["id"], "event": f["odds_api_id"], "event_names": list(ev)})
-                f["odds_api_id"] = None
-                affected.add(f["id"])
-    # 4. delete the affected fixtures' snapshots and forecasts (not when bets reference them), then regenerate
-    for fid in sorted(affected):
-        if _has_bets(s, fid):
-            rec["skipped_bets"].append(fid)
-            continue
-        rec["deleted_forecasts"] += len(s.delete("forecasts", {"fixture_id": "eq.%s" % fid}))
-        rec["deleted_snapshots"] += len(s.delete("odds_snapshots", {"fixture_id": "eq.%s" % fid}))
-        rec["regenerated_for"].append(fid)
-    rec["affected_fixtures"] = sorted(affected)
-    ctx.log("repair: %s" % {k: (len(v) if isinstance(v, list) else v) for k, v in rec.items()})
+    teams = teams_cls(s)
+    plan = plan_repair(ctx, teams, ev_names)
+    for line in format_plan(plan):
+        ctx.log(line)
+    ctx.log(summarise(plan))
+    rec = {"plan": plan, "applied": not plan_only, "regenerated_for": [], "deleted_forecasts": 0, "deleted_snapshots": 0,
+           "repointed": [a["fixture"] for a in plan if a["action"] == "repoint_fixture"],
+           "odds_name_cleared": [a["team"] for a in plan if a["action"] == "clear_odds_name"],
+           "flags_set": [a["team"] for a in plan if a["action"] == "set_flag"]}
+    if plan_only:
+        ctx.log("PLAN ONLY: nothing was written")
+        return rec
+    w_comps = {c["id"]: c for c in s.select("competitions", {})}
+    for a in plan:                                   # phase 1: flags and cleared names
+        if a["action"] == "set_flag":
+            s.update("teams", {"id": "eq.%s" % a["team"]}, {"is_national": a["is_national_to"]})
+        elif a["action"] == "clear_odds_name":
+            s.update("teams", {"id": "eq.%s" % a["team"]}, {"odds_api_name": None})
+    teams = teams_cls(s)                             # reload so new lookups see phase 1
+    for a in plan:                                   # phase 2: re-point
+        if a["action"] == "repoint_fixture":
+            nat = a["to_kind"] == "national"
+            t = teams.get_or_create(a["to_name"], odds_name=a["to_name"], national=nat)
+            s.update("fixtures", {"id": "eq.%s" % a["fixture"]}, {a["side"] + "_team_id": t["id"]})
+        elif a["action"] == "detach_event":
+            s.update("fixtures", {"id": "eq.%s" % a["fixture"]}, {"odds_api_id": None})
+    for a in plan:                                   # phase 3: derived rows
+        if a["action"] == "delete_derived":
+            rec["deleted_forecasts"] += len(s.delete("forecasts", {"fixture_id": "eq.%s" % a["fixture"]}))
+            rec["deleted_snapshots"] += len(s.delete("odds_snapshots", {"fixture_id": "eq.%s" % a["fixture"]}))
+            rec["regenerated_for"].append(a["fixture"])
+    ctx.log("repair applied: %d forecasts and %d snapshots deleted for %d fixtures" % (
+        rec["deleted_forecasts"], rec["deleted_snapshots"], len(rec["regenerated_for"])))
     return rec
