@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rk.betanalyst.BetAnalystApp
 import com.rk.betanalyst.core.AppContainer
+import com.rk.betanalyst.v2.DeclutterText
 import com.rk.betanalyst.v2.FixtureWithForecast
 import com.rk.betanalyst.v2.MatchCardText
 import com.rk.betanalyst.v2.MatchFilter
@@ -126,7 +127,7 @@ fun MatchesScreen(
                 }
             }
             item {
-                Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                RdMore(DeclutterText.MORE, Modifier.padding(top = 4.dp)) {
                     LinkRow("Scan for new matches", onScan)
                     LinkRow("My scanned picks", onScannedPicks)
                     LinkRow(if (st.loading) "Refreshing..." else "Refresh matches") { refreshTick++ }
@@ -160,51 +161,33 @@ private fun NoticeCard(text: String, action: String, onAction: () -> Unit) {
 
 enum class InfoKind { FORECASTS, GAP }
 
-/** One match card: competition line, two team rows, Shared forecast, My model, optional gap line (mockup). */
+/** One match card: kickoff, two team rows with badges, Shared forecast, My model. Nothing else (gap, odds age, competition: match detail). */
 @Composable
 fun MatchCard(f: FixtureWithForecast, my: MyModelPhase, onClick: () -> Unit, onInfo: (InfoKind) -> Unit) {
     val c = rd()
-    val now = remember { System.currentTimeMillis() }
     val fc = f.forecast
-    val mine = ((my as? MyModelPhase.Ready)?.results?.get(f.id) as? MyModelResult.Ready)?.probs
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.card).clickable(onClick = onClick).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(f.competition, color = c.muted, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
-            Text(kickoffShort(f.kickoffAt), color = c.muted, fontSize = 12.sp)
-        }
-        TeamRow(f.homeName, f.homeImage, null)
-        TeamRow(f.awayName, f.awayImage, MyModelText.staleOddsTag(f.odds, now))
+        Text(kickoffShort(f.kickoffAt), color = c.muted, fontSize = 13.sp)
+        TeamRow(f.homeName, f.homeImage)
+        TeamRow(f.awayName, f.awayImage)
         if (fc == null) {
             Text("No forecast yet.", color = c.muted, fontSize = 14.sp)
         } else {
             ForecastBlock("Shared forecast", "same for everyone", c.green, fc.home, fc.draw, fc.away, big = true) { onInfo(InfoKind.FORECASTS) }
             MyModelBlock(fc, my, f.id, big = false, onInfo = { onInfo(InfoKind.FORECASTS) })
-            val gap = mine?.let { MyModelText.gapLine(fc, it) }
-            if (gap != null) {
-                Row(Modifier.fillMaxWidth().clickable { onInfo(InfoKind.GAP) }, verticalAlignment = Alignment.CenterVertically) {
-                    Text("ⓘ  $gap", color = c.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    Text("What does this mean?", color = c.blue, fontSize = 13.sp)
-                }
-            }
         }
     }
 }
 
 @Composable
-private fun TeamRow(name: String, imageUrl: String?, tag: String?) {
+private fun TeamRow(name: String, imageUrl: String?) {
     val c = rd()
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         TeamBadge(name, imageUrl = imageUrl)
-        Text(name, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
-        if (tag != null) {
-            Text(
-                tag, color = c.muted, fontSize = 12.sp,
-                modifier = Modifier.border(1.dp, c.line, RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
-            )
-        }
+        Text(name, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
     }
 }
 
@@ -221,7 +204,7 @@ fun MyModelBlock(fc: SharedForecast, phase: MyModelPhase, fixtureId: Long, big: 
             MyModelResult.NotCovered -> Text(MyModelText.NOT_COVERED, color = c.muted, fontSize = 13.sp)
             MyModelResult.TeamNotMatched -> Text(MyModelText.TEAM_NOT_MATCHED, color = c.muted, fontSize = 13.sp)
             is MyModelResult.Ready -> ForecastBlock(
-                "My model", if (r.limited) "on your phone · rough" else "on your phone", c.blue,
+                "My model", "on your phone", c.blue,
                 r.probs.home, r.probs.draw, r.probs.away, big = big, onInfo = onInfo,
             )
         }

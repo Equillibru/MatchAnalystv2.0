@@ -2,7 +2,12 @@
 
 package com.rk.betanalyst.ui.redesign
 
+import androidx.activity.compose.BackHandler
+import com.rk.betanalyst.v2.CreateStep
+import com.rk.betanalyst.v2.CreateSteps
 import com.rk.betanalyst.v2.CreateTournamentText
+import com.rk.betanalyst.v2.DeclutterText
+import com.rk.betanalyst.v2.zoneLine
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,7 +78,10 @@ private val formSaver = listSaver<TournamentForm, String>(
 
 private val shortDate = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.ENGLISH)
 
-/** Full-screen create form (FLOWS 4): form, then a review in sentences, then Create. The server decides; nothing is stored here. */
+/**
+ * Create a tournament as four short steps (Name and dates, Competitions, Rules, Review). Sensible defaults are filled in, so a
+ * first-time user types a name and can finish in two to four taps. The server decides; nothing is stored here.
+ */
 @Composable
 fun CreateTournamentScreen(onClose: () -> Unit, onCreated: (id: String) -> Unit) {
     val c = rd()
@@ -82,135 +90,173 @@ fun CreateTournamentScreen(onClose: () -> Unit, onCreated: (id: String) -> Unit)
     val zone = remember { ZoneId.systemDefault() }
     val flow by TournamentFlow.state.collectAsState()
     var form by rememberSaveable(stateSaver = formSaver) { mutableStateOf(TournamentForm.initial(LocalDate.now(zone))) }
-    var review by rememberSaveable { mutableStateOf(false) }
+    var stepIndex by rememberSaveable { mutableStateOf(0) }
+    var seeded by rememberSaveable { mutableStateOf(false) }
     var problems by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var serverError by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf<String?>(null) } // "start" or "end"
     val scroll = rememberScrollState()
+    val step = CreateStep.fromIndex(stepIndex)
 
     LaunchedEffect(Unit) { TournamentFlow.loadCompetitions(context) }
     val comps = flow.competitions
     val names = remember(comps) { comps.orEmpty().associate { it.id to it.name } }
-
-    fun submitReview() {
-        val p = TournamentForms.validate(form, LocalDate.now(zone))
-        problems = p.associate { it.field to it.message }
-        if (p.isEmpty()) { review = true; serverError = null } else scope.launch { scroll.animateScrollTo(0) }
+    // Default: every competition is chosen, so the step needs no taps. Done once; "Clear" is respected afterwards.
+    LaunchedEffect(comps) {
+        if (comps != null && !seeded) {
+            seeded = true
+            if (form.competitionIds.isEmpty()) form = form.copy(competitionIds = comps.map { it.id }.toSet())
+        }
     }
 
+    fun goTo(s: CreateStep) { stepIndex = s.ordinal; serverError = null; scope.launch { scroll.scrollTo(0) } }
+    fun allProblems() = TournamentForms.validate(form, LocalDate.now(zone))
+    fun next() {
+        val p = CreateSteps.problemsFor(step, allProblems())
+        problems = p.associate { it.field to it.message }
+        if (p.isEmpty()) step.next()?.let { goTo(it) }
+    }
+    fun shortcut() {
+        val all = allProblems()
+        problems = all.associate { it.field to it.message }
+        val bad = CreateSteps.firstStepWithProblem(all)
+        goTo(bad ?: CreateStep.REVIEW)
+    }
+    fun back() { val prev = step.previous(); if (prev == null) onClose() else { problems = emptyMap(); goTo(prev) } }
+
+    BackHandler(enabled = step != CreateStep.NAME_DATES) { back() }
+
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        RdFormHeader(if (review) "Check the rules" else "New tournament", "Invite-only  ·  virtual money", onClose = { if (review) review = false else onClose() })
-        if (review) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                RdCard(heading = form.name.trim()) {
-                    TournamentSentences.fromForm(form, names, zone).forEach { Text(it, color = c.text, fontSize = 15.sp) }
+        RdFormHeader("New tournament", CreateSteps.progress(step), onClose = { back() })
+        Column(
+            Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            when (step) {
+                CreateStep.NAME_DATES -> {
+                    RdTextField(form.name, { form = form.copy(name = it.take(TournamentLimits.NAME_MAX + 10)) }, "Tournament name",
+                        supporting = problems["name"], isError = "name" in problems)
+                    RdCard(heading = "Dates") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            RdSecondaryButton("Start  ${shortDate.format(form.startDate)}", onClick = { picking = "start" }, modifier = Modifier.weight(1f))
+                            RdSecondaryButton("End  ${shortDate.format(form.endDate)}", onClick = { picking = "end" }, modifier = Modifier.weight(1f))
+                        }
+                        Text(problems["dates"] ?: "It ends at the end of the last day.", color = if ("dates" in problems) c.text else c.muted, fontSize = 13.sp)
+                    }
                 }
-                Text(CreateTournamentText.RULES_NOTE, color = c.muted, fontSize = 14.sp)
-                Text(CreateTournamentText.VIRTUAL, color = c.muted, fontSize = 14.sp)
-                serverError?.let { Text(it, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                CreateStep.COMPETITIONS -> {
+                    when {
+                        comps == null && flow.competitionsError == null -> Text("Loading competitions...", color = c.muted, fontSize = 15.sp)
+                        comps == null -> {
+                            Text(flow.competitionsError ?: "", color = c.text, fontSize = 15.sp)
+                            RdLink("Retry", onClick = { scope.launch { TournamentFlow.loadCompetitions(context) } })
+                        }
+                        else -> {
+                            val ids = comps.map { it.id }
+                            val intl = comps.filter { it.isInternational }.map { it.id }.toSet()
+                            Text("Which matches can people bet on?", color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("All" to CreateSteps.Preset.ALL, "Clubs" to CreateSteps.Preset.CLUBS, "National teams" to CreateSteps.Preset.NATIONAL).forEach { (label, which) ->
+                                    val set = CreateSteps.preset(ids, intl, which)
+                                    if (set.isNotEmpty()) RdChip(label, form.competitionIds == set, onClick = { form = form.copy(competitionIds = set) })
+                                }
+                            }
+                            Text(problems["competition_ids"] ?: "${form.competitionIds.size} of ${comps.size} chosen",
+                                color = if ("competition_ids" in problems) c.text else c.muted, fontSize = 14.sp)
+                            RdMore("Choose one by one") {
+                                listOf("Club leagues and cups" to comps.filter { !it.isInternational }, "National teams" to comps.filter { it.isInternational }).forEach { (title, list) ->
+                                    if (list.isNotEmpty()) {
+                                        Text(title, color = c.muted, fontSize = 13.sp)
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            list.forEach { comp ->
+                                                val on = comp.id in form.competitionIds
+                                                RdChip(comp.name, on, onClick = { form = form.copy(competitionIds = if (on) form.competitionIds - comp.id else form.competitionIds + comp.id) })
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                CreateStep.RULES -> {
+                    RdCard(heading = if (CreateSteps.isStandard(form)) "Standard rules" else "Your rules") {
+                        CreateSteps.rulesInShort(form).forEach { Text(it, color = c.text, fontSize = 15.sp) }
+                    }
+                    if (problems.isNotEmpty()) Text("Fix the points marked below.", color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    RdMore(DeclutterText.CHANGE_RULES, startOpen = problems.isNotEmpty()) {
+                        RdTextField(form.startingBalance, { form = form.copy(startingBalance = it.take(12)) }, "Starting balance",
+                            keyboard = KeyboardType.Decimal, supporting = problems["starting_balance"] ?: "Virtual money each member starts with", isError = "starting_balance" in problems)
+                        Text("Bet types", color = c.muted, fontSize = 13.sp)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TOURNAMENT_MARKETS.forEach { (key, label) ->
+                                val on = key in form.markets
+                                RdChip(label, on, onClick = { form = form.copy(markets = if (on) form.markets - key else form.markets + key) })
+                            }
+                        }
+                        problems["allowed_markets"]?.let { Text(it, color = c.text, fontSize = 13.sp) }
+                        Text("Minimum stake", color = c.muted, fontSize = 13.sp)
+                        RdCheckRow(!form.staking, CreateTournamentText.NO_RULE) { form = form.copy(staking = false) }
+                        RdCheckRow(form.staking, CreateTournamentText.MIN_SHARE) { form = form.copy(staking = true) }
+                        if (form.staking) {
+                            RdTextField(form.minSharePct, { form = form.copy(minSharePct = it.filter { ch -> ch.isDigit() }.take(3)) }, "Minimum share of balance (%)", keyboard = KeyboardType.Number)
+                            RdTextField(form.threshold, { form = form.copy(threshold = it.take(12)) }, "Rule stops above this balance",
+                                keyboard = KeyboardType.Decimal, supporting = problems["staking_rule"], isError = "staking_rule" in problems)
+                        }
+                        RdTextField(form.oddsCap, { form = form.copy(oddsCap = it.take(8)) }, "Odds limit",
+                            keyboard = KeyboardType.Decimal, supporting = problems["odds_cap"] ?: "One bet pays at most this many times its stake (2 to 500)", isError = "odds_cap" in problems)
+                    }
+                    RdMore(DeclutterText.PRIZES, startOpen = "prizes" in problems) {
+                        Text(CreateTournamentText.PRIZE_HELP, color = c.muted, fontSize = 13.sp)
+                        form.prizes.forEachIndexed { i, title ->
+                            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.padding(top = 18.dp).width(40.dp)) { Text(TournamentSentences.ordinal(i + 1), color = c.muted, fontWeight = FontWeight.Bold) }
+                                RdTextField(title, { v -> form = form.copy(prizes = form.prizes.toMutableList().also { it[i] = v.take(TournamentLimits.PRIZE_TITLE_MAX + 5) }) },
+                                    "Title for ${TournamentSentences.ordinal(i + 1)} place", modifier = Modifier.weight(1f))
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            if (form.prizes.size < TournamentLimits.PRIZES_MAX) RdLink("Add rank", onClick = { form = form.copy(prizes = form.prizes + "") })
+                            if (form.prizes.size > 1) RdLink("Remove last", onClick = { form = form.copy(prizes = form.prizes.dropLast(1)) })
+                        }
+                        problems["prizes"]?.let { Text(it, color = c.text, fontSize = 13.sp) }
+                    }
+                }
+                CreateStep.REVIEW -> {
+                    RdCard(heading = form.name.trim()) {
+                        CreateSteps.reviewHeadline(form, form.competitionIds.size).forEach { Text(it, color = c.text, fontSize = 16.sp) }
+                    }
+                    Text(DeclutterText.RULES_NOTE_SHORT, color = c.muted, fontSize = 14.sp)
+                    RdMore(DeclutterText.ALL_RULES) {
+                        TournamentSentences.fromForm(form, names, zone).forEach { Text(it, color = c.text, fontSize = 14.sp) }
+                        Text(CreateTournamentText.RULES_NOTE, color = c.muted, fontSize = 13.sp)
+                        Text(zoneLine(zone), color = c.muted, fontSize = 13.sp)
+                        Text(CreateTournamentText.VIRTUAL, color = c.muted, fontSize = 13.sp)
+                    }
+                    serverError?.let { Text(it, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                }
             }
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                RdPrimaryButton(if (flow.creating) "Creating..." else "Create tournament", enabled = !flow.creating, onClick = {
+        }
+        // One primary button per screen. The shortcut on the first step is a quiet link, not a second button.
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            when (step) {
+                CreateStep.REVIEW -> RdPrimaryButton(if (flow.creating) "Creating..." else "Create tournament", enabled = !flow.creating, onClick = {
                     scope.launch {
                         when (val r = TournamentFlow.create(context, form, zone)) {
                             is Res.Ok -> onCreated(r.value.id)
                             is Res.Err -> {
-                                if (r.field != null) { problems = mapOf(r.field to r.message); review = false; scroll.animateScrollTo(0) }
+                                if (r.field != null) { problems = mapOf(r.field to r.message); goTo(CreateSteps.stepOfField(r.field)) }
                                 else serverError = r.message
                             }
                         }
                     }
                 })
-                RdSecondaryButton("Back to edit", onClick = { review = false }, modifier = Modifier.fillMaxWidth())
-            }
-        } else {
-            Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text(CreateTournamentText.RULES_NOTE, color = c.muted, fontSize = 14.sp)
-                if (problems.isNotEmpty()) Text("Fix the points marked below.", color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-
-                RdCard(heading = "Name") {
-                    RdTextField(form.name, { form = form.copy(name = it.take(TournamentLimits.NAME_MAX + 10)) }, "Tournament name",
-                        supporting = problems["name"] ?: "${TournamentLimits.NAME_MIN} to ${TournamentLimits.NAME_MAX} characters", isError = "name" in problems)
-                }
-                RdCard(heading = "Dates") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        RdSecondaryButton("Start  ${shortDate.format(form.startDate)}", onClick = { picking = "start" }, modifier = Modifier.weight(1f))
-                        RdSecondaryButton("End  ${shortDate.format(form.endDate)}", onClick = { picking = "end" }, modifier = Modifier.weight(1f))
-                    }
-                    Text(problems["dates"] ?: "Times are in your time zone (${zone.id}). The tournament ends at the end of the last day.",
-                        color = if ("dates" in problems) c.text else c.muted, fontSize = 13.sp)
-                }
-                RdCard(heading = "Competitions") {
-                    when {
-                        comps == null && flow.competitionsError == null -> Text("Loading competitions...", color = c.muted, fontSize = 14.sp)
-                        comps == null -> {
-                            Text(flow.competitionsError ?: "", color = c.text, fontSize = 14.sp)
-                            RdLink("Retry", onClick = { scope.launch { TournamentFlow.loadCompetitions(context) } })
-                        }
-                        else -> {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                RdChip("Select all", form.competitionIds.size == comps.size && comps.isNotEmpty(), onClick = { form = form.copy(competitionIds = comps.map { it.id }.toSet()) })
-                                RdChip("Clear", false, onClick = { form = form.copy(competitionIds = emptySet()) })
-                            }
-                            listOf("Club leagues and cups" to comps.filter { !it.isInternational }, "National teams" to comps.filter { it.isInternational }).forEach { (title, list) ->
-                                if (list.isNotEmpty()) {
-                                    Text(title, color = c.muted, fontSize = 13.sp)
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        list.forEach { comp ->
-                                            val on = comp.id in form.competitionIds
-                                            RdChip(comp.name, on, onClick = { form = form.copy(competitionIds = if (on) form.competitionIds - comp.id else form.competitionIds + comp.id) })
-                                        }
-                                    }
-                                }
-                            }
-                            Text(problems["competition_ids"] ?: "${form.competitionIds.size} of ${comps.size} chosen",
-                                color = if ("competition_ids" in problems) c.text else c.muted, fontSize = 13.sp)
-                        }
-                    }
-                }
-                RdCard(heading = "Starting balance") {
-                    RdTextField(form.startingBalance, { form = form.copy(startingBalance = it.take(12)) }, "Virtual money each member starts with",
-                        keyboard = KeyboardType.Decimal, supporting = problems["starting_balance"] ?: "Above 0, at most 1,000,000", isError = "starting_balance" in problems)
-                }
-                RdCard(heading = "Allowed markets") {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TOURNAMENT_MARKETS.forEach { (key, label) ->
-                            val on = key in form.markets
-                            RdChip(label, on, onClick = { form = form.copy(markets = if (on) form.markets - key else form.markets + key) })
-                        }
-                    }
-                    problems["allowed_markets"]?.let { Text(it, color = c.text, fontSize = 13.sp) }
-                }
-                RdCard(heading = "Staking rule") {
-                    RdCheckRow(!form.staking, CreateTournamentText.NO_RULE) { form = form.copy(staking = false) }
-                    RdCheckRow(form.staking, CreateTournamentText.MIN_SHARE) { form = form.copy(staking = true) }
-                    if (form.staking) {
-                        RdTextField(form.minSharePct, { form = form.copy(minSharePct = it.filter { ch -> ch.isDigit() }.take(3)) }, "Minimum share of balance (%)", keyboard = KeyboardType.Number)
-                        RdTextField(form.threshold, { form = form.copy(threshold = it.take(12)) }, "Threshold: balance above which the rule stops",
-                            keyboard = KeyboardType.Decimal, supporting = problems["staking_rule"], isError = "staking_rule" in problems)
-                    }
-                }
-                RdCard(heading = "Odds limit") {
-                    RdTextField(form.oddsCap, { form = form.copy(oddsCap = it.take(8)) }, "One bet can pay at most this many times its stake",
-                        keyboard = KeyboardType.Decimal, supporting = problems["odds_cap"] ?: "From 2 to 500", isError = "odds_cap" in problems)
-                }
-                RdCard(heading = "Prizes (optional)") {
-                    Text(CreateTournamentText.PRIZE_HELP, color = c.muted, fontSize = 13.sp)
-                    form.prizes.forEachIndexed { i, title ->
-                        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(Modifier.padding(top = 18.dp).width(40.dp)) { Text(TournamentSentences.ordinal(i + 1), color = c.muted, fontWeight = FontWeight.Bold) }
-                            RdTextField(title, { v -> form = form.copy(prizes = form.prizes.toMutableList().also { it[i] = v.take(TournamentLimits.PRIZE_TITLE_MAX + 5) }) },
-                                "Title for ${TournamentSentences.ordinal(i + 1)} place", modifier = Modifier.weight(1f))
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        if (form.prizes.size < TournamentLimits.PRIZES_MAX) RdLink("Add rank", onClick = { form = form.copy(prizes = form.prizes + "") })
-                        if (form.prizes.size > 1) RdLink("Remove last", onClick = { form = form.copy(prizes = form.prizes.dropLast(1)) })
-                    }
-                    problems["prizes"]?.let { Text(it, color = c.text, fontSize = 13.sp) }
+                CreateStep.RULES -> RdPrimaryButton("Review", onClick = { next() })
+                else -> {
+                    RdPrimaryButton("Next", onClick = { next() })
+                    if (step == CreateStep.NAME_DATES) RdLink(DeclutterText.SHORTCUT, onClick = { shortcut() })
                 }
             }
-            Box(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) { RdPrimaryButton("Review", onClick = { submitReview() }) }
         }
     }
 

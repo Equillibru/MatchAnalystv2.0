@@ -1,5 +1,6 @@
 package com.rk.betanalyst.ui.redesign
 
+import com.rk.betanalyst.v2.DeclutterText
 import com.rk.betanalyst.v2.TermsText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -53,9 +54,11 @@ fun TermsScreen() {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(TermsText.HEADING, color = c.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-            Text(TermsText.STATEMENT, color = c.muted, fontSize = 16.sp)
-            Text("The terms in short", color = c.text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            TermsText.POINTS.forEach { Text("•  $it", color = c.muted, fontSize = 15.sp) }
+            Text(DeclutterText.TERMS_SHORT, color = c.text, fontSize = 17.sp)
+            RdMore(DeclutterText.TERMS_READ) {
+                Text(TermsText.STATEMENT, color = c.muted, fontSize = 15.sp)
+                TermsText.POINTS.forEach { Text("•  $it", color = c.muted, fontSize = 15.sp) }
+            }
         }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(c.bg).padding(start = 28.dp, end = 28.dp, bottom = 36.dp, top = 8.dp),

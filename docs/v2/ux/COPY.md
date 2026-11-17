@@ -760,3 +760,31 @@ Boxes: `I am 18 or older.` and `I accept the terms below.` Line: C2 "Bet Analyst
 | Void, done | `Bet voided. {name}'s stake was returned. All members can see the correction.` |
 | Void, creator only | `Only the creator of this tournament can void a bet.` |
 | Void, wrong state | `This bet cannot be voided. Only bets that are won or lost can be.` |
+
+## C29 — Declutter wording (Mobile, 17 Nov, owner feedback "too crowded")
+
+Rule: one primary thing per screen, 3 to 4 pieces of information above the fold, the rest behind a "Show" row. Shorter sentences replace paragraphs; no jargon. Full before/after list per screen: `docs/v2/mobile/DECLUTTER.md`. Old lines stay valid where they appear under "Show".
+
+| Where | New text | Replaces / moves |
+| --- | --- | --- |
+| Create, header subtitle | `Step 2 of 4  ·  Competitions` (steps: Name and dates, Competitions, Rules, Review) | `Invite-only  ·  virtual money` |
+| Create, step 1, dates note | `It ends at the end of the last day.` | long time-zone sentence (now only under All the rules) |
+| Create, step 1, quiet link | `Use the standard setup` | new |
+| Create, step 2 question | `Which matches can people bet on?`; choices `All`, `Clubs`, `National teams`; count `12 of 12 chosen`; row `Choose one by one` | the full chip wall |
+| Create, step 3 card | `Standard rules` (or `Your rules` after a change): `Everyone starts with 100 of virtual money.` / `All 4 bet types are allowed.` / `Members choose any stake up to their balance.` / `One bet can pay at most 500 times its stake.` Rows: `Change the rules`, `Prizes (optional)` | seven cards on one screen |
+| Create, step 3, field labels | `Starting balance`, `Bet types`, `Minimum stake`, `Odds limit` (help: `One bet pays at most this many times its stake (2 to 500)`), `Rule stops above this balance` | `Threshold: balance above which the rule stops`, `One bet can pay at most this many times its stake` |
+| Create, review | heading = tournament name; three lines `Runs from 20 Nov to 20 Dec.` / `12 competitions.` / `Everyone starts with 100 of virtual money.`; `Rules cannot be changed after you create the tournament.`; row `All the rules` (full C12 sentences, the C12 "nobody can change them, including you" line, time zone, "Virtual money only.") | the full list and two notes shown at once |
+| Create, buttons | `Next`, `Review`, `Create tournament` (one primary per step) | `Review`, `Back to edit` |
+| Terms, top | `Bet Analyst is a game. All money in it is virtual and cannot be exchanged for anything real. The app does not place bets with any bookmaker.` Row `Read the terms` opens the C1 statement and the five points | C1 statement and the five points shown at once |
+| Join, before Find | C14 intro; after Find the intro is hidden | intro stayed on screen |
+| Join, preview | `Created by {name}  ·  {n} members`, `You start with 1,000 of virtual money.` (or `You are already in {name}.`); row `See the rules` opens the C12 sentences and `These rules cannot change.` | rules list always open |
+| Tournament card (server) | name; `{n} members  ·  Open` (members only when the server sends the count); the code; row `Details` (ends date, your balance, Copy code, Share link, New code, Stop this code, creator tools). No code yet: `No invite code yet.` | all of that open on the card |
+| Tournaments, buttons | `Create a tournament` (primary), link `Join with a code`; empty state `No tournaments yet. Create one, or join a friend's with their code.` | two equal buttons and a longer sentence |
+| This-phone tournament card | name, balance, `Active`; `Details` opens goal, progress, rules, `Make active`, `Edit` | goal, percent, bar, rules, edit icon and two buttons always shown |
+| Tournament home (this phone) | balance and goal card; row `Rules` (then `Edit the rules`) | standing row and the "Placeholder" paragraph removed |
+| Match card | kickoff; two teams with badges; `Shared forecast  same for everyone`; `My model  on your phone` | competition line, `Odds 7 h old` tag, gap line "What does this mean?", "rough" sub-label (all moved to match detail) |
+| Matches, links | row `More` opens `Scan for new matches`, `My scanned picks`, `Refresh matches` | three always-visible buttons |
+| Match detail | headline card (both forecasts + `Bets are priced from the shared forecast.`); heading `Bet on this match`; sections `Match result` (open), `Double chance`, `Goals`, `Both teams to score` (with `· 1 chosen` when picks are inside); row `About these numbers` (odds age, odds-old tag, `Learned from 120 matches.`, `Limited data here. Treat as rough.`, gap line, `You cannot bet on My model.`) | forecast card + 8 market rows + My model card with 4 lines all open; the "67% / 33%" under each market row removed (still spoken by TalkBack) |
+| Account, signed out | `Sign in with Google to see the shared forecasts and play with friends. All money in the app is virtual. You confirm your age on the next screen.` | two paragraphs |
+| Account, signed in | email; display name (`Loading your profile...` while waiting); Sign out | `Profile: Name (avatar 3)` |
+| Settings > Appearance | group labels `Dark`, `Light`, `Warm`, `Automatic`; new theme blurbs: `Ember` Warm dark, amber accent; `Cocoa` Dark chocolate, soft gold; `Terracotta` Dark clay brown, coral accent; `Sand` Warm light, terracotta accent; `Midnight` Deep navy, soft blue accent | flat list of six |
