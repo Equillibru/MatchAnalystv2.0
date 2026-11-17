@@ -85,16 +85,40 @@ object MatchRowText {
         return Favourite(best.first, (best.second!! * 100).roundToInt())
     }
 
+    /** The favourite named for people: the team's name, or "Draw". Null when there is no forecast. */
+    fun favouriteName(fc: SharedForecast?, home: String, away: String): String? = when (favourite(fc)?.label) {
+        "Home" -> home
+        "Away" -> away
+        "Draw" -> "Draw"
+        else -> null
+    }
+
+    /** Everything one compact row prints. Time, home and away are always present, so a row can never be only a forecast. */
+    data class RowTexts(val time: String, val home: String, val away: String, val favouriteName: String?, val percent: String?)
+
+    fun rowTexts(f: FixtureWithForecast, zone: ZoneId = ZoneId.systemDefault()): RowTexts {
+        val fav = favourite(f.forecast)
+        return RowTexts(time(f.kickoffAt, zone), f.homeName, f.awayName, favouriteName(f.forecast, f.homeName, f.awayName), fav?.let { "${it.percent}%" })
+    }
+
+    /** Width rules (dp): the forecast cell is fixed, the team column gets the rest and must keep at least [MIN_TEAM_DP]. */
+    const val FORECAST_CELL_DP = 104
+    const val TIME_DP = 44
+    const val MIN_TEAM_DP = 100
+    fun teamColumnDp(screenDp: Int, stacked: Boolean): Int =
+        screenDp - 24 /* list padding */ - 16 /* row padding */ - TIME_DP - 10 - (if (stacked) 0 else FORECAST_CELL_DP)
+
     /** "Home 52%". */
     fun favouriteText(fc: SharedForecast?): String = favourite(fc)?.let { "${it.label} ${it.percent}%" } ?: NO_FORECAST
 
     /** One sentence for TalkBack for the match part of a row (kickoff, teams, the summary). */
     fun spoken(f: FixtureWithForecast, time: String): String {
         val fav = favourite(f.forecast)
-        val sum = when (fav?.label) {
-            null -> "No forecast yet"
-            "Draw" -> "Shared forecast: draw, ${fav.percent} percent"
-            else -> "Shared forecast: ${fav.label.lowercase()} win, ${fav.percent} percent"
+        val name = favouriteName(f.forecast, f.homeName, f.awayName)
+        val sum = when {
+            fav == null || name == null -> "No forecast yet"
+            fav.label == "Draw" -> "Shared forecast: draw, ${fav.percent} percent"
+            else -> "Shared forecast: $name to win, ${fav.percent} percent"
         }
         return Speak.join("${f.homeName} v ${f.awayName}", "kickoff $time", sum)
     }

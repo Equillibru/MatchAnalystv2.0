@@ -78,7 +78,7 @@ class MatchDensityTest {
 
     @Test fun spokenRowSentence() {
         assertEquals(
-            "Arsenal v Chelsea, kickoff 15:00, Shared forecast: home win, 52 percent",
+            "Arsenal v Chelsea, kickoff 15:00, Shared forecast: Arsenal to win, 52 percent",
             MatchRowText.spoken(fx(1, "x", sf(0.52, 0.26, 0.22)), "15:00"),
         )
         assertEquals(true, MatchRowText.spoken(fx(1, "x", sf(0.3, 0.4, 0.3)), "15:00").endsWith("draw, 40 percent"))
@@ -102,5 +102,24 @@ class MatchDensityTest {
             assertTrue(s, s.length <= 160)
             listOf("value", "edge", "tail mass", "blend", "kind").forEach { w -> assertFalse("$s / $w", s.lowercase().split(Regex("\\W+")).contains(w)) }
         }
+    }
+
+    @Test fun rowAlwaysCarriesTimeAndBothTeams() {
+        listOf(null, sf(0.5, 0.3, 0.2), sf(0.2, 0.3, 0.5), sf(0.3, 0.4, 0.3), sf(null, null, null)).forEach { fc ->
+            val t = MatchRowText.rowTexts(fx(1, "2026-11-18T15:00:00+00:00", fc), utc)
+            assertEquals("15:00", t.time); assertEquals("Arsenal", t.home); assertEquals("Chelsea", t.away)
+            assertTrue(MatchRowText.spoken(fx(1, "2026-11-18T15:00:00+00:00", fc), t.time).startsWith("Arsenal v Chelsea, kickoff 15:00"))
+        }
+        val t = MatchRowText.rowTexts(fx(1, "2026-11-18T15:00:00+00:00", sf(0.2, 0.3, 0.5)), utc)
+        assertEquals("Chelsea", t.favouriteName); assertEquals("50%", t.percent)
+        assertEquals("Draw", MatchRowText.rowTexts(fx(1, "x", sf(0.3, 0.4, 0.3)), utc).favouriteName)
+        assertNull(MatchRowText.rowTexts(fx(1, "x", null), utc).percent)
+    }
+
+    @Test fun teamColumnKeepsRoomOnNarrowPhones() {
+        listOf(360, 392, 412, 450).forEach { w ->
+            assertTrue("$w", MatchRowText.teamColumnDp(w, false) >= MatchRowText.MIN_TEAM_DP)
+        }
+        assertTrue(MatchRowText.teamColumnDp(320, true) >= MatchRowText.MIN_TEAM_DP)
     }
 }

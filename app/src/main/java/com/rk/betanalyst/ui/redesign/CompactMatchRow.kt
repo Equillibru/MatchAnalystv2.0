@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
@@ -102,7 +103,7 @@ fun CompactMatchRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(time, color = c.muted, fontSize = 13.sp, maxLines = 1, modifier = Modifier.widthIn(min = 40.dp))
+                Text(time, color = c.muted, fontSize = 13.sp, maxLines = 1, modifier = Modifier.widthIn(min = MatchRowText.TIME_DP.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     CompactTeam(f.homeName, f.homeImage, stacked)
                     CompactTeam(f.awayName, f.awayImage, stacked)
@@ -150,27 +151,29 @@ private fun ForecastCell(f: FixtureWithForecast, expanded: Boolean, onToggle: ()
         Text(MatchRowText.NO_FORECAST, color = c.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp))
         return
     }
+    val txt = MatchRowText.rowTexts(f)
     Column(
-        Modifier.widthIn(min = 96.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onToggle)
+        // Fixed width: a cell that can grow (a full-width bar did) takes the whole row and leaves the teams no room.
+        Modifier.width(MatchRowText.FORECAST_CELL_DP.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onToggle)
             .semantics(mergeDescendants = true) {
                 contentDescription = if (expanded) MatchRowText.HIDE_BOTH else MatchRowText.SHOW_BOTH
                 role = Role.Button
                 stateDescription = if (expanded) "Expanded" else "Collapsed"
             }
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.Center,
     ) {
+        Text(txt.favouriteName ?: "", color = c.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(MatchRowText.favouriteText(fc), color = c.green, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(txt.percent ?: "", color = c.green, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             Text(if (expanded) "▴" else "▾", color = c.muted, fontSize = 12.sp)
         }
-        Box(Modifier.padding(top = 5.dp)) { StackedBar(fc.home, fc.draw, fc.away, c.green, barHeight = 5.dp) }
     }
 }
 
 /** Compact header: title, one filter button (menu of the four filters), account circle. Replaces the chip row. */
 @Composable
-fun CompactTopBar(filter: MatchFilter, onFilter: (MatchFilter) -> Unit, avatar: @Composable () -> Unit) {
+fun CompactTopBar(filter: MatchFilter, tournamentName: String?, onFilter: (MatchFilter) -> Unit, avatar: @Composable () -> Unit) {
     val c = rd()
     var open by remember { mutableStateOf(false) }
     Row(
@@ -194,6 +197,9 @@ fun CompactTopBar(filter: MatchFilter, onFilter: (MatchFilter) -> Unit, avatar: 
                 Text("▾", color = c.muted, fontSize = 12.sp)
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                if (tournamentName != null) {
+                    Text("Active tournament: $tournamentName", color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                }
                 MatchFilter.values().forEach { f ->
                     DropdownMenuItem(
                         text = { Text(f.label, fontWeight = if (f == filter) FontWeight.Bold else FontWeight.Normal) },

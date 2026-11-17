@@ -105,7 +105,7 @@ fun MatchesScreen(
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         if (compact) {
-            CompactTopBar(filter, onFilter = { chosen = it.name }) { AvatarButton(profileInitials(), onOpenAccount) }
+            CompactTopBar(filter, tournamentName, onFilter = { chosen = it.name }) { AvatarButton(profileInitials(), onOpenAccount) }
         } else {
             ScreenHeader("Matches", tournamentName?.let { "Tournament: $it" } ?: "No tournament yet") {
                 AvatarButton(profileInitials(), onOpenAccount)
@@ -123,9 +123,6 @@ fun MatchesScreen(
             else PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
             verticalArrangement = if (compact) Arrangement.spacedBy(0.dp) else Arrangement.spacedBy(14.dp),
         ) {
-            if (compact && tournamentName != null) {
-                item(key = "tournament") { Text("Tournament: $tournamentName", color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) }
-            }
             when {
                 !st.signedIn -> item { NoticeCard("Sign in to see the shared forecasts.", "Sign in", onOpenAccount) }
                 st.error != null -> item { NoticeCard(st.error ?: "", "Try again") { refreshTick++ } }
