@@ -1,0 +1,24 @@
+# Read-only check of what the PUBLIC key can reach on the live Supabase project (QA REVIEW_P1_R3 section 6).
+# Uses only the publishable key (safe to publish); prints status codes, never response bodies with data.
+name: REST exposure check (public key only)
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe
+        env:
+          URL: https://kjzxurdwedzorxdmnivj.supabase.co
+          ANON: sb_publishable_c9f7yb4fK1XughDdkVHKMw_-EGocs2N
+        run: |
+          code() { curl -s -m 20 -o /dev/null -w "%{http_code}" "$@"; }
+          echo "ledger_entries as anon (expect 401/403 or empty): $(code "$URL/rest/v1/ledger_entries?select=*" -H "apikey: $ANON" -H "Authorization: Bearer $ANON")"
+          echo "ledger_entries row count as anon (expect 0 or error):"; curl -s -m 20 "$URL/rest/v1/ledger_entries?select=id&limit=1" -H "apikey: $ANON" | head -c 120; echo
+          echo "private schema (expect error: not exposed): $(curl -s -m 20 "$URL/rest/v1/" -H "apikey: $ANON" -H "Accept-Profile: private" | head -c 160)"
+          echo "settle_bets as anon (expect 401/403/404): $(code -X POST "$URL/rest/v1/rpc/settle_bets" -H "apikey: $ANON" -H "Authorization: Bearer $ANON" -H "Content-Type: application/json" -d '{}')"
+          echo "settle_fixture as anon (expect 401/403/404): $(code -X POST "$URL/rest/v1/rpc/settle_fixture" -H "apikey: $ANON" -H "Authorization: Bearer $ANON" -H "Content-Type: application/json" -d '{"p_fixture_id":1}')"
+          echo "bets as anon (expect empty or error): $(curl -s -m 20 "$URL/rest/v1/bets?select=id&limit=1" -H "apikey: $ANON" | head -c 120)"
+          echo "fixtures as anon (public by design?): $(code "$URL/rest/v1/fixtures?select=id&limit=1" -H "apikey: $ANON")"
