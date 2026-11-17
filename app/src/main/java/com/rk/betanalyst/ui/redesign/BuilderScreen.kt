@@ -43,6 +43,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rk.betanalyst.core.AppContainer
+import com.rk.betanalyst.v2.OddsText
 import com.rk.betanalyst.v2.BetErrors
 import com.rk.betanalyst.v2.BetFlow
 import com.rk.betanalyst.v2.PriceState
@@ -156,7 +157,11 @@ fun BuilderScreen(container: AppContainer, onClose: () -> Unit, onViewBets: () -
                         Text(l.title, color = c.text, fontWeight = FontWeight.SemiBold)
                         Text("${l.matchLabel}  ·  ${kickoffShort(l.kickoffIso)}", color = c.muted, fontSize = 13.sp)
                     }
-                    Text(shown?.let { BetErrors.odds(it) } ?: "", color = c.text, fontWeight = FontWeight.Bold)
+                    Column(horizontalAlignment = Alignment.End) {
+                        // The server's price once it has priced the bet; until then the quote the leg was added at.
+                        Text(shown?.let { BetErrors.odds(it) } ?: OddsText.legQuote(l.odds).orEmpty(), color = c.text, fontWeight = FontWeight.Bold)
+                        if (shown == null && OddsText.legQuote(l.odds) != null) Text("Quote", color = c.muted, fontSize = 11.sp)
+                    }
                     Box(
                         Modifier.size(44.dp).clickable { ServerBetStore.remove(l.key) }.semantics { contentDescription = "Remove ${l.title}" },
                         contentAlignment = Alignment.Center,
@@ -166,15 +171,19 @@ fun BuilderScreen(container: AppContainer, onClose: () -> Unit, onViewBets: () -
             // The server's price
             if (legs.isNotEmpty()) {
                 when (val p = st.price) {
-                    is PriceState.Loading, is PriceState.Idle -> Text("Pricing…", color = c.muted, fontSize = 14.sp)
+                    is PriceState.Loading, is PriceState.Idle -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Pricing…", color = c.muted, fontSize = 14.sp)
+                        CombinedQuote(legs)
+                    }
                     is PriceState.Failed -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        CombinedQuote(legs)
                         Text(p.message, color = c.text, fontSize = 14.sp)
                         if (p.canRetry) Text("Retry", color = c.green, fontWeight = FontWeight.Bold,
                             modifier = Modifier.height(44.dp).clickable { scope.launch { BetFlow.reprice(context, legs) } }.padding(top = 12.dp))
                     }
                     is PriceState.Ready -> {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Odds", color = c.muted, fontSize = 13.sp)
+                            Text(if (legs.size > 1) "Combined odds" else "Odds", color = c.muted, fontSize = 13.sp)
                             Text(BetErrors.odds(p.price.odds), color = c.text, fontWeight = FontWeight.Bold)
                         }
                         if (p.price.capped) {
@@ -295,4 +304,15 @@ private fun Segment(text: String, on: Boolean, modifier: Modifier, onClick: () -
         modifier.height(48.dp).clip(RoundedCornerShape(18.dp)).background(if (on) c.green else Color.Transparent).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Text(text, color = if (on) c.onGreen else c.muted, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 1) }
+}
+
+/** Before the server has priced the bet: the quotes multiplied, when every leg is in a different match and has a quote. */
+@Composable
+private fun CombinedQuote(legs: List<com.rk.betanalyst.v2.ServerLeg>) {
+    val c = rd()
+    val p = OddsText.combinedPreview(legs) ?: return
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Quotes multiplied", color = c.muted, fontSize = 13.sp)
+        Text(BetErrors.odds(p), color = c.text, fontWeight = FontWeight.Bold)
+    }
 }

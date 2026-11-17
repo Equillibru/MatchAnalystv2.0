@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,7 +58,7 @@ import com.rk.betanalyst.v2.MatchSortLogic
 import com.rk.betanalyst.v2.MatchSortPref
 import com.rk.betanalyst.v2.MyCells
 import com.rk.betanalyst.v2.MyModelPhase
-import com.rk.betanalyst.v2.SortOutcome
+import com.rk.betanalyst.v2.OddsText
 import com.rk.betanalyst.v2.SortSource
 import com.rk.betanalyst.ui.common.Speak
 import com.rk.betanalyst.v2.StringKv
@@ -145,7 +146,7 @@ fun CompactMatchRow(
     onToggle: () -> Unit, onOpen: () -> Unit, onInfo: (InfoKind) -> Unit,
 ) {
     val c = rd()
-    val flat = !sort.isDefault
+    val flat = sort.ranking
     val txt = MatchRowText.rowTexts(f, withDate = flat)
     val time = txt.time
     val fc = f.forecast
@@ -154,11 +155,9 @@ fun CompactMatchRow(
         fc == null -> null
         !flat -> txt.favouriteName?.let { CellShow.Value(it, txt.percent ?: "", c.green) }
         ranked != null -> CellShow.Value(ranked.name, "${ranked.percent}%", if (sort.source == SortSource.MY_MODEL) c.blue else c.green)
-        else -> CellShow.Note(if (sort.source == SortSource.MY_MODEL) MatchSortLogic.noMyModelNote(my) else MatchRowText.NO_FORECAST)
+        else -> CellShow.Note(MatchSortLogic.missingNote(sort, my))
     }
-    val spoken = if (flat && sort.source == SortSource.MY_MODEL) {
-        Speak.join(MatchRowText.spoken(f, time), ranked?.let { "My model: ${it.name}, ${it.percent} percent" } ?: MatchSortLogic.noMyModelNote(my))
-    } else MatchRowText.spoken(f, time)
+    val spoken = if (flat) Speak.join(MatchRowText.spoken(f, time), MatchSortLogic.rankedSpoken(sort, ranked, my)) else MatchRowText.spoken(f, time)
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(
@@ -205,6 +204,9 @@ private fun ExpandedStripView(f: FixtureWithForecast, fc: com.rk.betanalyst.v2.S
     val c = rd()
     val mine = ExpandedStrip.myCells(my, f.id)
     val (sh, sd, sa) = ExpandedStrip.sharedCells(fc)
+    val nowMs = System.currentTimeMillis()
+    val oddsCells = OddsText.stripCells(f.odds)
+    val oddsAgo = OddsText.ago(nowMs, f.odds)
     Column(Modifier.fillMaxWidth().background(c.card).padding(start = 16.dp, end = 8.dp, top = 2.dp, bottom = 4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(f.competition, color = c.muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -217,7 +219,7 @@ private fun ExpandedStripView(f: FixtureWithForecast, fc: com.rk.betanalyst.v2.S
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(
                 Modifier.weight(1f)
-                    .semantics(mergeDescendants = true) { contentDescription = ExpandedStrip.spoken(f.competition, fc, mine) },
+                    .semantics(mergeDescendants = true) { contentDescription = ExpandedStrip.spoken(f.competition, fc, mine, OddsText.spoken(nowMs, f.odds)) },
             ) {
                 StripLine("", listOf(ExpandedStrip.HOME, ExpandedStrip.DRAW, ExpandedStrip.AWAY), c.muted, c.muted, 11)
                 StripLine(ExpandedStrip.SHARED, listOf(sh, sd, sa), c.green, c.text, 14)
@@ -226,6 +228,16 @@ private fun ExpandedStripView(f: FixtureWithForecast, fc: com.rk.betanalyst.v2.S
                     is MyCells.Note -> Row(Modifier.fillMaxWidth().heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(ExpandedStrip.MY_MODEL, color = c.blue, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.widthIn(min = 68.dp))
                         Text(mine.short, color = c.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    }
+                }
+                // Bookmaker quotes: the same three columns, so each price sits under Home / Draw / Away. Missing = said so, never "-".
+                if (oddsCells != null) {
+                    StripLine(OddsText.LABEL, listOf(oddsCells.first, oddsCells.second, oddsCells.third), c.text, c.text, 14)
+                    oddsAgo?.let { Text(it, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(start = 68.dp)) }
+                } else {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(OddsText.LABEL, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.widthIn(min = 68.dp))
+                        Text(OddsText.NO_QUOTE, color = c.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -301,10 +313,10 @@ private fun ForecastCell(show: CellShow?, hasForecast: Boolean, expanded: Boolea
     }
 }
 
-/** Compact header: title, Sort pill, one filter button (menu of the four filters), account circle. Replaces the chip row. */
+/** Compact header: title, one filter button (menu of the four day filters), account circle; the Sort / filter control sits on a line under it. */
 @Composable
 fun CompactTopBar(
-    filter: MatchFilter, tournamentName: String?, sort: MatchSort, onSort: (MatchSort) -> Unit,
+    filter: MatchFilter, tournamentName: String?, sort: MatchSort, onSort: (MatchSort) -> Unit, onOpenSheet: () -> Unit,
     onFilter: (MatchFilter) -> Unit, avatar: @Composable () -> Unit,
 ) {
     val c = rd()
@@ -317,7 +329,7 @@ fun CompactTopBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("Matches", color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
-            if (!second) SortPill(sort, onSort)
+            if (!second) SortFilterPill(sort, onOpenSheet)
             Box {
                 Row(
                     Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(c.inner).clickable { open = true }
@@ -347,49 +359,74 @@ fun CompactTopBar(
             }
             avatar()
         }
-        if (second) Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 4.dp), horizontalArrangement = Arrangement.End) { SortPill(sort, onSort) }
+        if (second || !sort.isDefault) SortFilterLine(sort, onSort, onOpenSheet, showPill = second)
     }
 }
 
-/** The Sort pill and its menu: Kickoff time (default); Shared forecast and My model, each with four choices. */
+/** The "Sort / filter" button: grey when nothing is chosen, green with the number of choices when something is. */
 @Composable
-fun SortPill(sort: MatchSort, onSort: (MatchSort) -> Unit) {
+fun SortFilterPill(sort: MatchSort, onOpen: () -> Unit) {
     val c = rd()
-    var open by remember { mutableStateOf(false) }
-    Box {
+    Row(
+        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(if (sort.isDefault) c.inner else c.green)
+            .clickable(onClick = onOpen)
+            .semantics(mergeDescendants = true) { contentDescription = MatchSortLogic.pillSpoken(sort); role = Role.Button }
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(MatchSortLogic.pillLabel(sort), color = if (sort.isDefault) c.text else c.onGreen, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text("▾", color = if (sort.isDefault) c.muted else c.onGreen, fontSize = 12.sp)
+    }
+}
+
+/**
+ * One compact line under the title bar: the Sort / filter button (when it did not fit in the title row), the active choices as
+ * removable chips (scroll sideways when many), and one Reset.
+ */
+@Composable
+fun SortFilterLine(sort: MatchSort, onChange: (MatchSort) -> Unit, onOpen: () -> Unit, showPill: Boolean) {
+    val c = rd()
+    Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (showPill) SortFilterPill(sort, onOpen)
         Row(
-            Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(if (sort.isDefault) c.inner else c.green)
-                .clickable { open = true }
-                .semantics(mergeDescendants = true) {
-                    contentDescription = if (sort.isDefault) "Sort matches. Now: ${MatchSortLogic.NAME_KICKOFF}" else "Sort matches. Now: ${MatchSortLogic.describe(sort)}"
-                    role = Role.Button
-                }
-                .padding(horizontal = 14.dp),
+            Modifier.weight(1f).horizontalScroll(androidx.compose.foundation.rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            val fg = if (sort.isDefault) c.text else c.onGreen
-            Text(MatchSortLogic.pillLabel(sort), color = fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Text("▾", color = if (sort.isDefault) c.muted else c.onGreen, fontSize = 12.sp)
+            MatchSortLogic.activeChips(sort).forEach { chip ->
+                Row(
+                    Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(18.dp)).clickable { onChange(MatchSortLogic.remove(sort, chip.kind)) }
+                        .semantics(mergeDescendants = true) { contentDescription = "Remove: ${chip.spoken}"; role = Role.Button }
+                        .padding(vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        Modifier.clip(RoundedCornerShape(16.dp)).background(c.inner).heightIn(min = 34.dp).padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(chip.text, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text("✕", color = c.muted, fontSize = 12.sp)
+                    }
+                }
+            }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            @Composable fun item(s: MatchSort, text: String) {
-                DropdownMenuItem(
-                    text = { Text(if (s == sort) "$text  ✓" else text, fontWeight = if (s == sort) FontWeight.Bold else FontWeight.Normal) },
-                    onClick = { open = false; onSort(s) },
-                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = MatchSortLogic.menuSpoken(s) },
-                )
-            }
-            item(MatchSort.DEFAULT, MatchSortLogic.NAME_KICKOFF)
-            listOf(SortSource.SHARED to MatchSortLogic.MENU_SHARED, SortSource.MY_MODEL to MatchSortLogic.MENU_MY_MODEL).forEach { (src, title) ->
-                Text(title, color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).semantics { heading() })
-                SortOutcome.values().forEach { o -> item(MatchSort(src, o), o.menuLabel) }
-            }
+        if (!sort.isDefault) {
+            Box(
+                Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).clickable { onChange(MatchSort.DEFAULT) }.padding(horizontal = 10.dp)
+                    .semantics { contentDescription = "Reset sort and filter"; role = Role.Button },
+                contentAlignment = Alignment.Center,
+            ) { Text(MatchSortLogic.RESET, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
         }
     }
 }
 
-/** Sticky line above a forecast-sorted flat list: what it is sorted by, and one tap back to kickoff order. */
+/** Sticky line above a ranked flat list: what it is ordered by, and one tap back to kickoff order. */
 @Composable
 fun SortedHeader(sort: MatchSort, count: Int, onBack: () -> Unit) {
     val c = rd()

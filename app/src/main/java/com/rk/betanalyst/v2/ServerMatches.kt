@@ -21,6 +21,8 @@ object ServerMatches {
         val error: String? = null,
         val my: MyModelPhase = MyModelPhase.Loading,
         val loadedAt: Long = 0L,
+        /** Set when the odds read failed although the matches loaded: quotes are then "could not load", not "none yet". */
+        val oddsError: String? = null,
     )
 
     private val _state = MutableStateFlow(State())
@@ -36,8 +38,9 @@ object ServerMatches {
         if (session == null) { _state.value = State(signedIn = false); return }
         val api = SupabaseApi(store)
         _state.value = _state.value.copy(loading = true, signedIn = true, error = null)
+        var oddsError: String? = null
         val list = try {
-            api.upcomingFixtures()
+            api.upcoming().also { oddsError = it.oddsError }.fixtures
         } catch (e: SupabaseException) {
             if (e.code == 401) store.clear()
             _state.value = _state.value.copy(loading = false, signedIn = e.code != 401, error = e.message)
@@ -52,7 +55,7 @@ object ServerMatches {
             _state.value = _state.value.copy(loading = false, error = "Could not read matches: ${e.message}")
             return
         }
-        _state.value = State(loading = false, signedIn = true, fixtures = list, my = MyModelPhase.Loading, loadedAt = System.currentTimeMillis())
+        _state.value = State(loading = false, signedIn = true, fixtures = list, my = MyModelPhase.Loading, loadedAt = System.currentTimeMillis(), oddsError = oddsError)
         val controller = MyModelController(context, container, api)
         val phase = controller.refresh(list) { p -> _state.value = _state.value.copy(my = p) }
         _state.value = _state.value.copy(my = phase)

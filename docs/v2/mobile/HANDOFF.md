@@ -545,3 +545,36 @@ Branch `v2/p1-mobile-sort` (from origin/main f4a7ebe). Details: `docs/v2/mobile/
 - Verification: no Android SDK here (assembleDebug and tests run only in GitHub Actions); layout never seen on a screen. New tests in `MatchSortTest`.
 - Decisions for the owner: Over 2.5 and Both teams to score are not sortable (the row does not show them); the Sort pill moves to a second bar row while a forecast sort is active on a 412 dp phone (long label); `n/a` as the short My model fallback in the opened row.
 
+
+
+---
+
+# Sort / filter sheet and bookmaker quotes
+
+Branch `v2/p1-mobile-odds` (from origin/main cd65440, merged with 2a27a7c). Owner feedback from the phone: (A) "I can't filter by all options, my model being one of them"; (B) "The matches don't show any existing quotes when selected."
+
+## A. Sort / filter (details: `docs/v2/mobile/SORTING.md`, COPY C32)
+
+- One `Sort / filter` bottom sheet replaces the Sort menu: Source (Shared forecast / My model), Market chips (Kickoff time, Strongest favourite, Home win, Draw, Away win, 1X, X2, 12, Over 2.5, Under 2.5, Both teams to score), Order (High to low default / Low to high), Minimum chance chips (Any, 40, 50, 60, 70), switch `Only matches My model covers`, `Reset`, and a button that shows how many matches are left.
+- Active choices are removable chips on one line under the title bar; one-tap `Reset`. With a market chosen the right cell of each row shows that market's percentage for the chosen source with a tiny label (`Over 2.5` over `61%`).
+- All local: no extra request, My model numbers never leave the phone. Choice persisted (`ui_sort`, `match_sort`, new five-field value; the old two-field value still loads). Missing numbers go last, or are left out when a minimum or the switch is on; nothing is invented (Shared double chance and Under 2.5 are not derived from 1X2).
+- Only the 2.5 goal line exists in the app (match detail and My model), so no other lines are offered.
+
+## B. Quotes (finding and fix: `docs/v2/mobile/ODDS_FINDING.md`)
+
+- **Root cause of `-`:** the app reads `odds_snapshots` (`bookmaker = market`) correctly. A tile is `-` when the fixture has no stored row, or when the read failed: the failure was swallowed (`catch ... emptyMap()`), which looked identical. Why the server has no row is not visible from the app (workspace cannot reach Supabase); the likeliest causes are the missing `ODDS_API_KEY` secret, the 48-hour look-up window, and unmatched Odds API events. Needed from the server: the three queries in ODDS_FINDING (or the Model job `odds-audit` mode). No server code or migration touched.
+- **App fixes:** odds read failure surfaced (`oddsError`, line in match detail, text in `About these numbers`); `-` replaced by `No quote yet`; opened row has an `Odds` line under Home / Draw / Away with `2 h ago`; match detail shows the freshness or a one-line reason; each tile shows `Shared 61%` and the quote; bet-builder legs show their quote and the combined price (`Quotes multiplied` until the server prices the bet, then `Combined odds`).
+- Tests: `OddsTextTest` (quote format, owner example line, partial and missing quotes, age, as-of time, stale tag, reasons, tiles, combined preview, parsing of the documented `prices` shape into tiles, banned words), `MatchSortTest` (rewritten for markets, minimum, covered switch, chips, persistence).
+
+## Verified, assumed
+
+- Ran: 53 pure-logic tests (the four v2 test classes touched, plus density and parser tests) on the JVM with the `tools/jvm-check` Kotlin compiler; GitHub Actions "Android build" on the pushed branch (run id in the final report).
+- Never run: the screens on a phone; the bottom sheet, chip wrapping at 200% font and the second title line are from layout reading. Never run: any call to Supabase from this workspace.
+- The extra 48 dp title-bar line on phones is a cost to row density (before: none in the default state).
+
+## Decisions for the owner
+
+1. Is the always-present `Sort / filter` line under the title bar (48 dp on phones) acceptable, or should the button return to the title row and only the chips appear when active?
+2. Double chance and Both teams to score cannot be added to a bet because the server stores no quote for them; allow them as model-priced legs (contract B5 already prices them from the forecast)?
+3. Look up odds earlier than 48 hours before kickoff (more Odds API credits)? (Model/Backend.)
+4. Show which bookmaker a quote is (Pinnacle or the median of others, column `basis`)?

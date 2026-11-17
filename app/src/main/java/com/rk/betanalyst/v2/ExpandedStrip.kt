@@ -45,7 +45,7 @@ object ExpandedStrip {
     }
 
     /** One TalkBack sentence for the whole strip. */
-    fun spoken(competition: String, fc: SharedForecast, my: MyCells): String {
+    fun spoken(competition: String, fc: SharedForecast, my: MyCells, odds: String? = null): String {
         val (h, d, a) = sharedCells(fc)
         fun say(x: String) = x.replace("%", " percent")
         val shared = "Shared forecast: home ${say(h)}, draw ${say(d)}, away ${say(a)}"
@@ -53,7 +53,7 @@ object ExpandedStrip {
             is MyCells.Numbers -> "My model: home ${say(my.home)}, draw ${say(my.draw)}, away ${say(my.away)}"
             is MyCells.Note -> my.spoken
         }
-        return com.rk.betanalyst.ui.common.Speak.join(competition, shared, mine)
+        return com.rk.betanalyst.ui.common.Speak.join(competition, shared, mine, odds)
     }
 
     /** Every fixed string of the strip, for the wording scan. */
