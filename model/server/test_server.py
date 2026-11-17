@@ -472,5 +472,60 @@ cc = fresh_ctx()
 jobs.run_ingest(cc)
 ok("every stored team image_url in a sample run passes the rule", all(jobs.safe_crest(t_.get("image_url")) for t_ in cc.store.t["teams"] if t_.get("image_url")))
 
+# ---- crests: a crest from a payload reaches teams that already have fixtures; refresh fills gaps without Odds credits; audit is read-only
+from server import crests as cr  # noqa: E402
+ok("app_verdict mirrors BadgeUrls", [cr.app_verdict(u) for u in (
+    "https://crests.football-data.org/57.png", "https://crests.football-data.org/57.svg?x=1", "https://upload.wikimedia.org/a/b.svg",
+    "https://crests.football-data.org/57", "http://crests.football-data.org/57.png", None, "  ", "https://crests.football-data.org/" + "a" * 300 + ".png")]
+   == ["ok", "ok", "host_rejected", "ext_rejected", "not_https", "null", "null", "too_long"])
+cx = fresh_ctx()
+jobs.run_ingest(cx)
+t66 = next(t_ for t_ in cx.store.t["teams"] if t_.get("football_data_id") == 66)
+ok("sample: a team created without a crest has none yet", not t66.get("image_url"))
+cx.store.t["teams"][0]["image_url"] = None
+before = len([c for c in cx.store.calls if c[0] == "insert"])
+jobs.run_ingest(cx)           # fixtures 5001..5003 exist now; the payload still carries crests
+ok("ingest fills a crest for a team whose fixtures already exist (payload crest 57.png)",
+   all(t_.get("image_url") for t_ in cx.store.t["teams"] if t_.get("football_data_id") in (57, 61, 64, 65)))
+cr_ctx = fresh_ctx(odds=False)
+jobs.run_ingest(cr_ctx)
+cr_ctx.odds = None
+for t_ in cr_ctx.store.t["teams"]:
+    t_["image_url"] = None
+cr_ctx.store.t["teams"].append({"id": 900, "name": "Romania", "football_data_id": None, "odds_api_name": "Romania", "is_national": True, "image_url": None})
+cr_ctx.store.t["teams"].append({"id": 901, "name": "England", "football_data_id": None, "odds_api_name": "England", "is_national": True, "image_url": "https://crests.football-data.org/770.svg"})
+cr_ctx.store.t["teams"].append({"id": 902, "name": "Bosnia & Herzegovina", "football_data_id": None, "odds_api_name": None, "is_national": True, "image_url": None})
+cr_ctx.store.calls.clear()
+cr_ctx.http.calls.clear()
+plan = jobs.run_crests(cr_ctx, plan_only=True)
+ok("plan only writes nothing", plan and not [c for c in cr_ctx.store.calls if c[0] in ("insert", "update", "delete")]
+   and all(not t_.get("image_url") for t_ in cr_ctx.store.t["teams"] if t_["id"] in (57, 900, 902)))
+ok("refresh runs and writes a job_runs row", jobs.run_crests(cr_ctx) is True and any(r["job"] == "crests" and r["ok"] for r in cr_ctx.store.t["job_runs"]))
+tt = {t_["id"]: t_ for t_ in cr_ctx.store.t["teams"]}
+fdt = {t_["football_data_id"]: t_ for t_ in cr_ctx.store.t["teams"] if t_.get("football_data_id")}
+ok("refresh: club crest from /teams by football_data_id (app-loadable)", fdt[57]["image_url"] == "https://crests.football-data.org/57.png" and fdt[66]["image_url"] == "https://crests.football-data.org/66.png")
+ok("refresh: a Wikimedia crest is stored but counted as not loadable by the app", fdt[73]["image_url"].startswith("https://upload.wikimedia.org/")
+   and [r for r in cr_ctx.store.t["job_runs"] if r["job"] == "crests"][0]["detail"].get("filled_app_rejected") == 1)
+ok("refresh: national flag from /areas by exact name; an area without a flag and an unmatched name stay empty",
+   tt[900]["image_url"] == "https://crests.football-data.org/782.svg" and tt[902]["image_url"] is None)
+ok("refresh never overwrites an app-loadable URL", tt[901]["image_url"] == "https://crests.football-data.org/770.svg")
+ok("refresh calls football-data.org only (no Odds API credit)", cr_ctx.http.calls and all("football-data.org" in u for u in cr_ctx.http.calls), cr_ctx.http.calls)
+ok("refresh touches only teams.image_url and job_runs", {(c[1]) for c in cr_ctx.store.calls if c[0] in ("insert", "update")} <= {"teams", "job_runs"})
+snap_t = json.dumps(cr_ctx.store.t["teams"], sort_keys=True)
+jobs.run_crests(cr_ctx)
+ok("a second refresh changes no team (the Wikimedia one stays: nothing better is offered)", json.dumps(cr_ctx.store.t["teams"], sort_keys=True) == snap_t)
+ca = fresh_ctx(odds=False)
+jobs.run_ingest(ca)
+ca.store.calls.clear()
+ca.logs.clear()
+probes = []
+cr.audit(ca, probe_fn=lambda u: probes.append(u) or {"status": 200})
+txt = "\n".join(ca.logs)
+ok("audit is read-only", all(c[0] == "select" for c in ca.store.calls), ca.store.calls[:5])
+ok("audit reports NULL vs set, hosts, extensions, samples, one probe per host, payload shape",
+   "crest NULL" in txt and "stored crest hosts" in txt and "stored crest extensions" in txt and "sample club teams WITH" in txt
+   and "sample national teams WITHOUT" in txt and "areas (country flags)" in txt and "RESULT:" in txt and len(probes) == 1)
+ok("probe refuses a host that is not a crest host", "skipped" in cr.probe("https://evil.example/x.png"))
+
 print("TESTS: %d failed" % len(FAILS))
 sys.exit(1 if FAILS else 0)

@@ -17,8 +17,8 @@ def main(argv):
     what = args[0] if args else "all"
     opts = {a.split("=", 1)[0]: a.split("=", 1)[1] for a in flags if "=" in a}
     flags = {a for a in flags if "=" not in a}
-    if what not in ("ingest", "forecast", "all", "results", "backfill", "audit", "repair") or flags - {"--dry-run", "--full", "--refetch-odds", "--plan-only"} or set(opts) - {"--from", "--to", "--confirm"}:
-        print("usage: run.py {ingest|forecast|all|results|backfill|audit|repair} [--dry-run] [--full] [--from=D --to=D] [--confirm=repair] [--plan-only] [--refetch-odds]")
+    if what not in ("ingest", "forecast", "all", "results", "backfill", "audit", "repair", "crest-audit", "crests") or flags - {"--dry-run", "--full", "--refetch-odds", "--plan-only"} or set(opts) - {"--from", "--to", "--confirm"}:
+        print("usage: run.py {ingest|forecast|all|results|backfill|audit|repair|crest-audit|crests} [--dry-run] [--full] [--from=D --to=D] [--confirm=repair] [--plan-only] [--refetch-odds]")
         return 2
     if what == "repair" and opts.get("--confirm") != "repair" and "--plan-only" not in flags:
         print("repair changes data: add --confirm=repair (run the audit and --plan-only first)")
@@ -44,10 +44,15 @@ def main(argv):
         ctx = jobs.Ctx(st, now, providers.FootballData(fdk) if fdk else None, providers.OddsApi(oak) if oak else None,
                        engine, aliases, full=full)
     ok = True
-    if "--dry-run" in flags and what in ("audit", "repair"):
+    ctx.dry = "--dry-run" in flags
+    if "--dry-run" in flags and what in ("audit", "repair", "crest-audit", "crests"):
         jobs.run_ingest(ctx)              # something to look at: the sample data
     if what == "audit":
         ok = jobs.run_audit(ctx) and ok
+    if what == "crest-audit":
+        ok = jobs.run_crest_audit(ctx) and ok
+    if what == "crests":
+        ok = jobs.run_crests(ctx, "--plan-only" in flags)
     if what == "repair":
         ok = jobs.run_repair(ctx, "--refetch-odds" in flags, "--plan-only" in flags)
     if what == "backfill":

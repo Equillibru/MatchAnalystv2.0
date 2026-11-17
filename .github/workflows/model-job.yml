@@ -16,11 +16,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "dry-run: sample data and an in-memory database; live: real providers and Supabase (main only); backfill: past results (main only); audit: read-only team identity report (main only); repair: fix team rows and regenerate affected forecasts (main only, needs confirm)"
+        description: "dry-run: sample data and an in-memory database; live: real providers and Supabase (main only); backfill: past results (main only); audit: read-only team identity report (main only); crest-audit: read-only badge and flag report (main only, free football-data.org calls, no Odds credits); crests: fill missing badges and flags in teams.image_url (main only, no Odds credits); repair: fix team rows and regenerate affected forecasts (main only, needs confirm)"
         required: true
         default: "dry-run"
         type: choice
-        options: [dry-run, live, backfill, audit, repair]
+        options: [dry-run, live, backfill, audit, repair, crest-audit, crests]
       step:
         description: "Which job to run"
         required: true
@@ -173,3 +173,44 @@ jobs:
           REFETCH: ${{ inputs.refetch_odds && '--refetch-odds' || '' }}
           PLAN: ${{ inputs.plan_only && '--plan-only' || '--confirm=repair' }}
         run: python3 -B -I model/server/run.py repair $PLAN $REFETCH
+
+  crest-audit:
+    # Read-only: selects, free football-data.org calls (paced) and one HEAD or GET per crest host. No Odds API key, no write. Main only.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'crest-audit'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Offline tests (no key, no network)
+        run: python3 -B -I model/server/test_server.py
+      - name: Badge and flag audit (log only)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          FOOTBALL_DATA_KEY: ${{ secrets.FOOTBALL_DATA_KEY }}
+        run: python3 -B -I model/server/run.py crest-audit
+
+  crests:
+    # Writes only teams.image_url (empty or not loadable by the app). No Odds API key. plan_only prints and writes nothing. Main only.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'crests'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Offline tests (no key, no network)
+        run: python3 -B -I model/server/test_server.py
+      - name: Fill missing badges and flags (about 11 football-data.org calls, paced 7 s apart)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          FOOTBALL_DATA_KEY: ${{ secrets.FOOTBALL_DATA_KEY }}
+          PLAN: ${{ inputs.plan_only && '--plan-only' || '' }}
+        run: python3 -B -I model/server/run.py crests $PLAN

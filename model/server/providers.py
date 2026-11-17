@@ -88,6 +88,29 @@ class FootballData:
             raise ProviderError("football-data.org %s: HTTP %s" % (code, status), status)
         return parse_fd_matches(body)
 
+    def _fd(self, path):
+        if self.last is not None:
+            self.sleep(FD_SPACING_S)
+        self.last = True
+        url = FD_BASE + path
+        status, hdr, body = self.get(url, {"X-Auth-Token": self.key})
+        if status == 429:
+            self.sleep(30)
+            status, hdr, body = self.get(url, {"X-Auth-Token": self.key})
+        if status != 200:
+            raise ProviderError("football-data.org %s: HTTP %s" % (path.split("?")[0], status), status)
+        return body
+
+    def teams(self, code):
+        """/competitions/{code}/teams -> [{fd_id, name, crest, area}] (one call, no Odds credits)."""
+        from . import crests
+        return crests.parse_fd_teams(self._fd("competitions/%s/teams" % code))
+
+    def areas(self):
+        """/areas -> [{id, name, code, flag}] (one call; the flag is the country flag URL)."""
+        from . import crests
+        return crests.parse_fd_areas(self._fd("areas"))
+
 
 class OddsApi:
     def __init__(self, key, get=util.real_get, sleep=util.sleep):

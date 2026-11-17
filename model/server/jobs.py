@@ -6,7 +6,7 @@ import sys
 import traceback
 
 from . import forecast as fc
-from . import governor, identity, markets, providers, seed, util
+from . import crests, governor, identity, markets, providers, seed, util
 
 sys.path.insert(0, os.path.join(seed.ROOT, "tools", "ml", "src"))
 from normalize import normalize, token_similarity  # noqa: E402
@@ -126,6 +126,20 @@ class Teams:
         return r
 
 
+    def fill_crest(self, fd_id, crest):
+        """Existing team, crest from a football-data.org payload: fill an empty or unsafe image_url. No insert, no name matching.
+        (Before this, a crest was read only when a fixture was created, so a team that already had fixtures never got one.)"""
+        good = safe_crest(crest, self.log)
+        if not good or fd_id is None:
+            return False
+        r = next((x for x in self.rows if x.get("football_data_id") == fd_id), None)
+        if r is None or (r.get("image_url") and safe_crest(r.get("image_url")) is not None):
+            return False
+        self.store.update("teams", {"id": "eq.%s" % r["id"]}, {"image_url": good})
+        r["image_url"] = good
+        return True
+
+
 def settle(ctx, fixture_id):
     try:
         ctx.store.rpc("settle_fixture", {"p_fixture_id": fixture_id})
@@ -171,6 +185,9 @@ def upsert_fd(ctx, comp, matches, teams):
     new_rows = []
     now = util.iso(ctx.now())
     for m in matches:
+        for side in ("home", "away"):
+            if teams.fill_crest(m[side]["fd_id"], m[side]["crest"]):
+                ctx.count("crests_filled")
         cur = fixtures.get(m["fd_id"])
         state = score_state(m)
         if state == "unclassified":
@@ -593,6 +610,28 @@ def run_audit(ctx):
     """Read-only: no insert, update or delete. Returns True when there are no findings."""
     findings = identity.audit(ctx)
     return not findings
+
+
+def run_crest_audit(ctx):
+    """Read-only (selects, plus free football-data.org calls and one request per crest host). True when every team has a loadable image."""
+    crests.audit(ctx, probe_fn=(lambda u: {"skipped": "dry run, no network"}) if getattr(ctx, "dry", False) else crests.probe)
+    return True          # a finding is not a job failure; the RESULT line says what is wrong
+
+
+def run_crests(ctx, plan_only=False):
+    """Fill missing or app-rejected teams.image_url from football-data.org. No Odds API call, no other table changed."""
+    if plan_only:
+        crests.refresh(ctx, plan_only=True)
+        return True
+    run = ctx.store.insert("job_runs", {"job": "crests", "started_at": util.iso(ctx.now())})[0]
+    ok, err, rec = True, None, {}
+    try:
+        rec = crests.refresh(ctx)
+    except Exception as e:
+        ok, err = False, util.SECRETS.redact("%s: %s" % (type(e).__name__, e))
+        ctx.log(traceback.format_exc(limit=3))
+    ctx.store.update("job_runs", {"id": "eq.%s" % run["id"]}, {"finished_at": util.iso(ctx.now()), "ok": ok, "detail": dict(rec, error=err)})
+    return ok
 
 
 def run_repair(ctx, refetch_odds=False, plan_only=False):

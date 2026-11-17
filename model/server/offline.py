@@ -55,7 +55,13 @@ def sample(now):
     bel_scores = [{"id": "b2", "completed": True, "home_team": "Genk", "away_team": "Standard Liege",
                    "scores": [{"name": "Genk", "score": "3"}, {"name": "Standard Liege", "score": "1"}]},
                   {"id": "b1", "completed": False, "home_team": "Club Brugge", "away_team": "Anderlecht", "scores": None}]
-    return {"competitions/PL/matches": fd_pl, "competitions/ELC/matches": fd_elc,
+    fd_pl_teams = {"teams": [{"id": 57, "name": "Arsenal FC", "crest": "https://crests.football-data.org/57.png"},
+                             {"id": 66, "name": "Manchester United FC", "crest": "https://crests.football-data.org/66.png"},
+                             {"id": 73, "name": "Tottenham Hotspur FC", "crest": "https://upload.wikimedia.org/wikipedia/en/b/b4/Spurs.svg"}]}
+    fd_areas = {"areas": [{"id": 2077, "name": "Romania", "countryCode": "ROU", "flag": "https://crests.football-data.org/782.svg"},
+                          {"id": 2088, "name": "Bosnia-Herzegovina", "countryCode": "BIH", "flag": None},
+                          {"id": 2072, "name": "England", "countryCode": "ENG", "flag": "https://crests.football-data.org/770.svg"}]}
+    return {"competitions/PL/teams": fd_pl_teams, "areas": fd_areas, "competitions/PL/matches": fd_pl, "competitions/ELC/matches": fd_elc,
             "soccer_epl/odds": epl_odds, "soccer_belgium_first_div/events": bel_events,
             "soccer_belgium_first_div/odds": bel_odds, "soccer_efl_champ/odds": elc_odds,
             "soccer_belgium_first_div/scores": bel_scores}
