@@ -351,24 +351,10 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
     }
 
     if (showOnboarding) {
-        val doneSteps = remember(tournaments) {
-            buildSet {
-                val keys = try { container.settings.keys() } catch (e: Exception) { null }
-                if (keys != null && (!keys.footballData.isNullOrBlank() || !keys.apiFootball.isNullOrBlank())) {
-                    add(OnboardingTarget.SETTINGS)
-                }
-                if (tournaments.isNotEmpty()) add(OnboardingTarget.TOURNAMENTS)
-            }
-        }
-        OnboardingOverlay(doneSteps = doneSteps) { target ->
+        com.rk.betanalyst.ui.redesign.WelcomeScreen(onDone = {
             OnboardingStore.finish(context)
-            when (target) {
-                OnboardingTarget.SETTINGS -> nav.navigate(Routes.SETTINGS) { launchSingleTop = true }
-                OnboardingTarget.TOURNAMENTS -> nav.goTab(Routes.TOURNAMENTS)
-                OnboardingTarget.SCAN -> nav.goTab(Routes.MATCHES)
-                null -> {}
-            }
-        }
+            nav.goTab(Routes.MATCHES)
+        })
     }
     }
 }

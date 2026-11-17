@@ -1,5 +1,6 @@
 package com.rk.betanalyst.ui.stats
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,7 +49,10 @@ fun StatsScreen(container: AppContainer, onGoTournaments: () -> Unit, onGoBets: 
     val vm: StatsViewModel = viewModel(factory = AppVmFactory(container) { StatsViewModel(it) })
     val ui by vm.state.collectAsStateWithLifecycle()
 
-    Box(modifier.fillMaxSize()) {
+    val rdc = com.rk.betanalyst.ui.redesign.rd()
+    Column(modifier.fillMaxSize().background(rdc.bg)) {
+    com.rk.betanalyst.ui.redesign.ScreenHeader("Stats", "Forecasts and your bets")
+    Box(Modifier.weight(1f).fillMaxWidth()) {
         val t = ui.tournament
         when {
             ui.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -58,6 +62,12 @@ fun StatsScreen(container: AppContainer, onGoTournaments: () -> Unit, onGoBets: 
                 modifier = Modifier.fillMaxSize(),
             ) {
                 ui.error?.let { msg -> item(key = "err") { ErrorCard(msg) } }
+                item(key = "rd-accuracy") { com.rk.betanalyst.ui.redesign.AccuracyBlock() }
+                if (t != null) item(key = "rd-bets") {
+                    com.rk.betanalyst.ui.redesign.BetsBlock(
+                        t.name, ui.bets.settled + ui.bets.pending, ui.bets.wins, ui.bets.losses, ui.bets.profit,
+                    )
+                }
                 if (t == null) {
                     item(key = "no-t") {
                         EmptyState(
@@ -124,6 +134,7 @@ fun StatsScreen(container: AppContainer, onGoTournaments: () -> Unit, onGoBets: 
                 }
             }
         }
+    }
     }
 }
 
