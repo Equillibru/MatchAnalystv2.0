@@ -47,6 +47,14 @@ class SupabaseStore:
             raise StoreError("update %s: HTTP %s %s" % (table, status, body[:300]))
         return json.loads(body) if body else []
 
+    def delete(self, table, params):
+        if not params:
+            raise StoreError("refusing to delete without a filter")
+        status, body = self.send("DELETE", self.base + table + "?" + self._qs(params), dict(self.h, Prefer="return=representation"), None)
+        if status not in (200, 204):
+            raise StoreError("delete %s: HTTP %s %s" % (table, status, body[:300]))
+        return json.loads(body) if body else []
+
     def rpc(self, fn, args):
         status, body = self.send("POST", self.base + "rpc/" + fn, self.h, args)
         if status not in (200, 204):
@@ -219,6 +227,19 @@ class MemoryStore:
             r.update(values)
             out.append(dict(r))
         return out
+
+    def delete(self, table, params):
+        if not params:
+            raise StoreError("refusing to delete without a filter")
+        gone = self._rows(table, params)
+        self.calls.append(("delete", table))
+        self.t[table] = [r for r in self.t.get(table, []) if r not in gone]
+        if table == "odds_snapshots":      # on delete set null
+            for f in self.t.get("forecasts", []):
+                for col in ("odds_snapshot_id", "closing_odds_snapshot_id"):
+                    if any(f.get(col) == g["id"] for g in gone):
+                        f[col] = None
+        return [dict(r) for r in gone]
 
     def rpc(self, fn, args):
         self.calls.append(("rpc", fn))

@@ -17,8 +17,11 @@ def main(argv):
     what = args[0] if args else "all"
     opts = {a.split("=", 1)[0]: a.split("=", 1)[1] for a in flags if "=" in a}
     flags = {a for a in flags if "=" not in a}
-    if what not in ("ingest", "forecast", "all", "results", "backfill") or flags - {"--dry-run", "--full"} or set(opts) - {"--from", "--to"}:
-        print("usage: run.py {ingest|forecast|all|results|backfill} [--dry-run] [--full] [--from=YYYY-MM-DD --to=YYYY-MM-DD]")
+    if what not in ("ingest", "forecast", "all", "results", "backfill", "audit", "repair") or flags - {"--dry-run", "--full", "--refetch-odds"} or set(opts) - {"--from", "--to", "--confirm"}:
+        print("usage: run.py {ingest|forecast|all|results|backfill|audit|repair} [--dry-run] [--full] [--from=D --to=D] [--confirm=repair] [--refetch-odds]")
+        return 2
+    if what == "repair" and opts.get("--confirm") != "repair":
+        print("repair changes data: add --confirm=repair (run the audit first)")
         return 2
     engine, aliases = seed.load_engine()
     now = util.now_utc
@@ -41,6 +44,12 @@ def main(argv):
         ctx = jobs.Ctx(st, now, providers.FootballData(fdk) if fdk else None, providers.OddsApi(oak) if oak else None,
                        engine, aliases, full=full)
     ok = True
+    if "--dry-run" in flags and what in ("audit", "repair"):
+        jobs.run_ingest(ctx)              # something to look at: the sample data
+    if what == "audit":
+        ok = jobs.run_audit(ctx) and ok
+    if what == "repair":
+        ok = jobs.run_repair(ctx, "--refetch-odds" in flags)
     if what == "backfill":
         d_from = opts.get("--from") or "2026-10-06"
         d_to = opts.get("--to") or now().strftime("%Y-%m-%d")

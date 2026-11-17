@@ -1,3 +1,10 @@
+# Model and Data: phase 1, team identity fix
+
+17 Nov 2026 · branch `v2/p1-model-teamfix` · see `TEAM_IDENTITY.md`. Root cause: name fuzzy match across kinds (`token_similarity('romania','roma') = 1.0`) stamped `odds_api_name 'Romania'` on the club AS Roma. Fixed (football_data_id first, same kind only, no prefix similarity, no re-pointing), `audit` (read-only) and `repair` (explicit, main only) added.
+Ran offline: `test_identity.py` (30 checks), `test_server.py` (88 checks), CLI dry runs of audit and repair, workflow YAML parse. Only read: backend DELETE permissions, the live data.
+
+---
+
 # Model and Data: phase 1, round 4 (backfill)
 
 17 Nov 2026 · branch `v2/p1-model-backfill` (from main) · agent: Model and Data. Details: `BACKFILL_AND_RATINGS.md`, `CHANGE_REQUESTS_R2.md` section 4.
