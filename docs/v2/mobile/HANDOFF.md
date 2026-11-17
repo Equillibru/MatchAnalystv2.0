@@ -423,3 +423,49 @@ None of the L items is an app defect. L-3: the app does not read `ledger_entries
 
 ## Ran vs read
 Ran: CI build and all unit tests green (including the new ones). Read only: no device test of storage failure (it needs a broken keystore), no real crest load, no APK scan (`scan-apk.sh` was not run on the built APK by me).
+
+---
+
+# Phase 1, task 5: terms gate, create tournament, invite and join, creator Void bet (branch `v2/p1-mobile-tournaments`)
+
+17 Nov 2026 · Mobile agent. Cut from the then-current origin/main (c2200d9; the local tracking ref was stale at e7f6624). Backend 0003 and 0004 are the contract; where API_CONTRACT section 4 bodies and the changes table at the top disagree, the table matches the SQL and the app follows the table (see "Contract notes").
+
+## What changed
+1. **Terms and age gate** (`v2/TournamentFlow.kt` `TermsGate`, `ui/redesign/TermsScreen.kt`). After sign-in, and at every start while signed in, the app reads its own `profile_settings` row and `app_config.terms_version`. If age or terms are missing or older than the server's version, a full-screen "Adults only" screen covers the app: the C1 statement, five plain lines of terms, two separate unticked boxes (18+, accept), Continue (calls `accept_terms` with `p_age_confirmed: true`, `p_terms_version`) and Sign out. Any call that answers `TERMS_REQUIRED` (checked centrally in `SupabaseApi.rpc`) opens the same screen. Failures are mapped from the real PostgREST shape (message = code, details = JSON text) to plain sentences; no code or JSON is shown. If the server's terms version is newer than the app's, it says "Update the app" and does not send an acceptance. Offline at start: the gate stays quiet (the server enforces). The old Welcome and Account checkboxes and the old `/functions/v1/accept_terms` call are gone; both screens now say the confirmation is on the next screen.
+2. **Create tournament** (`CreateTournamentScreen.kt`, route `tournament/new`, opened from Tournaments > "Create a tournament"). Name, start/end date pickers (time zone shown, ends at 23:59 of the last day), competitions read from the server (the active seeded ones, grouped Club / National teams, Select all / Clear), starting balance (default 100), four allowed markets (saves and offsides are not offered), staking rule none or minimum share % plus threshold, odds limit 2 to 500 (default 500), up to 10 typed prize titles (UX limit; backend allows 20). "Review" shows the rules as the C12 sentences, then "Create tournament". One `client_request_id` per form content (new id when anything changes, new id after success), so a retry or a lost reply returns the original tournament. A server `INVALID_REQUEST` reopens the form with the named field marked. The new tournament becomes the one the builder uses.
+3. **Invites and join** (`ServerTournaments.kt`, `JoinScreen.kt`, route `tournament/join`). Each server tournament card on the Tournaments tab shows its code from `get_invite` with Copy code and Share link (C13 text through the Android share sheet). Creator only: "New code" (`create_invite` with `p_revoke_others: true`), "Stop this code" (`revoke_invite`), "Make a code" when none. Join: code field, "Find" (`preview_invite`) shows creator, members and the rules in sentences, then "Join {name}" (`join_tournament`). Already a member says so and opens it. **Every unknown, revoked, expired, blocked or deleted-creator code is the one message** "No tournament matches that code. Check it and try again." (the server already sends one code). The old Builder join dialog was replaced by this screen. Deep link: `betanalyst://join/CODE` (intent filter on the main activity) opens the join screen with the code and shows the rules; it never joins by itself.
+4. **Void bet** (creator only). On a tournament the signed-in user created, "Settled bets (creator tools)" lists won and lost bets from `get_visible_bets` (the S2-safe path; only bets shown in full), with member names and legs. "Void bet" opens a sheet with the C19 effect text, a required reason (10 to 200 characters; backend accepts 3 to 280) and `correct_bet` (`p_action: "void_bet"`). The list reloads after success. Members never see the button.
+5. **Redesign**: all five screens use the theme tokens (`rd()`), card radius 18, 52dp pill buttons, 44dp+ touch targets, chips, no new colours or hosts; image loading and `BadgeUrls` untouched.
+
+Also: `ServerTournament` gained `creatorId` (read with the tournaments query); the local v1.3 tournament editor is unchanged except its buttons now read "New on this phone" so they are not confused with server tournaments. v1.3 scan code is untouched.
+
+## Contract notes (observed, not blocking)
+- API_CONTRACT sections 4.2 to 4.4 and 4.10 still describe the old bodies (`{tournament, server_time}`, `{invite}` with 201, `{correction, bet}`, `BET_NOT_SETTLED`, `NO_CHANGE`). The SQL and the table at the top return a flat tournament object plus `replayed`, `{invite, server_time}`, `{bet_id, correction_id, balance_change, new_status, already_corrected}` and `NOT_CORRECTABLE`. The app reads the SQL shapes and also accepts the wrapped shapes. Backend should refresh those sections.
+- `TOO_MANY_INVITES` exists in SQL but not in the contract; the app words it.
+- Contract says 10 wrong codes per hour; the SQL has no limit yet (known). `RATE_LIMITED` is worded in case an edge layer adds it.
+- FLOWS 2.4 says a new account that never completes the terms step "is removed by the server" on sign-out. No such server behaviour exists; the app only signs out.
+
+## Verified (ran)
+- GitHub Actions "Android build" on this branch: green (assembleDebug and testDebugUnitTest), run 44123577166 for the code commit.
+- `TournamentApiTest` (36 cases) also compiled and run on the JVM with the PyPI Kotlin compiler (all 36 passed): terms logic and real error shapes, every form rule, exact request bodies (create, invite, void, accept), plain numbers (no `5E+2`), idempotent body, 10-prize limit, invite parsing and C13 text, link parsing (only `betanalyst://join/CODE`), the one neutral INVITE_NOT_FOUND message, rule sentences, void list filtering and effect text, creator-only errors, a banned-word scan of every new string, and that no model number is in any body.
+- Not run in CI by me: the number of tests (report not opened by agents).
+
+## Not verified (no device, no live calls)
+Everything on screen (layout, date picker look per theme, keyboard handling, TalkBack order, 200% font); the real server answers (the app was written against the SQL, never called with a user token); `profile_settings` and `app_config` reads under RLS from the phone; the Android share sheet and clipboard; the deep link from a real chat app (custom schemes are often not tappable; the code is in the shared text too); rotation while the form is open (saved with a saver, untested); `get_visible_bets` row shape through PostgREST; `profiles` read of other members' names; the creator list on a tournament with real settled bets.
+
+## Decisions for the owner
+1. Terms wording: C2's second box says "read and accept the Terms of use and the Privacy notice", but those documents do not exist (OQ-25). I used "I accept the terms below." with five lines of terms (C28 in COPY.md). Approve or supply the documents.
+2. Invite link: custom scheme `betanalyst://join/CODE` (placeholder from the contract) works only if the receiver's app makes it tappable. Keep as is, or host a plain web page later (FLOWS 5.3).
+3. Prize and reason limits: app enforces 10 prizes (UX) and reasons of 10 to 200 (UX) although the backend allows more. Keep the stricter UX limits?
+4. Void sheet shows the change ("goes down by 100") not "from {old} to {new}", because the phone does not read other members' balances.
+5. When to switch `terms_enforced` on: only after the owner's own account has passed the gate once.
+
+## Owner: test on the S22 Ultra
+Install over the existing app (no uninstall): newest green "Android build" for branch `v2/p1-mobile-tournaments`, artifact `bet-analyst-debug-apk`.
+1. Open the app. The terms screen should cover everything (your account has not accepted yet). Check both boxes are unticked, Continue is grey until both are ticked, tap Continue. Matches appears. Close and reopen: no terms screen.
+2. Tournaments tab, "With friends": tap "Create a tournament". Try Review with an empty name: a message appears. Fill name, pick a few competitions, leave the rest, Review, read the sentences, Create tournament. You return to Tournaments and the new card shows a code.
+3. Tap Copy code, paste it somewhere; tap Share link and send it to a second account/phone. "New code" changes the code; the old one stops working.
+4. On the second account: Tournaments > Join with a code, type the code in lower case with a space, Find: the rules appear; Join. A wrong code shows "No tournament matches that code..."; same message for a stopped code.
+5. Tap the shared link on the second phone if it is tappable: the join screen opens with the code and the rules, nothing joined yet.
+6. Void bet (needs a settled bet in a tournament you created, so after a match finishes): open "Settled bets (creator tools)", Void bet, a reason under 10 characters keeps the button grey, then confirm. The second account's bet should show Void and the stake back. Only your own tournaments show this link.
+7. Settings > Appearance: switch themes and look at the terms screen, create form and join screen (open each from the app). Send screenshots of anything unreadable.

@@ -718,3 +718,45 @@ Never used near either forecast: "value", "edge", "bet on", "back", "take", "bet
 
 ### C27 addition (17 Nov, PM)
 "My model is not available for this match." is approved as the fallback when mapping fails.
+
+## C28 — Terms screen, create, invite and void (proposed by Mobile, 17 Nov, phase 1 task 2)
+
+Proposed wording for screens the app now has. The Terms of use and Privacy notice are still not written (OQ-25), so the screen carries a short summary instead of two links, and the second box says "I accept the terms below." (C2 says "I have read and accept the Terms of use and the Privacy notice", which would be untrue with no documents). Replace this when the documents exist.
+
+Terms screen: heading `Adults only` (C2); body is the full C1 statement; then `The terms in short` with these lines:
+
+> Your name and avatar are shown to the people in your tournaments.
+> Your bets in a tournament are visible to its members from kickoff.
+> You can turn off sharing and copying of your bets in Settings.
+> Do not use another person's name or post anything abusive. Members can block and report each other.
+> You can delete your account from the app. Your tournament bets stay under the name "Deleted user".
+
+Boxes: `I am 18 or older.` and `I accept the terms below.` Line: C2 "Bet Analyst is for adults. If you are under 18, please sign out." Buttons: `Continue`, `Sign out`.
+
+| Situation | Wording |
+| --- | --- |
+| Sign-in screens, above the button | `You confirm your age and accept the terms on the next screen.` |
+| Terms changed after this app version was made | `The terms have changed since this version of the app was made. Update the app to continue.` |
+| Age box not ticked (server) | `Tick the box to confirm that you are 18 or older.` |
+| Account row not ready | `Your account is not ready yet. Wait a minute and try again.` |
+| Any other failure | `Something went wrong. Nothing was saved. Try again.` |
+| Terms required by any action | `Confirm your age and accept the terms first.` |
+| Create, staking choices | C12 text, with the share and threshold typed in two fields |
+| Create, review heading | `Check the rules` |
+| Create, too many open | `You already have 5 open tournaments that you created. Wait for one to end before creating another.` |
+| Create, name | `Give the tournament a name of 3 to 40 characters.` |
+| Create, dates | `The start date cannot be in the past.` / `The end date must be on or after the start date.` / `A tournament can run for at most 365 days.` |
+| Create, competitions | `Choose at least one competition.` |
+| Create, odds limit | `Enter an odds limit from 2 to 500.` |
+| Create, prizes | `At most 10 prizes, each up to 40 characters.` |
+| Invite card, no code (creator) | `There is no active code. Make one to invite people.` |
+| Invite card, no code (member) | `The creator has no active code right now.` |
+| Invite, stop a code | `That code no longer works. People who already joined stay in.` |
+| Join, intro | `Type or paste the code you were given. Letter case and spaces are ignored.` |
+| Join, any unknown, revoked, expired or blocked code | `No tournament matches that code. Check it and try again.` (one message, C14) |
+| Void sheet, effect | `The stake of {stake} is returned and the payout of {payout} is taken back. {name}'s balance goes down by {x}. Every member will see this correction and your reason. It cannot be undone.` (the phone does not read the member's balance, so it states the change, not "from {old} to {new}") |
+| Void, reason | label and help as C19; 10 to 200 characters (the backend accepts 3 to 280) |
+| Void, no settled bets | `No settled bets to correct yet. Won and lost bets appear here once all their matches have kicked off.` |
+| Void, done | `Bet voided. {name}'s stake was returned. All members can see the correction.` |
+| Void, creator only | `Only the creator of this tournament can void a bet.` |
+| Void, wrong state | `This bet cannot be voided. Only bets that are won or lost can be.` |
