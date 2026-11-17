@@ -1,3 +1,19 @@
+# Backend — handoff (fix: permission denied for schema private, 17 Nov)
+
+Branch `v2/p1-backend-fix-private`. New additive migration `0002_fix_private_usage.sql` (0001 untouched; its recorded checksum stays valid).
+Cause: `private.latch_fixture_started()` (fixtures trigger, F-2) ran as the caller and called `private.fixture_has_started()`; `service_role`
+has no USAGE on schema private, so every UPDATE of `fixtures` by the job failed (inserts passed: that branch calls nothing in private).
+My earlier tests updated fixtures as superuser, which hid it. Fix: five trigger functions are now SECURITY DEFINER with `search_path = ''`
+(`latch_fixture_started`, `forbid_settlement_change`, `check_stake_refund`, `check_bet_has_legs`, `freeze_tournament_children`); no grant on
+schema private to anyone. The audit table is in the migration header. New `07_service_role_ops.sql` (51 checks) runs the job's operations as
+service_role; against 0001 alone it fails 8 checks with the exact live error, with 0002 it passes. It also checks clients still cannot reach
+private objects (only the nine policy helpers are executable by `authenticated`, none by `anon` or `service_role`). `deploy/apply.sh` needed no
+change to apply 0002 (skips 0001, applies 0002, counts stay 29 tables / 32 policies); I added two read-only post-check lines.
+Observation: an odds snapshot that a forecast was made from cannot be deleted while that forecast exists (set-null update is refused by the
+immutability guard); delete the forecast first. Left as is (reproducibility).
+
+---
+
 # Backend — handoff (deploy workflow, 17 Nov)
 
 Branch `v2/p1-backend-deploy`. Adds `.github/workflows/deploy-db.yml` (manual, main only, secret `SUPABASE_DB_URL`) and

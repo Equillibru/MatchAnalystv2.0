@@ -70,16 +70,26 @@ got=$(psqlq -F ' ' -c "select
   (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r'
      and (has_table_privilege('anon', c.oid, 'INSERT') or has_table_privilege('anon', c.oid, 'UPDATE') or has_table_privilege('anon', c.oid, 'DELETE')
        or has_table_privilege('authenticated', c.oid, 'INSERT') and c.relname not in ('blocks')
-       or has_table_privilege('authenticated', c.oid, 'DELETE') and c.relname not in ('blocks', 'assistant_profiles')))")
-read -r tables norls policies badgrants <<<"$got"
+       or has_table_privilege('authenticated', c.oid, 'DELETE') and c.relname not in ('blocks', 'assistant_profiles'))),
+  (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'private' and (has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('service_role', p.oid, 'EXECUTE'))
+       or (has_schema_privilege('service_role', 'private', 'USAGE')::int * 1) > 0 and p.oid is not null and n.nspname = 'private'),
+  (select count(*) from pg_trigger tg join pg_proc p on p.oid = tg.tgfoid join pg_namespace n on n.oid = p.pronamespace
+    where not tg.tgisinternal and n.nspname = 'private' and not p.prosecdef
+      and p.proname not in ('forbid_change', 'forbid_tournament_bet_delete', 'freeze_tournament_rules'))")
+read -r tables norls policies badgrants privreach invoker <<<"$got"
 echo "tables in public: $tables (expected $want_tables)"
 echo "tables without row-level security: $norls (expected 0)"
 echo "policies in public: $policies (expected $want_policies)"
 echo "tables the API roles can write beyond the intended few: $badgrants (expected 0)"
+echo "private functions reachable by anon or service_role, or schema private usable by service_role: $privreach (expected 0)"
+echo "private trigger functions running as the caller that may touch private or tables (0002): $invoker (expected 0)"
 ok=1
 [ "$tables" = "$want_tables" ] || ok=0
 [ "$norls" = "0" ] || ok=0
 [ "$policies" = "$want_policies" ] || ok=0
 [ "$badgrants" = "0" ] || ok=0
+[ "$privreach" = "0" ] || ok=0
+[ "$invoker" = "0" ] || ok=0
 if [ "$ok" != 1 ]; then echo "POST-CHECK FAILED"; exit 1; fi
 echo "POST-CHECK PASSED"
