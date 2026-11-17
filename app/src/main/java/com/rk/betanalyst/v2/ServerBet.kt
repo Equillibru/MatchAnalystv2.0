@@ -16,6 +16,10 @@ data class ServerLeg(
     val selection: String,
     val line: Double?,
     val odds: Double,
+    val homeName: String = "",
+    val awayName: String = "",
+    val homeImage: String? = null,
+    val awayImage: String? = null,
 )
 
 /** The in-memory bet being built from server matches. Nothing is sent anywhere until the server call exists. */
@@ -73,6 +77,7 @@ object MarketRows {
         key = "${f.id}:${r.market}:${r.selection}:${r.line ?: ""}",
         fixtureId = f.id, matchLabel = "${f.homeName} v ${f.awayName}", kickoffIso = f.kickoffAt,
         title = r.title, market = r.market, selection = r.selection, line = r.line, odds = r.odds ?: 0.0,
+        homeName = f.homeName, awayName = f.awayName, homeImage = f.homeImage, awayImage = f.awayImage,
     )
 
     fun oddsText(o: Double?): String = if (o == null) "-" else String.format(Locale.US, "%.2f", o)

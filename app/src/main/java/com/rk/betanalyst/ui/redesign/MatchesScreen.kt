@@ -175,8 +175,8 @@ fun MatchCard(f: FixtureWithForecast, my: MyModelPhase, onClick: () -> Unit, onI
             Text(f.competition, color = c.muted, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
             Text(kickoffShort(f.kickoffAt), color = c.muted, fontSize = 12.sp)
         }
-        TeamRow(f.homeName, null)
-        TeamRow(f.awayName, MyModelText.staleOddsTag(f.odds, now))
+        TeamRow(f.homeName, f.homeImage, null)
+        TeamRow(f.awayName, f.awayImage, MyModelText.staleOddsTag(f.odds, now))
         if (fc == null) {
             Text("No forecast yet.", color = c.muted, fontSize = 14.sp)
         } else {
@@ -194,10 +194,10 @@ fun MatchCard(f: FixtureWithForecast, my: MyModelPhase, onClick: () -> Unit, onI
 }
 
 @Composable
-private fun TeamRow(name: String, tag: String?) {
+private fun TeamRow(name: String, imageUrl: String?, tag: String?) {
     val c = rd()
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        TeamBadge(name)
+        TeamBadge(name, imageUrl = imageUrl)
         Text(name, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
         if (tag != null) {
             Text(
