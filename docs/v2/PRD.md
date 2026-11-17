@@ -166,3 +166,6 @@ invite-only virtual-money tournaments, a bet builder, and shareable bets.
 
 ## Added 17 Nov (00:16): UX polish decisions (owner)
 D1 gap wording: "Gap: +4 points" with a help sheet (no "value"/"EDGE"). D2 final builder button: "Place bet". D3 match card: two stacked rows, Shared forecast then My model. D4 Scan: merge fully into one Matches tab. D5 first run: app intro, sign in, tournament, matches; API keys under Advanced. D6 theme: follow the phone. Plan: docs/v2/ux/POLISH_PLAN.md (Must M1-M5 first, then Should S1-S6).
+
+## Added 17 Nov (14:20): themes
+Selectable colour themes are in scope (replaces D6 "follow the phone"): Pitch (default), Midnight, Graphite, Daylight, Sunrise, Follow phone. Settings > Appearance, stored on the phone only. Contrast 4.5:1 body / 3:1 large, tested; forecasts stay distinguishable by lightness and label, never by hue alone.
