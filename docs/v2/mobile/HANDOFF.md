@@ -311,3 +311,41 @@ Tests added: FormatTest, SpeakTest, MatchCardTextTest.
 
 Not verified (no device): visual layout and spacing, TalkBack reading order, 200% font scale (the five-label bar is now four labels and capped at 130%), the Won/Lost/More row at large fonts, dark and light themes.
 Not done: Add button on the server match card (the builder cannot place bets on server fixtures yet; the shared row shows the price only), real team badges (M6 needs image URLs), server matches inside the Matches tab (they remain on Account), S2 first-run order, S3, S6, C items. "Gap" is model chance minus 1/odds (price implied chance); older picks used expected return, so numbers differ from v1.3.
+
+---
+
+# Phase 1, task 4: redesign screens and themes (branch `v2/p1-mobile-redesign`)
+
+17 Nov 2026 · Mobile agent. CI: Android build green on the screens commit (run 44092571174) and the themes commit (run 44093025728); two earlier runs failed on one wrong test expectation, fixed.
+
+## What changed (from docs/v2/ux/redesign/*.dc.html)
+1. **Matches tab** (home): server matches as cards: competition and kickoff, two team rows with placeholder initials badges, ONE stacked bar per forecast with three percentages under it, My model smaller and in the second accent, a gap line only at 5 points or more ("Gap: +7 points on Away win", with "What does this mean?"), an "Odds N h old" tag only when stale over 6 h, filter chips Today / Tomorrow / Weekend / All leagues (starts on Today if anything is on today, else All). Explainers, "Learned from N matches" and the C27 sentences are behind the info marks and the gap link. Buttons below the list: "Scan for new matches", "My scanned picks" (the old Picks screen), "Refresh matches". Signed out: a card with "Sign in".
+2. **Match detail** (tap a card): teams, Shared forecast card, Markets list (1X2, Over 2.5, both teams to score, double chance) with Add where the server has a price, My model block without Add, bottom bar "Your bet: N legs / Combined odds / Open".
+3. **Builder** (full screen): tournament or Practice switch (active v1.3 tournament), legs with remove, stake chips 10/25/50/100, "Returns if all win" largest, rule checks from the tournament's local rules (odds limit, stake rule, first kickoff), Place bet.
+4. **Tournament home**: header and cards filled from the active local tournament (balance, goal, rules as sentences); your row is real; friends and ranking are a clearly marked placeholder. The old tournament list, edit and New stay below ("All tournaments").
+5. **Stats**: new header, accuracy block (shows "collecting data", no numbers: nothing is scored yet), "Your bets in <tournament>" placed/won/lost and net result from this phone's bets. The old charts stay below. "Your pattern" block not built.
+6. **Welcome** replaces the old key-first intro: logo, three points, terms checkbox, Sign in with Google, hint that keys live under Settings > Advanced. Added "Continue without signing in" (not in the mockup). Settings: key section renamed "Advanced: API keys".
+7. **Account** is now a small profile/sign-out screen (server matches were removed from it). Bottom bar: Matches, Tournaments, My bets, Stats; own headers replace the app bar on Matches, Tournaments, Stats, match detail and builder.
+8. **Themes**: tokens in `ui/theme/AppThemes.kt`; Pitch, Midnight, Graphite, Daylight, Sunrise, Follow phone (Pitch/Daylight). Settings > Appearance lists them with swatch strips; applies at once; stored in SharedPreferences `ui_theme` (phone only). Status and navigation bar colours and icon tone follow the theme. The redesign screens take every colour from the tokens (`rd()`); older v1.3 screens follow through the Material scheme built from the same tokens. `ThemeContrastTest` computes WCAG ratios: text, muted text, both accents and button text must be 4.5:1 on background, card, inner card and nav in all five palettes; Shared forecast and My model accents must differ in luminance by at least 0.05.
+
+## Deviations from the mockups
+- Pitch My model blue is #A8C6FF, not #8FB8FF: the README blue is almost the same lightness as the green, which breaks the "not by hue alone" rule.
+- Team names are shown in full next to the badge (the mockup has them swapped with the initials).
+- The mockup's chips are 44dp tall (touch target) instead of about 34.
+
+## Stubs and placeholders (said plainly)
+- **Place bet does nothing on the server**: `place_bet` and `price_builder` are text only in API_CONTRACT. The builder shows "Placing bets on server matches is coming next. Nothing was placed." Combined odds and returns are the plain product of leg prices, labelled as such; the server prices same-match legs together.
+- The scanned picks still use the old bet slip bar and sheet (restyled only by the theme colours), because they create local bets.
+- Tournament standings, accuracy percentages and bookmaker accuracy are placeholders (no data yet). Team badges are initials (M6 needs image URLs).
+
+## Not verified (no device)
+Everything visual: card layout, spacing, bar proportions, every theme on screen (none checked by eye, all five palettes only by the contrast test), status/navigation bar colours on One UI 8, light and dark system bars, TalkBack order on the new screens, 200% font scale, the Welcome layout on a small screen. Server field names read for markets (btts, double_chance keys) follow API_CONTRACT and were never run against the real server.
+
+## Owner test on the S22 Ultra
+Install over the existing app (no uninstall): newest green "Android build" on branch v2/p1-mobile-redesign, artifact `bet-analyst-debug-apk`.
+1. First run of this build shows your old intro state: to see the new Welcome open Settings (profile icon, Settings), tap "Show the intro again", then restart the app.
+2. Matches (home tab, signed in): cards with two stacked bars; tap the "i" marks and "What does this mean?" for the explanations; filter chips; "Scan for new matches" and "My scanned picks" still work.
+3. Tap a card: markets list; tap the green plus on two markets; tap Open on the bottom bar: Builder; try the switch, stake chips and the checks; tap Place bet and read the "coming next" message.
+4. Tournaments: home block on top, your older tournaments below. Stats: new top blocks, old charts below.
+5. Settings > Appearance: tap each theme; the whole app, status bar and bottom bar should change at once; close and reopen the app: the choice stays. "Follow phone": switch the phone between light and dark.
+6. Send screenshots of Matches, Match detail and Builder in two themes, plus anything unreadable.
