@@ -612,6 +612,12 @@ def run_audit(ctx):
     return not findings
 
 
+def run_odds_audit(ctx):
+    """Read-only quote report (selects only; no provider call, no Odds credits). See oddsaudit.py."""
+    from . import oddsaudit
+    return oddsaudit.audit(ctx)
+
+
 def run_crest_audit(ctx):
     """Read-only (selects, plus free football-data.org calls and one request per crest host). True when every team has a loadable image."""
     crests.audit(ctx, probe_fn=(lambda u: {"skipped": "dry run, no network"}) if getattr(ctx, "dry", False) else crests.probe)

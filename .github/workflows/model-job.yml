@@ -1,8 +1,6 @@
 # Bet Analyst v2, phase 1: the server model job (ingest fixtures, odds, results; write forecasts to Supabase).
-# Schedule: 8 runs a day (02:10, 05:10, ... 23:10 UTC). The 05:10 run is the daily full run (fixtures for every competition);
-# the others only poll what is due under the credit plan in docs/v2/model/PILOT_DATA_PLAN.md.
-# Plus a results poll at minute 40 from 13:00 to 22:00 UTC (10 runs; match windows, QA L-6): football-data.org only, and only for competitions
-# with an unfinished match past kickoff. Matches that end outside that window are picked up by the next 8-a-day run. 18 runs a day in all.
+# Schedule: 4 runs a day. Full runs (all=ingest+forecast; fixtures for every competition; run.py FULL_HOURS) at 11:10 and 14:10 UTC, which also
+# poll what is due under the credit plan in docs/v2/model/PILOT_DATA_PLAN.md; results-only runs at 16:40 and 18:40 UTC (football-data.org only).
 # Manual run: mode "dry-run" (default: no secret, no provider, no database, any branch), "live" (main only), or
 # "backfill" (main only): finished matches with final scores from backfill_from to backfill_to for every football-data.org competition.
 # Secrets are read only in the live job, as environment variables, and are never printed.
@@ -16,11 +14,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "dry-run: sample data and an in-memory database; live: real providers and Supabase (main only); backfill: past results (main only); audit: read-only team identity report (main only); crest-audit: read-only badge and flag report (main only, free football-data.org calls, no Odds credits); crests: fill missing badges and flags in teams.image_url (main only, no Odds credits); repair: fix team rows and regenerate affected forecasts (main only, needs confirm)"
+        description: "dry-run: sample data and an in-memory database; live: real providers and Supabase (main only); backfill: past results (main only); audit: read-only team identity report (main only); crest-audit: read-only badge and flag report (main only, free football-data.org calls, no Odds credits); crests: fill missing badges and flags in teams.image_url (main only, no Odds credits); odds-audit: read-only report on stored quotes, freshness, credit spend and read policies (main only, database only: no provider call, no Odds credits); repair: fix team rows and regenerate affected forecasts (main only, needs confirm)"
         required: true
         default: "dry-run"
         type: choice
-        options: [dry-run, live, backfill, audit, repair, crest-audit, crests]
+        options: [dry-run, live, backfill, audit, repair, crest-audit, crests, odds-audit]
       step:
         description: "Which job to run"
         required: true
@@ -214,3 +212,22 @@ jobs:
           FOOTBALL_DATA_KEY: ${{ secrets.FOOTBALL_DATA_KEY }}
           PLAN: ${{ inputs.plan_only && '--plan-only' || '' }}
         run: python3 -B -I model/server/run.py crests $PLAN
+
+  odds-audit:
+    # Read-only: selects from the database only. No Odds API key, no football-data.org key, no provider call, no write. Main only.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'odds-audit'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Offline tests (no key, no network)
+        run: python3 -B -I model/server/test_server.py
+      - name: Quote audit (log only)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 -B -I model/server/run.py odds-audit

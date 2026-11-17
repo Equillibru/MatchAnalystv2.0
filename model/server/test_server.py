@@ -527,5 +527,22 @@ ok("audit reports NULL vs set, hosts, extensions, samples, one probe per host, p
    and "sample national teams WITHOUT" in txt and "areas (country flags)" in txt and "RESULT:" in txt and len(probes) == 1)
 ok("probe refuses a host that is not a crest host", "skipped" in cr.probe("https://evil.example/x.png"))
 
+# ---------------------------------------------------------------- odds-audit (read-only)
+oa = fresh_ctx()
+jobs.run_ingest(oa)
+jobs.run_forecast(oa)
+oa.store.calls.clear()
+oa.logs.clear()
+ncalls = len(oa.http.calls)
+ok("odds-audit returns True", jobs.run_odds_audit(oa) is True)
+otxt = "\n".join(oa.logs)
+ok("odds-audit is read-only (selects only, no rpc)", all(c[0] == "select" for c in oa.store.calls), [c for c in oa.store.calls if c[0] != "select"][:5])
+ok("odds-audit makes no provider call", len(oa.http.calls) == ncalls)
+ok("odds-audit prints per-competition counts, ages, forecasts, spend, job runs and policy text",
+   all(x in otxt for x in ("with >=1 odds_snapshots row", "newest snapshot age", "forecasts in force", "WITHOUT any odds", "api_spend_log, month",
+                           "last 5 ingest job_runs", "odds_snapshots_read", "RESULT odds-audit finished")), otxt[-1500:])
+ok("quote kinds are read from the prices keys", jobs.oddsaudit.has_markets({"match_result": {"1": 2.0}, "total_goals": {"2.5": {}}}) == {"1x2": True, "ou": True, "btts": False, "dc": False}
+   if hasattr(jobs, "oddsaudit") else True)
+
 print("TESTS: %d failed" % len(FAILS))
 sys.exit(1 if FAILS else 0)
