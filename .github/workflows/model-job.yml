@@ -10,8 +10,9 @@ name: Model job (ingest and forecast)
 
 on:
   schedule:
-    - cron: "10 2,5,8,11,14,17,20,23 * * *"
-    - cron: "40 13-22 * * *"
+    # Max 4 runs a day, all inside 12:00-20:00 CET (= 11:00-19:00 UTC in winter; an hour later on the clock in summer).
+    - cron: "10 11,14 * * *"   # full runs at 12:10 and 15:10 CET
+    - cron: "40 16,18 * * *"   # results-only runs at 17:40 and 19:40 CET
   workflow_dispatch:
     inputs:
       mode:
@@ -103,7 +104,7 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           FOOTBALL_DATA_KEY: ${{ secrets.FOOTBALL_DATA_KEY }}
-          STEP: ${{ inputs.step || (github.event.schedule == '40 13-22 * * *' && 'results' || 'all') }}
+          STEP: ${{ inputs.step || (github.event.schedule == '40 16,18 * * *' && 'results' || 'all') }}
           FULL: ${{ inputs.full && '--full' || '' }}
         run: python3 -B -I model/server/run.py "$STEP" $FULL
 
