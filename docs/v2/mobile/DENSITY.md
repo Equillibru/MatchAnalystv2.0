@@ -66,3 +66,16 @@ Owner screenshot on the S22 Ultra: each row showed only `Home 58% ▾` and a bar
 - The `Tournament: Europe` line is gone from the list. The active tournament now shows as `Active tournament: Europe` at the top of the filter menu.
 
 **Tests.** `rowAlwaysCarriesTimeAndBothTeams` (the row text builder always has time, home and away, with or without a forecast, for home, draw and away favourites), `teamColumnKeepsRoomOnNarrowPhones` (width rule at 320 to 450 dp). Limitation: a screenshot test (Paparazzi or Robolectric) would need new dependencies and layout rendering that CI does not have; the app has none today, and I did not add them. So the layout itself is still checked only by reading and on the phone.
+
+## Opened row made compact (17 Nov, owner feedback)
+
+Owner screenshot: the opened row (competition line, `Shared forecast same for everyone` with info icon, a full-width bar, three labelled percentages, the sentence `My model does not cover this competition.` and a full-width `Open match` pill, all on a rounded card) used far too much of the screen.
+
+**Height, before** (default font, My model not covering the match, as in the screenshot): outer padding 4 + 4, card padding 14 + 14, competition line 16, `Shared forecast` block 54 (title 17 + gap 6 + bar 8 + gap 6 + percentages 17), My model sentence 16, `Open match` pill 48, three gaps of 10 = 30: **about 200 dp**, which is about 3 compact rows (65 dp). With a My model forecast it is 54 dp bigger: about 238 dp.
+
+**Height, after:** padding 2 + 4, competition caption row 28 (info icon 32 dp inside it), column labels 14, `Shared` line 22, `My model` line 22 (the `Open match ›` text button sits to the right of these three lines, 48 dp tall, so it adds nothing): **about 92 dp**, one row and a half, and the same height whether or not My model has numbers. About 108 dp less (54 percent) for the common case. All estimates from layout arithmetic, not measured.
+
+What changed: the card (rounded 14 dp, 14 dp padding) is now a square-cornered tinted band (`card` colour, same 1 dp divider below); the bar is gone (three numbers carry the information); `Home / Draw / Away` are printed once as column labels; the sub-label `same for everyone` and the `Open match` pill were dropped (info icon opens the help sheet; `Open match ›` is a text button); My model without numbers is a short muted `n/a` (full C27 sentence kept for TalkBack, detail and help). Open and close are animated lightly (150 ms expand plus fade, 120 ms shrink); one row is open at a time. At font scale 1.3 or more the `Open match ›` button moves under the three lines, labels may wrap, and no height is fixed (`heightIn(min)`), so 200% text grows instead of clipping.
+
+Sorting, the Sort pill and the flat list are in `SORTING.md`. Code: `v2/ExpandedStrip.kt` (strip wording, My model states), `ui/redesign/CompactMatchRow.kt` (`ExpandedStripView`). Tests: `MatchSortTest` (strip text for all My model states, spoken sentence).
+
