@@ -31,6 +31,7 @@ import com.rk.betanalyst.v2.BetErrors
 import com.rk.betanalyst.v2.BetFlow
 import com.rk.betanalyst.v2.CorrectableBet
 import com.rk.betanalyst.v2.CorrectionApi
+import com.rk.betanalyst.v2.DeclutterText
 import com.rk.betanalyst.v2.Invite
 import com.rk.betanalyst.v2.InviteApi
 import com.rk.betanalyst.v2.Res
@@ -61,12 +62,10 @@ fun ServerTournamentsSection(onCreate: () -> Unit, onJoin: () -> Unit) {
         if (!st.signedIn && st.tournamentsLoaded) {
             Text("Sign in to create or join an invite-only tournament. Open your profile on the Matches tab.", color = c.muted, fontSize = 14.sp)
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                RdSecondaryButton("Create a tournament", onClick = onCreate, modifier = Modifier.weight(1f))
-                RdSecondaryButton("Join with a code", onClick = onJoin, modifier = Modifier.weight(1f))
-            }
+            RdPrimaryButton("Create a tournament", onClick = onCreate)
+            RdLink("Join with a code", onClick = onJoin)
             if (st.tournamentsLoaded && st.tournaments.isEmpty())
-                Text("No tournaments yet. Create one and invite friends, or join one with a code. All balances are virtual.", color = c.muted, fontSize = 14.sp)
+                Text("No tournaments yet. Create one, or join a friend's with their code.", color = c.muted, fontSize = 14.sp)
         }
         st.tournaments.forEach { t -> ServerTournamentCard(t, creator = me != null && t.creatorId == me) }
     }
@@ -77,27 +76,36 @@ private val dayFmt = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 @Composable
 private fun ServerTournamentCard(t: ServerTournament, creator: Boolean) {
     val c = rd()
+    val context = LocalContext.current
+    val flow by TournamentFlow.state.collectAsState()
+    val inv = flow.invites[t.id]
+    LaunchedEffect(t.id) { TournamentFlow.loadInvite(context, t.id) }
     val ends = runCatching { dayFmt.format(OffsetDateTime.parse(t.endsAt).atZoneSameInstant(ZoneId.systemDefault())) }.getOrNull()
+    val status = DeclutterText.status(t.status, t.endsAt, System.currentTimeMillis())
+    // The card: name, members, status and the code. Everything else is under Details.
     RdCard {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(t.name, color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("Invite-only" + (ends?.let { "  ·  ends $it" } ?: "") + if (creator) "  ·  you created it" else "", color = c.muted, fontSize = 13.sp)
-            }
-            t.balance?.let {
-                Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
-                    Text("Balance", color = c.muted, fontSize = 12.sp)
-                    Text(BetErrors.num(it), color = c.green, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                }
-            }
+        Text(t.name, color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(listOfNotNull(DeclutterText.members(t.memberCount), status).joinToString("  ·  "), color = c.muted, fontSize = 14.sp)
+        val code = inv?.invite?.code
+        when {
+            code != null -> Text(code, color = c.text, fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 4.sp)
+            inv == null || !inv.loaded -> Text("Loading...", color = c.muted, fontSize = 14.sp)
+            else -> Text(DeclutterText.NO_CODE_SHORT, color = c.muted, fontSize = 14.sp)
         }
-        InviteCard(t, creator)
-        if (creator) CorrectionsBlock(t)
+        RdMore(DeclutterText.DETAILS) {
+            Text(
+                "Invite-only" + (ends?.let { "  ·  ends $it" } ?: "") + if (creator) "  ·  you created it" else "",
+                color = c.muted, fontSize = 13.sp,
+            )
+            t.balance?.let { Text("Your balance  ${BetErrors.num(it)}", color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+            InviteActions(t, creator)
+            if (creator) CorrectionsBlock(t)
+        }
     }
 }
 
 @Composable
-private fun InviteCard(t: ServerTournament, creator: Boolean) {
+private fun InviteActions(t: ServerTournament, creator: Boolean) {
     val c = rd()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -105,42 +113,31 @@ private fun InviteCard(t: ServerTournament, creator: Boolean) {
     val inv = flow.invites[t.id]
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
-    LaunchedEffect(t.id) { TournamentFlow.loadInvite(context, t.id) }
-    Column(
-        Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        val code: Invite? = inv?.invite
-        Column(
-            Modifier.fillMaxWidth().padding(0.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("Invite code", color = c.muted, fontSize = 13.sp)
-            when {
-                inv == null || (!inv.loaded && inv.invite == null) -> Text("Loading...", color = c.muted, fontSize = 14.sp)
-                code != null -> {
-                    Text(code.code, color = c.text, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 4.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        RdSecondaryButton(if (copied) "Copied" else "Copy code", onClick = { clipboard.setText(AnnotatedString(code.code)); copied = true }, modifier = Modifier.weight(1f))
-                        RdSecondaryButton("Share link", onClick = {
-                            val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, InviteApi.shareText(t.name, code)) }
-                            context.startActivity(Intent.createChooser(send, "Share invite").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        }, modifier = Modifier.weight(1f))
-                    }
-                    Text(InviteText.HELP, color = c.muted, fontSize = 13.sp)
-                    if (creator) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        RdLink("New code", onClick = { copied = false; scope.launch { TournamentFlow.createInvite(context, t.id, revokeOthers = true) } })
-                        RdLink("Stop this code", onClick = { copied = false; scope.launch { TournamentFlow.revokeInvite(context, t.id, code) } })
-                    }
+    val code: Invite? = inv?.invite
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        when {
+            inv == null || (!inv.loaded && inv.invite == null) -> Unit
+            code != null -> {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    RdSecondaryButton(if (copied) "Copied" else "Copy code", onClick = { clipboard.setText(AnnotatedString(code.code)); copied = true }, modifier = Modifier.weight(1f))
+                    RdSecondaryButton("Share link", onClick = {
+                        val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, InviteApi.shareText(t.name, code)) }
+                        context.startActivity(Intent.createChooser(send, "Share invite").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }, modifier = Modifier.weight(1f))
                 }
-                creator -> {
-                    Text(InviteText.NO_CODE_CREATOR, color = c.muted, fontSize = 14.sp)
-                    RdSecondaryButton("Make a code", onClick = { scope.launch { TournamentFlow.createInvite(context, t.id, revokeOthers = false) } }, enabled = !inv.busy)
+                Text(InviteText.HELP, color = c.muted, fontSize = 13.sp)
+                if (creator) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    RdLink("New code", onClick = { copied = false; scope.launch { TournamentFlow.createInvite(context, t.id, revokeOthers = true) } })
+                    RdLink("Stop this code", onClick = { copied = false; scope.launch { TournamentFlow.revokeInvite(context, t.id, code) } })
                 }
-                else -> Text(InviteText.NO_CODE_MEMBER, color = c.muted, fontSize = 14.sp)
             }
-            inv?.message?.let { Text(it, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+            creator -> {
+                Text(InviteText.NO_CODE_CREATOR, color = c.muted, fontSize = 14.sp)
+                RdSecondaryButton("Make a code", onClick = { scope.launch { TournamentFlow.createInvite(context, t.id, revokeOthers = false) } }, enabled = !inv.busy)
+            }
+            else -> Text(InviteText.NO_CODE_MEMBER, color = c.muted, fontSize = 14.sp)
         }
+        inv?.message?.let { Text(it, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
     }
 }
 

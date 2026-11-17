@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +21,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -122,5 +127,26 @@ fun RdFormHeader(title: String, subtitle: String?, onClose: () -> Unit) {
             Text(title, color = c.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             if (subtitle != null) Text(subtitle, color = c.muted, fontSize = 13.sp, maxLines = 2)
         }
+    }
+}
+
+/**
+ * A "More" row: one line that opens and closes the secondary content under it. Closed by default, 48dp tall, announced
+ * as a button with an Expanded or Collapsed state. Used instead of showing everything at once.
+ */
+@Composable
+fun RdMore(title: String, modifier: Modifier = Modifier, startOpen: Boolean = false, content: @Composable () -> Unit) {
+    val c = rd()
+    var open by rememberSaveable { mutableStateOf(startOpen) }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable { open = !open }
+                .semantics(mergeDescendants = true) { role = Role.Button; stateDescription = if (open) "Expanded" else "Collapsed" },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, color = c.green, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Text(if (open) "Hide" else "Show", color = c.muted, fontSize = 13.sp)
+        }
+        if (open) content()
     }
 }

@@ -66,31 +66,9 @@ fun TournamentHome(t: Tournament, balance: Double, onEdit: () -> Unit) {
                 Text(if (t.goalBalance > 0) Fmt.money(t.goalBalance) else "-", color = c.green, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             }
         }
-        // The only real standing in this build is yours.
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.inner)
-                .border(1.5.dp, c.green, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("1", color = c.muted, fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp))
-            TeamBadge("You")
-            Text("You", color = c.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text(Fmt.money(balance), color = c.text, fontWeight = FontWeight.Bold)
-        }
-        Text(
-            "Placeholder: friends and the ranking appear when invite-only tournaments run on the server. " +
-                "This build has no server tournaments yet, so only you are listed.",
-            color = c.muted, fontSize = 13.sp,
-        )
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.card).clickable(onClick = onEdit).padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Rules", color = c.text, fontWeight = FontWeight.Bold)
-                Text("Edit", color = c.blue, fontSize = 14.sp)
-            }
+        RdMore("Rules") {
             Text(TournamentText.rules(t), color = c.muted, fontSize = 14.sp)
+            RdLink("Edit the rules", onClick = onEdit)
         }
     }
 }

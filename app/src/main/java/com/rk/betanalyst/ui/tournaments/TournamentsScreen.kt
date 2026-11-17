@@ -114,9 +114,10 @@ fun TournamentsScreen(
                     item(key = "home") {
                         com.rk.betanalyst.ui.redesign.TournamentHome(h.tournament, h.balance) { editing = h.tournament }
                     }
-                    item(key = "all-head") { SectionHeader("All tournaments") }
+                    // One tournament on the phone: the home block above already shows it. The list is for two or more.
+                    if (ui.rows.size > 1) item(key = "all-head") { SectionHeader("All tournaments") }
                 }
-                items(ui.rows, key = { it.tournament.id }) { row ->
+                items(if (ui.rows.size > 1) ui.rows else emptyList(), key = { it.tournament.id }) { row ->
                     TournamentCard(
                         row = row,
                         isActive = row.tournament.id == ui.activeId,
@@ -165,6 +166,7 @@ private fun TournamentCard(row: TournamentRow, isActive: Boolean, onSelect: () -
         colors = if (isActive) CardDefaults.cardColors(containerColor = cs.secondaryContainer) else CardDefaults.cardColors(),
         modifier = Modifier.fillMaxWidth(),
     ) {
+        var open by androidx.compose.runtime.saveable.rememberSaveable(t.id) { mutableStateOf(false) }
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -174,29 +176,27 @@ private fun TournamentCard(row: TournamentRow, isActive: Boolean, onSelect: () -
                     modifier = Modifier.weight(1f),
                 )
                 if (isActive) Pill("Active", cs.primary, cs.onPrimary)
-                IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, contentDescription = "Edit") }
             }
             Text(
                 Fmt.money(row.balance),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
             )
-            Text(
-                "Goal ${Fmt.money(t.goalBalance)} · started ${Fmt.money(t.startBalance)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = cs.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(8.dp))
-            LinearProgressIndicator(progress = { progress.toFloat() }, modifier = Modifier.fillMaxWidth())
-            Text(
-                "${(progress * 100).roundToInt()}% to goal",
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(rulesSummary(t.rules), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-            if (!isActive) {
-                OutlinedButton(onClick = onSelect, modifier = Modifier.padding(top = 8.dp)) { Text("Make active") }
+            androidx.compose.material3.TextButton(onClick = { open = !open }) { Text(if (open) "Hide details" else "Details") }
+            if (open) {
+                Text(
+                    "Goal ${Fmt.money(t.goalBalance)} · started ${Fmt.money(t.startBalance)} · ${(progress * 100).roundToInt()}% to goal",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(progress = { progress.toFloat() }, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                Text(rulesSummary(t.rules), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!isActive) OutlinedButton(onClick = onSelect) { Text("Make active") }
+                    OutlinedButton(onClick = onEdit) { Text("Edit") }
+                }
             }
         }
     }

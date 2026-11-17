@@ -38,6 +38,8 @@ data class ServerTournament(
     val status: String,
     val balance: Double? = null,
     val creatorId: String? = null,
+    /** Only when the server row carries member_count (the plain tournaments read does not yet). */
+    val memberCount: Int? = null,
 )
 
 data class StakeLimits(val balance: Double, val minStake: Double, val maxStake: Double)
@@ -175,6 +177,7 @@ object BetParsers {
                 stakingRule = str(o["staking_rule"]) ?: "none", minStakeShare = dbl(o["min_stake_share"]),
                 stakeThreshold = dbl(o["stake_threshold"]), oddsCap = dbl(o["odds_cap"]) ?: 500.0,
                 status = str(o["status"]) ?: "open", balance = balances[id], creatorId = str(o["creator_id"]),
+                memberCount = (o["member_count"] as? JsonPrimitive)?.intOrNull,
             )
         }
 

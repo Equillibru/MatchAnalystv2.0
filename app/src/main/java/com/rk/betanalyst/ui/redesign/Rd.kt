@@ -66,29 +66,31 @@ fun rd(): RdColors = LocalRd.current
  */
 @Composable
 fun TeamBadge(name: String, size: Int = 28, fontSp: Int = 11, imageUrl: String? = null) {
-    // Defence in depth: the address is checked again here (https, allowed host, bounded), not only when it was read.
-    val safe = com.rk.betanalyst.v2.BadgeUrls.accept(imageUrl)
-    if (safe == null) { InitialsBadge(name, size, fontSp); return }
-    coil.compose.SubcomposeAsyncImage(
-        model = safe,
-        contentDescription = null,
-        modifier = Modifier.size(size.dp),
-        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-        loading = { InitialsBadge(name, size, fontSp) },
-        error = { InitialsBadge(name, size, fontSp) },
-    )
+    // One fixed slot: the crest and the initials circle occupy exactly the same square, so rows do not shift when an image arrives.
+    Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
+        if (imageUrl.isNullOrBlank()) { InitialsBadge(name, size, fontSp); return@Box }
+        coil.compose.SubcomposeAsyncImage(
+            model = imageUrl,
+            contentDescription = null,
+            modifier = Modifier.size(size.dp),
+            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            loading = { InitialsBadge(name, size, fontSp) },
+            error = { InitialsBadge(name, size, fontSp) },
+        )
+    }
 }
 
-/** The initials circle: the fallback for every badge. */
+/** The initials circle: the fallback for every badge. Text scales with the circle so 3 letters never touch its edge. */
 @Composable
 fun InitialsBadge(name: String, size: Int = 28, fontSp: Int = 11) {
-    val letters = name.filter { it.isLetter() }.take(3).uppercase().ifEmpty { "?" }
+    val letters = badgeLetters(name)
     val pal = rd()
     val c = pal.badges[(name.hashCode() and 0x7fffffff) % pal.badges.size]
+    val sp = (if (letters.length >= 3) fontSp * 0.9f else fontSp.toFloat())
     Box(
         Modifier.size(size.dp).clip(CircleShape).background(c),
         contentAlignment = Alignment.Center,
-    ) { Text(letters, color = pal.onBadge, fontSize = fontSp.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+    ) { Text(letters, color = pal.onBadge, fontSize = sp.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
 }
 
 /** 24sp title, 13sp muted subtitle, optional trailing content (the profile avatar). */

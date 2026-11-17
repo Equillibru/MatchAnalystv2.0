@@ -62,11 +62,10 @@ fun AccountScreen() {
         if (session == null) {
             Text("Sign in", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Bet Analyst is a simulation with virtual money. Signing in with Google lets you see the " +
-                    "shared forecasts. Your existing on-device data and features are not affected.",
-                style = MaterialTheme.typography.bodyMedium,
+                "Sign in with Google to see the shared forecasts and play with friends. All money in the app is virtual. " +
+                    "You confirm your age on the next screen.",
+                style = MaterialTheme.typography.bodyLarge,
             )
-            Text("You confirm your age and accept the terms on the next screen.", style = MaterialTheme.typography.bodyMedium)
             Button(
                 enabled = !busy,
                 onClick = {
@@ -94,10 +93,7 @@ fun AccountScreen() {
         } else {
             Text("Account", style = MaterialTheme.typography.titleLarge)
             Text("Signed in as ${session?.email ?: session?.userId}")
-            Text(
-                profile?.let { "Profile: ${it.displayName} (avatar ${it.avatarId})" } ?: "Profile: loading or not found",
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            Text(profile?.displayName ?: "Loading your profile...", style = MaterialTheme.typography.bodyMedium)
             OutlinedButton(onClick = {
                 store.clear(); session = null; profile = null; message = null; ServerMatches.clear(); BetFlow.clear(); ServerBetStore.clear(); TournamentFlow.clear(); TermsGate.reset()
             }) { Text("Sign out") }

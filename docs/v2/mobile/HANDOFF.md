@@ -469,3 +469,37 @@ Install over the existing app (no uninstall): newest green "Android build" for b
 5. Tap the shared link on the second phone if it is tappable: the join screen opens with the code and the rules, nothing joined yet.
 6. Void bet (needs a settled bet in a tournament you created, so after a match finishes): open "Settled bets (creator tools)", Void bet, a reason under 10 characters keeps the button grey, then confirm. The second account's bet should show Void and the stake back. Only your own tournaments show this link.
 7. Settings > Appearance: switch themes and look at the terms screen, create form and join screen (open each from the app). Send screenshots of anything unreadable.
+
+---
+
+# Declutter, warm themes, tab navigation (branch `v2/p1-mobile-declutter`)
+
+17 Nov 2026 · Mobile agent. Cut from origin/main 918272b (terms gate, create/join tournament, void bet). Details, before/after per screen and the rule: `docs/v2/mobile/DECLUTTER.md`. Wording: `docs/v2/ux/COPY.md` C29.
+
+## What changed
+1. **Declutter** (owner: "too crowded"): create tournament is four steps with defaults (every competition chosen, 100 to start, all four bet types, no staking rule, odds limit 500); terms, join, tournament cards, match card, match detail, account and the Tournaments home were cut to one primary thing and a few lines, the rest under `Show` rows (`RdMore`). Logic is in `v2/DeclutterCopy.kt` (steps, presets, short rule sentences, market sections, card status) and is unit tested.
+2. **Themes**: Ember, Cocoa, Terracotta, Sand added (Sunrise is grouped Warm too); Midnight softened; picker grouped Dark / Light / Warm / Automatic with swatches. Contrast test extended (10 choices, 9 palettes, warm check, group coverage, unknown id falls back to Pitch).
+3. **Navigation**: `ui/nav/TabNav.kt` holds the route-to-tab and tap-plan rules; `AppRoot.goTab` follows them. A bottom-tab tap on Settings, Account, Profile, Create or Join leaves that screen and lights the tab.
+4. **Badges**: fixed-size slot for crest and initials; tidier initials (`badgeLetters`). `BadgeUrls` untouched.
+
+## Ran vs read-only
+- Ran on the JVM with the PyPI Kotlin compiler (same method as phase 1 task 5): `DeclutterTest`, `TabNavTest`, `TournamentApiTest` (53 tests, 0 failed) and `ThemeContrastTest` (12, 0 failed, with a 6-line `Context` stand-in). Contrast ratios of all nine palettes were also recomputed in Python.
+- CI "Android build" (assembleDebug + testDebugUnitTest), run 44147899967 on the code commit: green (4m19s), so the Compose files compile. No Android SDK in this workspace; test counts not read from the report.
+- Read-only: every screen's look (layout, spacing, 200% font, TalkBack order of the new `Show` rows), the share sheet and date picker per theme, back-stack behaviour on a device.
+
+## Decisions for the owner
+1. Taps to create: 2 with the "Use the standard setup" link, 4 through all steps. You asked for 3. Merge Rules into Review to get 3, or keep Review as its own step?
+2. Joining: the rules are one tap away (`See the rules`) rather than open; FLOWS says read before joining. Keep?
+3. Terms: the full C1 statement and the five points are under `Read the terms`. Legal text visibility is your call.
+4. Members on the tournament card need the count from the server (no column in the plain `tournaments` read). Backend: add `member_count` to a view or RPC; the app already reads it if present.
+5. Match card no longer shows the competition name (it is on the detail header). Add it back as a small line?
+
+## Owner: test on the S22 Ultra
+Install over the existing app: newest green "Android build" for this branch.
+1. Settings > Appearance: groups Dark / Light / Warm / Automatic. Try Midnight (calmer blue), Ember, Cocoa, Terracotta, Sand; reopen the app, the choice stays.
+2. Open Settings (profile icon, Settings). Tap Tournaments in the bottom bar: you land on Tournaments, Settings is gone. Repeat from Settings with My bets and Stats. From Settings tap Matches. Open Account and tap a tab. System Back from a tab still works.
+3. Tournaments tab: one filled button "Create a tournament", link "Join with a code". Create: type a name, tap "Use the standard setup", read three lines, "Create tournament". Then again through Next, Next, Review. Card shows name, status, code; tap Details for Copy, Share and the rest.
+4. Join with a code: Find shows creator, members, your starting money; "See the rules" opens the list.
+5. Matches: cards show kickoff, two teams with badges, Shared forecast and My model only; "More" holds Scan, Scanned picks, Refresh. Open a match: forecast first, "Match result" open, other sections closed, "About these numbers" at the bottom. Add a pick in Goals: the section title shows "1 chosen".
+6. Badges: a team without a crest shows a neat initials circle of the same size as crests.
+7. Send screenshots of anything still crowded or unreadable, in two themes.

@@ -131,10 +131,24 @@ private fun titleFor(route: String?): String = when (route) {
 }
 
 private fun NavHostController.goTab(route: String) {
-    navigate(route) {
-        popUpTo(graph.findStartDestination().id) { saveState = true }
-        launchSingleTop = true
-        restoreState = true
+    val start = graph.findStartDestination().id
+    when (TabNav.planFor(currentBackStackEntry?.destination?.route, route)) {
+        TabNav.Plan.STAY -> Unit
+        TabNav.Plan.POP_TO_START -> {
+            // Back to the Matches tab: drop everything above it (Settings, Account, match detail, Builder ...).
+            if (!popBackStack(start, inclusive = false)) navigate(route) { launchSingleTop = true }
+        }
+        TabNav.Plan.OPEN_FRESH -> navigate(route) {
+            // Leaving Settings / Account / profile: pop them and do not restore a saved stack that might hold them again.
+            popUpTo(start) { saveState = false }
+            launchSingleTop = true
+            restoreState = false
+        }
+        TabNav.Plan.OPEN_KEEPING_STATE -> navigate(route) {
+            popUpTo(start) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
     }
 }
 
@@ -166,8 +180,7 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
         }
     }
 
-    val showBack = route == Routes.DETAIL || route == Routes.MATCH || route == Routes.SETTINGS || route == Routes.ACCOUNT ||
-        route == Routes.SCAN || route == Routes.PROFILE || route == Routes.SUGGESTIONS
+    val showBack = TabNav.showsBack(route)
 
     val context = LocalContext.current
     val slipVm: SlipViewModel = viewModel(factory = AppVmFactory(container) { SlipViewModel(it) })
@@ -231,10 +244,7 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
             ) {
             NavigationBar(containerColor = rdc.nav, contentColor = rdc.muted) {
                 TABS.forEach { tab ->
-                    val selected = route == tab.route ||
-                        (tab.route == Routes.TOURNAMENTS && (route == Routes.CREATE_TOURNAMENT || route == Routes.JOIN)) ||
-                        (tab.route == Routes.MATCHES && (route == Routes.DETAIL || route == Routes.MATCH || route == Routes.SCAN ||
-                            route == Routes.SUGGESTIONS || route == Routes.SERVER_MATCH || route == Routes.BUILDER))
+                    val selected = TabNav.selectedTab(route) == tab.route
                     NavigationBarItem(
                         colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
                             selectedIconColor = rdc.green, selectedTextColor = rdc.green,

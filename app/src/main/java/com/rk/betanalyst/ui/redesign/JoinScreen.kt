@@ -1,5 +1,6 @@
 package com.rk.betanalyst.ui.redesign
 
+import com.rk.betanalyst.v2.DeclutterText
 import com.rk.betanalyst.v2.JoinText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -64,17 +65,20 @@ fun JoinScreen(onClose: () -> Unit, onJoined: () -> Unit) {
     Column(Modifier.fillMaxSize().background(c.bg)) {
         RdFormHeader("Join a tournament", "Invite-only  ·  virtual money", onClose = { JoinLink.set(null); onClose() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(JoinText.INTRO, color = c.muted, fontSize = 14.sp)
+            if (preview == null) Text(JoinText.INTRO, color = c.muted, fontSize = 14.sp)
             RdTextField(code, { code = it.take(24); error = null; preview = null }, "Invite code")
             error?.let { Text(it, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
             preview?.let { p ->
                 RdCard(heading = p.name) {
                     val by = p.creatorName?.let { "Created by $it" } ?: "Created by a member"
-                    Text("$by  ·  ${p.memberCount} ${if (p.memberCount == 1) "member" else "members"}", color = c.muted, fontSize = 13.sp)
-                    TournamentSentences.fromPreview(p, zone).forEach { Text(it, color = c.text, fontSize = 15.sp) }
+                    Text("$by  ·  ${p.memberCount} ${if (p.memberCount == 1) "member" else "members"}", color = c.muted, fontSize = 14.sp)
+                    if (p.alreadyMember) Text(JoinText.alreadyIn(p.name), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    else Text("You start with ${TournamentSentences.amount(p.startingBalance)} of virtual money.", color = c.text, fontSize = 15.sp)
                 }
-                if (p.alreadyMember) Text(JoinText.alreadyIn(p.name), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                else Text(JoinText.startLine(TournamentSentences.amount(p.startingBalance)), color = c.muted, fontSize = 14.sp)
+                RdMore(DeclutterText.JOIN_RULES) {
+                    TournamentSentences.fromPreview(p, zone).forEach { Text(it, color = c.text, fontSize = 14.sp) }
+                    if (!p.alreadyMember) Text("These rules cannot change.", color = c.muted, fontSize = 13.sp)
+                }
             }
         }
         Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

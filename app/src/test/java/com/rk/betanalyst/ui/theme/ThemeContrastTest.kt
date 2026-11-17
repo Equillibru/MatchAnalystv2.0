@@ -47,9 +47,69 @@ class ThemeContrastTest {
         assertEquals(ThemeId.MIDNIGHT, AppThemes.resolve(ThemeId.MIDNIGHT, false).id)
     }
 
-    @Test fun sixChoicesAndUnknownNameFallsBackToPitch() {
-        assertEquals(6, ThemeId.values().size)
+    @Test fun tenChoicesTheOriginalSixAreStillThereAndUnknownNameFallsBackToPitch() {
+        assertEquals(10, ThemeId.values().size)
+        for (n in listOf("PITCH", "MIDNIGHT", "GRAPHITE", "DAYLIGHT", "SUNRISE", "FOLLOW")) assertEquals(n, AppThemes.fromName(n).name)
+        for (n in listOf("EMBER", "COCOA", "TERRACOTTA", "SAND")) assertEquals(n, AppThemes.fromName(n).name)
         assertEquals(ThemeId.PITCH, AppThemes.fromName("nonsense")); assertEquals(ThemeId.PITCH, AppThemes.fromName(null))
         assertEquals(ThemeId.SUNRISE, AppThemes.fromName("SUNRISE"))
+    }
+
+    @Test fun warmThemesExistAndEveryChoiceResolvesToAConcretePalette() {
+        for (id in ThemeId.values()) {
+            val t = AppThemes.resolve(id, true); val l = AppThemes.resolve(id, false)
+            assertTrue(AppThemes.concrete.contains(t)); assertTrue(AppThemes.concrete.contains(l))
+        }
+        assertEquals(true, AppThemes.ember.dark); assertEquals(true, AppThemes.cocoa.dark); assertEquals(false, AppThemes.sand.dark)
+        assertEquals(9, AppThemes.concrete.size)
+        assertEquals(9, AppThemes.concrete.map { it.id }.toSet().size)
+    }
+
+    @Test fun midnightIsDeeperAndLessSaturatedThanBefore() {
+        // Old Midnight: bg 0xFF070B16 with accent 0xFF5B9DFF. The accent's saturation (max-min of the channels) must be lower
+        // and the accent darker, so the blue is calmer.
+        fun sat(c: Long): Int { val r = ((c shr 16) and 0xFF).toInt(); val g = ((c shr 8) and 0xFF).toInt(); val b = (c and 0xFF).toInt(); return maxOf(r, g, b) - minOf(r, g, b) }
+        assertTrue(sat(AppThemes.midnight.accent) < sat(0xFF5B9DFF) - 40)
+        assertTrue(lum(AppThemes.midnight.accent) < lum(0xFF5B9DFF) + 0.2)
+        assertTrue(sat(AppThemes.midnight.card) < sat(0xFF0F1626))
+    }
+
+    @Test fun warmThemesAreWarm() {
+        // Warm = red channel above blue in the background, card and the text colour.
+        for (t in listOf(AppThemes.ember, AppThemes.cocoa, AppThemes.terracotta, AppThemes.sand)) for ((n, c) in mapOf("bg" to t.bg, "card" to t.card, "text" to t.text)) {
+            val r = ((c shr 16) and 0xFF); val b = (c and 0xFF)
+            assertTrue("${t.id} $n is not warm", r > b)
+        }
+    }
+
+    @Test fun accentsAreAtLeastThreeToOneOnBackgroundsAndMyModelHasAClearGapInEveryTheme() {
+        for (t in AppThemes.concrete) {
+            assertTrue("${t.id} accent on bg", ratio(t.accent, t.bg) >= 3.0)
+            assertTrue("${t.id} accent2 on bg", ratio(t.accent2, t.bg) >= 3.0)
+            // Not colour alone: the two forecasts also carry different words (Shared forecast / My model) and the My model
+            // row has no bar. Here: lightness differs by a visible amount.
+            assertTrue("${t.id} accent vs accent2 contrast", ratio(t.accent, t.accent2) >= 1.3)
+        }
+    }
+
+    @Test fun lineAndCardAreToldApart() {
+        for (t in AppThemes.concrete) assertTrue("${t.id} line vs card", ratio(t.line, t.card) >= 1.1)
+    }
+
+    @Test fun pickerGroupsCoverEveryThemeOnceAndWarmHasAtLeastFour() {
+        val listed = AppThemes.groups.flatMap { it.second }
+        assertEquals(listed.size, listed.toSet().size)
+        assertEquals(ThemeId.values().filter { it != ThemeId.FOLLOW }.toSet(), listed.toSet())
+        val warm = AppThemes.groups.first { it.first == ThemeGroup.WARM }.second
+        assertTrue(warm.size >= 4)
+        // Dark group is dark, Light group is light (Warm may be either).
+        for ((g, ids) in AppThemes.groups) for (id in ids) {
+            if (g == ThemeGroup.DARK) assertTrue("$id", AppThemes.resolve(id, true).dark)
+            if (g == ThemeGroup.LIGHT) assertTrue("$id", !AppThemes.resolve(id, true).dark)
+        }
+    }
+
+    @Test fun savedChoiceFromAnOlderOrNewerBuildMigratesToPitch() {
+        for (junk in listOf("", "midnight", "OLD_THEME", "TERRACOTTA2", " PITCH")) assertEquals(ThemeId.PITCH, AppThemes.fromName(junk))
     }
 }
