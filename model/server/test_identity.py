@@ -336,6 +336,35 @@ except store.StoreError:
     guard = True
 ok("the in-memory store refuses to delete a snapshot that a forecast still references", guard)
 
+
+# ---------------------------------------------------------------- L-5: a fixture with bets is never re-pointed or detached
+cb = live_copy()
+cb.store.t["bet_legs"] = [{"id": 1, "bet_id": "b1", "fixture_id": 1}, {"id": 2, "bet_id": "b1", "fixture_id": 7}]
+before_b = snap(cb.store)
+pb = identity.plan_repair(cb, jobs.Teams(cb.store), {})
+acts_b = sorted((a["action"], a.get("team") or a.get("fixture")) for a in pb if a["action"] != "unresolved")
+ok("with a bet on fixture 1 the plan lists it as MANUAL and does not re-point it or delete its derived rows",
+   ("manual_has_bets", 1) in acts_b and ("repoint_fixture", 1) not in acts_b and ("delete_derived", 1) not in acts_b, acts_b)
+ok("fixture 4 (no bets) is still re-pointed and cleaned", ("repoint_fixture", 4) in acts_b and ("delete_derived", 4) in acts_b)
+ok("the plan text says MANUAL with the intended change", any("MANUAL" in x and "fixture 1 " in x and "AS Roma" in x and "Romania" in x for x in identity.format_plan(pb)))
+identity.repair(cb, jobs.Teams)
+after_b = snap(cb.store)
+fb1 = {x["id"]: x for x in after_b["fixtures"]}
+fb0 = {x["id"]: x for x in before_b["fixtures"]}
+ok("apply leaves fixture 1 (bet) exactly as it was, with its forecasts and snapshots; fixture 4 changed", fb1[1] == fb0[1] and fb1[4] != fb0[4]
+   and any(f["fixture_id"] == 1 for f in after_b["forecasts"]) and any(f["fixture_id"] == 1 for f in after_b["odds_snapshots"]))
+ok("a flag change on a team with a bet on an unrelated-kind fixture is unaffected (team-level), fixture 7 unchanged", fb1[7] == fb0[7])
+# detach: an attached Odds API event with other names, on a fixture with a bet
+cd = live_copy()
+cd.store.t["fixtures"].append({"id": 70, "competition_id": next(c["id"] for c in cd.store.t["competitions"] if c["name"] == "Serie A"), "home_team_id": 62, "away_team_id": 31,
+                               "kickoff_at": t(60), "status": "scheduled", "odds_api_id": "x70", "football_data_id": 7070})
+evn = {"x70": ("Lazio", "Torino")}
+pd0 = identity.plan_repair(cd, jobs.Teams(cd.store), evn)
+ok("without bets a mismatching attached event is detached", ("detach_event", 70) in [(a["action"], a.get("fixture")) for a in pd0])
+cd.store.t["bet_legs"] = [{"id": 9, "bet_id": "b2", "fixture_id": 70}]
+pd1 = identity.plan_repair(cd, jobs.Teams(cd.store), evn)
+ok("with a bet it is MANUAL, not detached", ("manual_has_bets", 70) in [(a["action"], a.get("fixture")) for a in pd1] and ("detach_event", 70) not in [(a["action"], a.get("fixture")) for a in pd1])
+
 # CLI guards
 env = {k: v for k, v in os.environ.items() if k not in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "ODDS_API_KEY", "FOOTBALL_DATA_KEY")}
 import subprocess  # noqa: E402
