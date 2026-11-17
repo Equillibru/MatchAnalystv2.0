@@ -1,0 +1,292 @@
+package com.rk.betanalyst.v2
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import java.math.BigDecimal
+import java.util.Locale
+
+/*
+ * Placing bets on server matches (phase 1). Everything here is pure so it is unit tested without Android.
+ * The prices are the server's: the phone never computes a price for a server match, and never sends a model number.
+ * Functions used (all granted to the signed-in user in migration 0001): price_builder, place_bet, cancel_bet, join_tournament.
+ */
+
+/** One server tournament the signed-in user is a member of, with their balance (from my_balances). */
+data class ServerTournament(
+    val id: String,
+    val name: String,
+    val startsAt: String,
+    val endsAt: String,
+    val startingBalance: Double,
+    val allowedMarkets: List<String>,
+    val stakingRule: String,
+    val minStakeShare: Double?,
+    val stakeThreshold: Double?,
+    val oddsCap: Double,
+    val status: String,
+    val balance: Double? = null,
+)
+
+data class StakeLimits(val balance: Double, val minStake: Double, val maxStake: Double)
+
+data class PricedLeg(val legNo: Int, val odds: Double, val source: String?)
+
+/** The server's price for a slip right now. */
+data class ServerPrice(
+    val odds: Double,
+    val uncappedOdds: Double,
+    val capped: Boolean,
+    val cap: Double,
+    val legs: List<PricedLeg>,
+    val limits: StakeLimits?,
+)
+
+data class PlaceResult(val betId: String, val status: String, val odds: Double, val stake: Double?, val balance: Double?, val replayed: Boolean)
+
+data class CancelResult(val betId: String, val refunded: Double?, val balance: Double?, val alreadyCancelled: Boolean)
+
+data class ServerBetLeg(
+    val legNo: Int, val label: String, val kickoffIso: String?, val market: String, val selection: String,
+    val line: Double?, val odds: Double, val result: String?,
+)
+
+data class ServerBetRow(
+    val id: String,
+    val tournamentId: String?,
+    val status: String,
+    val stake: Double?,
+    val odds: Double,
+    val payout: Double?,
+    val placedAt: String,
+    val cancelledAt: String?,
+    val legs: List<ServerBetLeg> = emptyList(),
+) {
+    val earliestKickoff: String? get() = legs.mapNotNull { it.kickoffIso }.minOrNull()
+}
+
+/** A failed call: the code is the message of the database error; [details] is its JSON detail. */
+data class BetError(val code: String, val details: JsonObject?, val httpCode: Int = 0) {
+    fun int(key: String): Int? = (details?.get(key) as? JsonPrimitive)?.intOrNull
+    fun num(key: String): Double? = (details?.get(key) as? JsonPrimitive)?.doubleOrNull
+    /** The new price carried by ODDS_CHANGED. */
+    fun newPrice(): ServerPrice? = (details?.get("price") as? JsonObject)?.let { BetParsers.price(it, null) }
+}
+
+object BetRequests {
+    private fun money(v: Double): JsonPrimitive = JsonPrimitive(BigDecimal(v).setScale(2, java.math.RoundingMode.HALF_UP))
+    private fun odds4(v: Double): JsonPrimitive = JsonPrimitive(BigDecimal.valueOf(v).setScale(4, java.math.RoundingMode.HALF_UP))
+
+    /** LegInput objects. Only what the server needs to find and price the leg: ids and names, never a probability. */
+    fun legs(legs: List<ServerLeg>): JsonArray = buildJsonArray {
+        legs.forEach { l ->
+            add(buildJsonObject {
+                put("fixture_id", l.fixtureId)
+                put("market", l.market)
+                put("selection", l.selection)
+                if (l.line != null) put("line", JsonPrimitive(BigDecimal.valueOf(l.line)))
+            })
+        }
+    }
+
+    fun priceBuilder(legs: List<ServerLeg>, tournamentId: String?): String = buildJsonObject {
+        put("p_legs", legs(legs))
+        put("p_tournament_id", if (tournamentId == null) JsonNull else JsonPrimitive(tournamentId))
+    }.toString()
+
+    fun placeBet(requestId: String, tournamentId: String?, legs: List<ServerLeg>, stake: Double, expectedOdds: Double): String =
+        buildJsonObject {
+            put("p_client_request_id", requestId)
+            put("p_tournament_id", if (tournamentId == null) JsonNull else JsonPrimitive(tournamentId))
+            put("p_legs", legs(legs))
+            put("p_stake", money(stake))
+            put("p_expected_odds", odds4(expectedOdds))
+        }.toString()
+
+    fun cancelBet(betId: String): String = buildJsonObject { put("p_bet_id", betId) }.toString()
+    fun joinTournament(code: String): String = buildJsonObject { put("p_code", code.trim()) }.toString()
+}
+
+object BetParsers {
+    private val json = Json { ignoreUnknownKeys = true }
+    private fun dbl(e: JsonElement?): Double? = (e as? JsonPrimitive)?.doubleOrNull
+    private fun str(e: JsonElement?): String? = (e as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
+
+    fun price(o: JsonObject, limits: JsonObject?): ServerPrice = ServerPrice(
+        odds = dbl(o["odds"]) ?: 0.0,
+        uncappedOdds = dbl(o["uncapped_odds"]) ?: dbl(o["odds"]) ?: 0.0,
+        capped = (o["odds_capped"] as? JsonPrimitive)?.contentOrNull == "true",
+        cap = dbl(o["odds_cap"]) ?: 0.0,
+        legs = (o["legs"] as? JsonArray)?.map {
+            val l = it.jsonObject
+            PricedLeg((l["leg_no"] as? JsonPrimitive)?.intOrNull ?: 0, dbl(l["odds"]) ?: 0.0, str(l["pricing_source"]))
+        } ?: emptyList(),
+        limits = limits?.let { StakeLimits(dbl(it["balance"]) ?: 0.0, dbl(it["min_stake"]) ?: 0.0, dbl(it["max_stake"]) ?: 0.0) },
+    )
+
+    /** price_builder answer: {"price": {...}, "stake_limits": {...} | null}. */
+    fun priceBuilder(body: String): ServerPrice {
+        val o = json.parseToJsonElement(body).jsonObject
+        return price(o["price"]!!.jsonObject, o["stake_limits"] as? JsonObject)
+    }
+
+    /** place_bet answer (a plain object; a repeated request id sets replayed). */
+    fun place(body: String): PlaceResult {
+        val o = json.parseToJsonElement(body).jsonObject
+        return PlaceResult(
+            betId = str(o["bet_id"]) ?: "", status = str(o["status"]) ?: "pending", odds = dbl(o["odds"]) ?: 0.0,
+            stake = dbl(o["stake"]), balance = dbl(o["balance"]),
+            replayed = (o["replayed"] as? JsonPrimitive)?.contentOrNull == "true",
+        )
+    }
+
+    /** cancel_bet answer: one row in an array. */
+    fun cancel(body: String): CancelResult {
+        val e = json.parseToJsonElement(body)
+        val o = (if (e is JsonArray) e.first() else e).jsonObject
+        return CancelResult(
+            str(o["bet_id"]) ?: "", dbl(o["refunded"]), dbl(o["balance"]),
+            (o["already_cancelled"] as? JsonPrimitive)?.contentOrNull == "true",
+        )
+    }
+
+    fun joinedTournamentId(body: String): String? = str(json.parseToJsonElement(body).jsonObject["tournament_id"])
+
+    fun tournaments(body: String, balances: Map<String, Double> = emptyMap()): List<ServerTournament> =
+        json.parseToJsonElement(body).jsonArray.map { e ->
+            val o = e.jsonObject
+            val id = str(o["id"]) ?: ""
+            ServerTournament(
+                id = id, name = str(o["name"]) ?: "Tournament", startsAt = str(o["starts_at"]) ?: "", endsAt = str(o["ends_at"]) ?: "",
+                startingBalance = dbl(o["starting_balance"]) ?: 0.0,
+                allowedMarkets = (o["allowed_markets"] as? JsonArray)?.mapNotNull { str(it) } ?: emptyList(),
+                stakingRule = str(o["staking_rule"]) ?: "none", minStakeShare = dbl(o["min_stake_share"]),
+                stakeThreshold = dbl(o["stake_threshold"]), oddsCap = dbl(o["odds_cap"]) ?: 500.0,
+                status = str(o["status"]) ?: "open", balance = balances[id],
+            )
+        }
+
+    fun balances(body: String): Map<String, Double> = json.parseToJsonElement(body).jsonArray.mapNotNull {
+        val o = it.jsonObject
+        val id = str(o["tournament_id"]) ?: return@mapNotNull null
+        val b = dbl(o["balance"]) ?: return@mapNotNull null
+        id to b
+    }.toMap()
+
+    /** Own bets, newest first, with their legs attached (legs come from a second read of bet_legs). */
+    fun bets(betsBody: String, legsBody: String): List<ServerBetRow> {
+        val legs = json.parseToJsonElement(legsBody).jsonArray.map { it.jsonObject }.groupBy { str(it["bet_id"]) }
+        return json.parseToJsonElement(betsBody).jsonArray.map { e ->
+            val o = e.jsonObject
+            val id = str(o["id"]) ?: ""
+            ServerBetRow(
+                id = id, tournamentId = str(o["tournament_id"]), status = str(o["status"]) ?: "pending", stake = dbl(o["stake"]),
+                odds = dbl(o["odds_at_placement"]) ?: 0.0, payout = dbl(o["payout"]), placedAt = str(o["placed_at"]) ?: "",
+                cancelledAt = str(o["cancelled_at"]),
+                legs = (legs[id] ?: emptyList()).sortedBy { (it["leg_no"] as? JsonPrimitive)?.intOrNull ?: 0 }.map { l ->
+                    ServerBetLeg(
+                        legNo = (l["leg_no"] as? JsonPrimitive)?.intOrNull ?: 0, label = str(l["fixture_label"]) ?: "",
+                        kickoffIso = str(l["kickoff_at_placement"]), market = str(l["market"]) ?: "", selection = str(l["selection"]) ?: "",
+                        line = dbl(l["line"]), odds = dbl(l["odds_at_placement"]) ?: 0.0, result = str(l["result"]),
+                    )
+                },
+            )
+        }
+    }
+
+    /**
+     * A failed database function call. PostgREST answers {"code": <sqlstate>, "message": "<OUR CODE>", "details": "<json text>"}.
+     * Returns null when the body is not that shape (then the caller shows a generic line).
+     */
+    fun error(httpCode: Int, body: String): BetError? = try {
+        val o = json.parseToJsonElement(body).jsonObject
+        val msg = str(o["message"])?.trim()
+        if (msg.isNullOrEmpty()) null else {
+            val d = str(o["details"])
+            val details = try { d?.let { json.parseToJsonElement(it) as? JsonObject } } catch (e: Exception) { null }
+            // The wrapper of the contract (section 1) may one day answer {"error": {"code": ...}}; accept both.
+            val nested = o["error"] as? JsonObject
+            if (nested != null && str(nested["code"]) != null) BetError(str(nested["code"])!!, nested["details"] as? JsonObject, httpCode)
+            else BetError(msg, details, httpCode)
+        }
+    } catch (e: Exception) { null }
+}
+
+/** What a message needs to be specific: the tournament, and the picks of the slip by number. */
+data class ErrorContext(
+    val tournament: ServerTournament?,
+    val legs: List<ServerLeg>,
+    val oldOdds: Double? = null,
+) {
+    fun leg(n: Int?): ServerLeg? = n?.let { legs.getOrNull(it - 1) }
+    val tournamentName: String get() = tournament?.name ?: "This tournament"
+}
+
+object BetErrors {
+    fun num(v: Double): String = String.format(Locale.US, "%.2f", v)
+    fun odds(v: Double): String = String.format(Locale.US, "%.2f", v)
+
+    private fun legName(l: ServerLeg) = "${l.title}: ${l.matchLabel}"
+
+    /** Plain wording for each error code. Wording from COPY.md C5, C7, C14, C24 where it exists; the rest is marked in the handoff. */
+    fun text(e: BetError, ctx: ErrorContext): String {
+        val t = ctx.tournament
+        val tn = ctx.tournamentName
+        val leg = ctx.leg(e.int("leg_no"))
+        return when (e.code) {
+            "ODDS_CHANGED" -> {
+                val new = e.newPrice()?.odds
+                if (new != null && ctx.oldOdds != null)
+                    "The odds changed from ${odds(ctx.oldOdds)} to ${odds(new)}. Check the new price before you place the bet."
+                else "The odds changed. Check the new price before you place the bet."
+            }
+            "ODDS_STALE" -> "The odds for this match are being refreshed. Nothing was placed. Try again in a few minutes."
+            "TOURNAMENT_NOT_OPEN", "TOURNAMENT_CLOSED", "TOURNAMENT_ENDED" -> "$tn has ended. Bets can no longer be placed in it."
+            "FIXTURE_STARTED" -> leg?.let { "${it.matchLabel} has started. That pick was removed." } ?: "A match in your bet has started. Remove that pick."
+            "MARKET_NOT_ALLOWED" -> "$tn does not allow ${leg?.title ?: "that market"}. Remove this pick or choose another tournament."
+            "COMPETITION_NOT_ALLOWED" -> "${leg?.matchLabel ?: "That match"} is in a competition that is not part of $tn. Remove this pick or choose another tournament."
+            "FIXTURE_OUTSIDE_TOURNAMENT" -> "${leg?.matchLabel ?: "That match"} is played outside the dates of $tn. Remove this pick or choose another tournament."
+            "INSUFFICIENT_BALANCE" -> "Your balance in $tn is ${e.num("balance")?.let { num(it) } ?: "lower than the stake"}. Lower the stake."
+            "STAKE_BELOW_MINIMUM" -> {
+                val min = e.num("min_stake")?.let { num(it) } ?: "the minimum"
+                if (t?.minStakeShare != null && t.stakeThreshold != null)
+                    "Stake at least $min. $tn's rule is ${Math.round(t.minStakeShare * 100)}% of your balance until your balance is above ${num(t.stakeThreshold)}."
+                else "Stake at least $min."
+            }
+            "INVALID_STAKE" -> "Enter a stake above 0."
+            "TOO_MANY_LEGS" -> "A bet can have at most ${e.int("max_legs") ?: 20} picks. Remove one to add another."
+            "NO_LEGS" -> "Add at least one pick."
+            "DUPLICATE_LEG" -> "The same pick is in your bet twice. Remove one."
+            "CONTRADICTORY_LEGS" -> {
+                val nos = (e.details?.get("leg_nos") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.intOrNull } ?: emptyList()
+                val a = ctx.leg(nos.getOrNull(0)); val b = ctx.leg(nos.getOrNull(1))
+                if (a != null && b != null)
+                    "\"${a.title}\" and \"${b.title}\" in ${a.matchLabel} cannot both happen. Keep one of them."
+                else "Two picks in the same match cannot both happen. Keep one of them."
+            }
+            "MARKET_UNAVAILABLE" -> "${leg?.let { legName(it) } ?: "That pick"} has no price yet. Remove it or try again later."
+            "NOT_FOUND" -> if (t != null) "$tn could not be found, or you are not a member of it." else "That match could not be found."
+            "NOT_SIGNED_IN" -> "Sign in to place a bet."
+            "INVALID_REQUEST" -> "That bet could not be read. Nothing was placed."
+            "BET_LOCKED" -> "This bet has locked because its first match has started. It can no longer be cancelled. Your stake stays placed."
+            "INVITE_NOT_FOUND" -> "No tournament matches that code. Check it and try again."
+            "INVITE_USED_UP" -> "That code has been used up. Ask for a new one."
+            "TOURNAMENT_FULL" -> "That tournament is full."
+            else -> "Something went wrong (${e.code}). Nothing was placed."
+        }
+    }
+
+    /** The error codes that mean the slip itself must change before it can be placed. */
+    fun removesLeg(e: BetError): Boolean = e.code == "FIXTURE_STARTED" && e.int("leg_no") != null
+}

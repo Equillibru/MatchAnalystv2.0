@@ -23,6 +23,8 @@ import java.io.IOException
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
+data class RawResponse(val code: Int, val body: String)
+
 class SupabaseException(val code: Int, message: String) : IOException(message)
 
 data class Profile(val displayName: String, val avatarId: Int)
@@ -235,6 +237,32 @@ class SupabaseApi(private val store: SessionStore) {
         }
         if (code !in 200..299) throw SupabaseException(code, "Server said $code: ${text.take(200)}")
         return text
+    }
+
+    /** Like [authed] but returns non-2xx answers instead of throwing: the bet functions put their error code in the body. */
+    private suspend fun authedRaw(build: (token: String) -> Request): RawResponse {
+        var s = store.load() ?: throw SupabaseException(401, "Not signed in")
+        var r = execute(build(s.accessToken))
+        if (r.first == 401) {
+            s = refresh() ?: throw SupabaseException(401, "Session expired, sign in again")
+            r = execute(build(s.accessToken))
+        }
+        return RawResponse(r.first, r.second)
+    }
+
+    /** Calls a database function over PostgREST with the user's own session token (no service key anywhere). */
+    suspend fun rpc(name: String, jsonBody: String): RawResponse = authedRaw { token ->
+        Request.Builder().url(base("/rest/v1/rpc/$name"))
+            .header("apikey", V2Config.SUPABASE_PUBLISHABLE_KEY).header("Authorization", "Bearer $token")
+            .post(jsonBody.toRequestBody(jsonType)).build()
+    }
+
+    /** A table read under row-level security. [params] are PostgREST query parameters. */
+    suspend fun read(table: String, params: List<Pair<String, String>>): String {
+        val b = base("/rest/v1/$table").newBuilder()
+        params.forEach { b.addQueryParameter(it.first, it.second) }
+        val url = b.build()
+        return authed { get(url, it) }
     }
 
     private fun get(url: okhttp3.HttpUrl, token: String) = Request.Builder().url(url)
