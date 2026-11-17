@@ -388,3 +388,38 @@ Replaces the "coming next" stub. The phone calls the database functions of migra
 - Practice stake: the chosen stake is sent (the server allows it) so a payout can be shown; it uses no balance.
 - Stake field limits come from the last `price_builder` answer; the balance shown is the server's at that moment.
 - Unit tests: request bodies, parsers, every error code mapped and worded, stake checks, banned words (`BetApiTest`).
+
+---
+
+# QA round 3 fixes (branch `v2/p1-mobile-qa3`)
+
+## M-2 session storage fails closed (done)
+`data/SecureKv.kt` (`FailClosedKv`) is now the only storage path for `v2/SessionStore.kt` and for `data/EncryptedSettingsStore.kt` (the v1.3 keys). If the encrypted file cannot be opened (one retry after deleting an unreadable file) or a write to it fails, values stay in memory until the app closes and are never written to plain preferences; both plain-file fallbacks (`v2_session_plain`, `betanalyst_prefs`) are gone. The Account screen then says: "This phone could not open its secure storage. You stay signed in only until you close the app, then you sign in again." Effect for the owner: only if the keystore is broken, a typed v1.3 key is lost at app close. Existing values keep loading (numbers and flags stored natively by older versions are read as text). Tests: `FailClosedKvTest`.
+
+## M-3 badge images (done, app side)
+`v2/BadgeUrls.kt`: only `https`, host exactly `crests.football-data.org`, default port, no user name or password, file type png/svg/jpg/jpeg/webp, at most 300 characters. Checked when the server row is read and again in `TeamBadge`. The image loader's own HTTP client refuses any request or redirect hop to another host or to http, and any body over 1 MB. Because only that host passes, `SvgDecoder` only ever sees football-data files (they serve SVG). Anything else shows the initials circle. Tests: `BadgeUrlsTest`, `TeamImageParseTest`. Not done here: the matching check in `model/server/jobs.py` (Model agent's area). Risk to confirm: if the database holds crests from another host (older football-data v2 data used Wikimedia addresses for some clubs), those teams show initials until the host is added to `BadgeUrls.ALLOWED_HOSTS` on purpose.
+
+## M-4 v1.3 provider code (inventory and plan; NOT removed, owner decision needed)
+`okhttp-logging` was unused and is removed (done). Everything else is the working v1.3 scan engine; removing it removes features the owner uses, so I stopped.
+
+Files holding the strings `scan-apk.sh` looks for (host or header names), from a search of `app/src/main`:
+- `data/remote/FootballDataOrgClient.kt` (api.football-data.org, X-Auth-Token), `data/remote/ApiFootballClient.kt` (api-sports host, x-apisports-key), `data/remote/OddsApiClient.kt` (the-odds-api.com), `data/remote/Dtos.kt` (odds API comments)
+- `ai/ClaudeAnalyst.kt` (api.anthropic.com, x-api-key, anthropic-version)
+- `data/EncryptedSettingsStore.kt` (key_anthropic, key_football_data, key_api_football, key_odds_api)
+- `core/Contracts.kt` (comments naming the headers and hosts), `ui/settings/SettingsScreen.kt` (two host names in help text)
+Callers that depend on them: `data/remote/CompositeFootballGateway.kt`, `core/AppContainer.kt`, `work/DefaultScanRunner.kt`, `work/ScanDiagnostics.kt`, `ui/scan/ScanViewModel.kt`.
+These files are the scan: fetching matches and odds, the Claude analysis, and the keys. "Scan for new matches" and "My scanned picks" cannot work without them.
+
+Options (not chosen by me):
+1. Allowlist in `scan-apk.sh` (HOSTS and NAMES only, never FORMATS or JWT) with a removal date. App unchanged, owner loses nothing; the gate then no longer proves the app is free of provider calls.
+2. Two build flavours: `v2` (no v1.3 clients; scan and picks screens and key settings hidden, interfaces bound to empty implementations) and `legacy` (today's app, for the owner). The gate scans the `v2` APK. Owner keeps scan on the legacy build only. Medium work: Gradle flavours, source sets, empty `FootballDataGateway`/scan runner. I would not hide strings by splitting or encoding them: that only defeats the scan.
+3. Remove the v1.3 clients, key screens and scan now. Owner loses Scan for new matches, My scanned picks (and the bets made from them), Claude analysis and the Advanced key screen; keeps server matches, My model, Builder with server bets, tournaments from the server, themes. Local tournaments and tracker remain but fill only from server bets.
+4. Move scanning to the server (the intended end state): the server job fetches provider data, the app shows its results; then option 3 loses nothing.
+
+My recommendation: option 1 now (so the gate can run on a real APK), option 2 or 4 before the gate counts as proof. Tell me which to build.
+
+## L-items in the app area
+None of the L items is an app defect. L-3: the app does not read `ledger_entries` at all (it reads `my_balances`), so `idempotency_key` can be revoked for clients without affecting the app. The backup note (`dataExtractionRules`) stays unneeded while `allowBackup=false`.
+
+## Ran vs read
+Ran: CI build and all unit tests green (including the new ones). Read only: no device test of storage failure (it needs a broken keystore), no real crest load, no APK scan (`scan-apk.sh` was not run on the built APK by me).
