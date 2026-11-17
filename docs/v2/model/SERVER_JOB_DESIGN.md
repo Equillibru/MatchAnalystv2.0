@@ -11,7 +11,7 @@ Two Python jobs in one package under `tools/server/` (new), each a GitHub Action
 
 | Job | Schedule (UTC, cron is best effort) | Purpose |
 | --- | --- | --- |
-| `ingest` | Fixtures: daily 05:10. Odds: every 3 h at :10 but it **spends credits only when the plan in PILOT_DATA_PLAN 2.2 says a call is due**. Results: hourly at :40. Scores for odds-only sports: Sat 23:30, Mon 08:00, Fri 06:00 | Fetch fixtures, odds, results; write `fixtures`, `teams`, `odds_snapshots`, `api_spend_log`, `job_runs` |
+| `ingest` | Fixtures: daily 05:10. Odds: every 3 h at :10 but it **spends credits only when the plan in PILOT_DATA_PLAN 2.2 says a call is due**. Results: at :40 from 13:00 to 22:00 UTC (10 a day; the 8 full runs also write results). Scores for odds-only sports: Sat 23:30, Mon 08:00, Fri 06:00 | Fetch fixtures, odds, results; write `fixtures`, `teams`, `odds_snapshots`, `api_spend_log`, `job_runs` |
 | `forecast` | Right after any `ingest` run that stored a new fixture or odds snapshot, plus daily 05:40; weekly Monday 04:00 scoring report | Write `forecasts` rows; weekly score report |
 
 GitHub Actions gives no ordering guarantee, so `forecast` is a separate workflow triggered by `workflow_run` of `ingest` (on success) and by its own cron. Both are safe to run twice.
@@ -178,3 +178,10 @@ Recommended default: for each fixture and each market, the de-vigged probabiliti
 | 11 | Ratings back-fill for the Championship (history from API-Football free 2022-24 or the dataset, if available) | M, unverified (1-2 days) |
 
 About 12 to 14 days of agent work. Tasks 1 to 6 and 8 are the minimum for the phase 1 gate.
+
+## QA round 3 changes (17 Nov)
+
+- Settlement: `results` and `ingest` (so `all`) end with `settle_bets` then `close_due_tournaments` (service role, no arguments, idempotent). Each is tried even if the other fails; the outcome is a job_runs row `settle`; a failure makes the run fail visibly. Bets settle at most one results run after the match result is written.
+- Crest URLs: stored only if https, host exactly `crests.football-data.org` or `upload.wikimedia.org`, no userinfo or port, at most 300 characters; rejections are logged (reason only). The Wikimedia host is from memory of football-data.org payloads, not verified: if the log shows other hosts, extend `jobs.CREST_HOSTS` and the app list together.
+- Schedule (L-6): measured with `gh run list` on 17 Nov: 3 scheduled runs took 80 to 206 s from creation to finish (includes queueing and the test step), 14 manual runs 105 s on average. The repository is public (`gh api repos/...`: private=false), so standard-runner minutes are not billed and the 2,000-minute limit does not apply; the QA assumption of a private repository does not hold today. Still reduced: results poll from 24 to 10 runs a day (13:40 to 22:40 UTC), tests skipped on scheduled runs. 18 scheduled runs a day instead of 32. The credit plan is untouched (odds calls only happen in the 8 full runs). "Skip when nothing is due" is not possible before the runner starts; the results run already makes no provider call then.
+- Repair: a fixture with bets is never re-pointed or detached; the plan prints MANUAL with the intended change.
