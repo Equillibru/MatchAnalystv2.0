@@ -247,4 +247,6 @@ class MemoryStore:
 
     def rpc(self, fn, args):
         self.calls.append(("rpc", fn))
-        return {"legs_settled": 0, "bets_settled": 0}
+        if fn in getattr(self, "fail_rpc", ()):
+            raise StoreError("rpc %s: HTTP 500 simulated failure" % fn)
+        return 0 if fn == "close_due_tournaments" else {"legs_settled": 0, "bets_settled": 0}

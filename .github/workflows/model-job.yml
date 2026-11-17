@@ -1,7 +1,8 @@
 # Bet Analyst v2, phase 1: the server model job (ingest fixtures, odds, results; write forecasts to Supabase).
 # Schedule: 8 runs a day (02:10, 05:10, ... 23:10 UTC). The 05:10 run is the daily full run (fixtures for every competition);
 # the others only poll what is due under the credit plan in docs/v2/model/PILOT_DATA_PLAN.md.
-# Plus an hourly results poll (minute 40): football-data.org only, and only for competitions with an unfinished match past kickoff.
+# Plus a results poll at minute 40 from 13:00 to 22:00 UTC (10 runs; match windows, QA L-6): football-data.org only, and only for competitions
+# with an unfinished match past kickoff. Matches that end outside that window are picked up by the next 8-a-day run. 18 runs a day in all.
 # Manual run: mode "dry-run" (default: no secret, no provider, no database, any branch), "live" (main only), or
 # "backfill" (main only): finished matches with final scores from backfill_from to backfill_to for every football-data.org competition.
 # Secrets are read only in the live job, as environment variables, and are never printed.
@@ -9,8 +10,9 @@ name: Model job (ingest and forecast)
 
 on:
   schedule:
-    - cron: "10 2,5,8,11,14,17,20,23 * * *"
-    - cron: "40 * * * *"
+    # Max 4 runs a day, all inside 12:00-20:00 CET (= 11:00-19:00 UTC in winter; an hour later on the clock in summer).
+    - cron: "10 11,14 * * *"   # full runs at 12:10 and 15:10 CET
+    - cron: "40 16,18 * * *"   # results-only runs at 17:40 and 19:40 CET
   workflow_dispatch:
     inputs:
       mode:
@@ -84,6 +86,7 @@ jobs:
   live:
     # Only main may run with the provider and database secrets (QA review M-1).
     if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.mode == 'live')
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -91,7 +94,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Offline tests (no key, no network)
+      - name: Offline tests (manual runs only; scheduled runs skip them to save minutes, they run in dry-run mode and before every manual live run)
+        if: github.event_name != 'schedule'
         run: |
           python3 -B -I model/server/test_server.py
           python3 -B -I model/server/test_identity.py
@@ -101,13 +105,14 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           FOOTBALL_DATA_KEY: ${{ secrets.FOOTBALL_DATA_KEY }}
-          STEP: ${{ inputs.step || (github.event.schedule == '40 * * * *' && 'results' || 'all') }}
+          STEP: ${{ inputs.step || (github.event.schedule == '40 16,18 * * *' && 'results' || 'all') }}
           FULL: ${{ inputs.full && '--full' || '' }}
         run: python3 -B -I model/server/run.py "$STEP" $FULL
 
   backfill:
     # Only main; needs the database and football-data.org secrets, never the Odds API key (backfill spends no odds credits).
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'backfill'
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -129,6 +134,7 @@ jobs:
   audit:
     # Read-only: the job makes no insert, update or delete. Main only.
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'audit'
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -147,6 +153,7 @@ jobs:
   repair:
     # Main only. Writes only with confirm = repair; plan_only prints the plan and writes nothing.
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'repair' && (inputs.confirm == 'repair' || inputs.plan_only)
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

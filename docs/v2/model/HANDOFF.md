@@ -1,3 +1,10 @@
+# Model and Data: QA round 3 fixes
+
+17 Nov 2026 · branch `v2/p1-model-qa3` (from main e7f6624) · H-2, M-3, L-5, L-6 of `docs/v2/qa/REVIEW_P1_R3.md`; details in `SERVER_JOB_DESIGN.md` last section.
+Ran offline: `test_server.py`, `test_identity.py`, `test_grid_markets.py` (0 failed), workflow YAML parse. Ran against GitHub: `gh run list` for durations, `gh api` for repository visibility (public). Only read: the real settle_bets/close_due_tournaments behaviour (stand-in store returns fixed values; the end-to-end "finished fixture with a bet ends settled" is a database test, not covered here), crest hosts football-data.org really returns (Wikimedia host is unverified), the app side of M-3 (not mine).
+
+---
+
 # Model and Data: phase 1, Lille fix
 
 17 Nov 2026 · branch `v2/p1-model-lillefix` (from main 6fcef2e). After the live repair, fixture 224 (Eliteserien, Sarpsborg v Lille OSC, no football-data id) still pointed at Lille because the Odds API name that identified the real team had been cleared. New repair rule E: an odds-created fixture in a domestic league whose team has football-data fixtures only in other leagues is re-pointed to the team named by the stored Odds API event id (the free /events list, fetched by repair); if the event is not in the list the plan prints UNRESOLVED with the exact manual action and changes nothing. Repair deletes all forecasts before any snapshots (the database guard refuses the reverse; the in-memory store now refuses it too). Audit: ORPHAN_TEAM finding (team with no fixture); POSSIBLE_DUPLICATE only when both clubs share a domestic league, otherwise a note.

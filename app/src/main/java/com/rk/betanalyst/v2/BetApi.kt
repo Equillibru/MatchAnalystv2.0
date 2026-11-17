@@ -37,6 +37,7 @@ data class ServerTournament(
     val oddsCap: Double,
     val status: String,
     val balance: Double? = null,
+    val creatorId: String? = null,
 )
 
 data class StakeLimits(val balance: Double, val minStake: Double, val maxStake: Double)
@@ -173,7 +174,7 @@ object BetParsers {
                 allowedMarkets = (o["allowed_markets"] as? JsonArray)?.mapNotNull { str(it) } ?: emptyList(),
                 stakingRule = str(o["staking_rule"]) ?: "none", minStakeShare = dbl(o["min_stake_share"]),
                 stakeThreshold = dbl(o["stake_threshold"]), oddsCap = dbl(o["odds_cap"]) ?: 500.0,
-                status = str(o["status"]) ?: "open", balance = balances[id],
+                status = str(o["status"]) ?: "open", balance = balances[id], creatorId = str(o["creator_id"]),
             )
         }
 
@@ -281,6 +282,8 @@ object BetErrors {
             "INVALID_REQUEST" -> "That bet could not be read. Nothing was placed."
             "BET_LOCKED" -> "This bet has locked because its first match has started. It can no longer be cancelled. Your stake stays placed."
             "INVITE_NOT_FOUND" -> "No tournament matches that code. Check it and try again."
+            "TERMS_REQUIRED" -> "Confirm your age and accept the terms first."
+            "RATE_LIMITED" -> "Too many tries. Wait a while and try again."
             "INVITE_USED_UP" -> "That code has been used up. Ask for a new one."
             "TOURNAMENT_FULL" -> "That tournament is full."
             else -> "Something went wrong (${e.code}). Nothing was placed."

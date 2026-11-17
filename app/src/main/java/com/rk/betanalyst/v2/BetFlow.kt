@@ -70,7 +70,7 @@ object BetFlow {
         if (api == null) { _state.value = _state.value.copy(signedIn = false, tournaments = emptyList(), tournamentsLoaded = true); return }
         try {
             val t = api.read("tournaments", listOf(
-                "select" to "id,name,starts_at,ends_at,starting_balance,allowed_markets,staking_rule,min_stake_share,stake_threshold,odds_cap,status",
+                "select" to "id,creator_id,name,starts_at,ends_at,starting_balance,allowed_markets,staking_rule,min_stake_share,stake_threshold,odds_cap,status",
                 "status" to "eq.open", "order" to "starts_at.asc",
             ))
             val b = try { BetParsers.balances(api.read("my_balances", listOf("select" to "tournament_id,balance"))) } catch (e: Exception) { emptyMap() }

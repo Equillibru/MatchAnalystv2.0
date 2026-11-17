@@ -68,7 +68,12 @@ import com.rk.betanalyst.ui.common.SwitchRow
 import kotlin.math.roundToInt
 
 @Composable
-fun TournamentsScreen(container: AppContainer, modifier: Modifier = Modifier) {
+fun TournamentsScreen(
+    container: AppContainer,
+    modifier: Modifier = Modifier,
+    onCreateServer: () -> Unit = {},
+    onJoinServer: () -> Unit = {},
+) {
     val vm: TournamentsViewModel = viewModel(factory = AppVmFactory(container) { TournamentsViewModel(it) })
     val ui by vm.state.collectAsStateWithLifecycle()
 
@@ -88,11 +93,12 @@ fun TournamentsScreen(container: AppContainer, modifier: Modifier = Modifier) {
     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
         when {
             ui.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-            ui.rows.isEmpty() -> Column(Modifier.align(Alignment.Center)) {
+            ui.rows.isEmpty() -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                com.rk.betanalyst.ui.redesign.ServerTournamentsSection(onCreateServer, onJoinServer)
                 EmptyState(
-                    title = "No tournaments yet",
+                    title = "No tournaments on this phone",
                     body = "Create one with your start balance (can be \$0) and goal.",
-                    actionLabel = "New tournament",
+                    actionLabel = "New on this phone",
                     onAction = { creating = true },
                     icon = Icons.Filled.EmojiEvents,
                 )
@@ -102,6 +108,7 @@ fun TournamentsScreen(container: AppContainer, modifier: Modifier = Modifier) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
+                item(key = "server") { com.rk.betanalyst.ui.redesign.ServerTournamentsSection(onCreateServer, onJoinServer) }
                 ui.error?.let { msg -> item { ErrorCard(msg, "Dismiss") { vm.clearError() } } }
                 home?.let { h ->
                     item(key = "home") {
@@ -123,7 +130,7 @@ fun TournamentsScreen(container: AppContainer, modifier: Modifier = Modifier) {
             ExtendedFloatingActionButton(
                 onClick = { creating = true },
                 icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text("New") },
+                text = { Text("New on this phone") },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
             )
         }

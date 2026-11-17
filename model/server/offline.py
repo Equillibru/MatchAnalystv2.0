@@ -22,12 +22,12 @@ def sample(now):
     t = lambda h: util.iso(now + __import__("datetime").timedelta(hours=h))
     fd_pl = {"matches": [
         {"id": 5001, "utcDate": t(-30), "status": "FINISHED", "stage": "REGULAR_SEASON", "season": {"startDate": "2026-08-01"},
-         "homeTeam": {"id": 57, "name": "Arsenal FC", "crest": "https://crests.example/57.png"},
-         "awayTeam": {"id": 61, "name": "Chelsea FC", "crest": "https://crests.example/61.png"},
+         "homeTeam": {"id": 57, "name": "Arsenal FC", "crest": "https://crests.football-data.org/57.png"},
+         "awayTeam": {"id": 61, "name": "Chelsea FC", "crest": "https://crests.football-data.org/61.png"},
          "score": {"duration": "REGULAR", "fullTime": {"home": 2, "away": 1}}},
         {"id": 5002, "utcDate": t(30), "status": "TIMED", "stage": "REGULAR_SEASON", "season": {"startDate": "2026-08-01"},
-         "homeTeam": {"id": 64, "name": "Liverpool FC", "crest": "https://crests.example/64.png"},
-         "awayTeam": {"id": 65, "name": "Manchester City FC", "crest": "https://crests.example/65.png"},
+         "homeTeam": {"id": 64, "name": "Liverpool FC", "crest": "https://crests.football-data.org/64.png"},
+         "awayTeam": {"id": 65, "name": "Manchester City FC", "crest": "https://crests.football-data.org/65.png"},
          "score": {"fullTime": {"home": None, "away": None}}},
         {"id": 5003, "utcDate": t(54), "status": "TIMED", "stage": "REGULAR_SEASON", "season": {"startDate": "2026-08-01"},
          "homeTeam": {"id": 66, "name": "Manchester United FC", "crest": None},

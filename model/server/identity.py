@@ -300,11 +300,15 @@ def plan_repair(ctx, teams, ev_names):
             if h and a and not (same_name(h["name"], ev[0]) and same_name(a["name"], ev[1])):
                 plan.append({"action": "detach_event", "fixture": f["id"], "label": fx_label(f), "event": f["odds_api_id"], "event_names": list(ev)})
                 touched[f["id"]] = f
+    # a fixture with bets is never changed: the bet legs point at it (QA L-5). Re-point and detach become manual lines.
+    with_bets = {fid for fid in {a["fixture"] for a in plan if a["action"] in ("repoint_fixture", "detach_event")} if _has_bets(s, fid)}
+    for i, a in enumerate(plan):
+        if a["action"] in ("repoint_fixture", "detach_event") and a["fixture"] in with_bets:
+            plan[i] = {"action": "manual_has_bets", "fixture": a["fixture"], "label": a["label"], "intended": dict(a)}
+    for fid in with_bets:
+        touched.pop(fid, None)
     # deletions for touched fixtures
     for fid, f in sorted(touched.items()):
-        if _has_bets(s, fid):
-            plan.append({"action": "skip_has_bets", "fixture": fid, "label": fx_label(f)})
-            continue
         nf = len(s.select("forecasts", {"fixture_id": "eq.%s" % fid, "select": "id"}))
         ns = len(s.select("odds_snapshots", {"fixture_id": "eq.%s" % fid, "select": "id"}))
         plan.append({"action": "delete_derived", "fixture": fid, "label": fx_label(f), "forecasts": nf, "snapshots": ns})
@@ -327,6 +331,11 @@ def format_plan(plan):
             out.append("PLAN %d detach_event  %s: Odds API event %s (%s) -> NULL" % (i, a["label"], a["event"], " v ".join(a["event_names"])))
         elif k == "delete_derived":
             out.append("PLAN %d delete_derived %s: %d forecasts, %d odds snapshots, then forecasts are regenerated" % (i, a["label"], a["forecasts"], a["snapshots"]))
+        elif k == "manual_has_bets":
+            x = a["intended"]
+            what = ("%s team %s '%s' -> %s '%s'" % (x["side"], x["from"], x["from_name"], x["to"] if x["to"] else "NEW", x["to_name"])
+                    if x["action"] == "repoint_fixture" else "Odds API event %s -> NULL" % x["event"])
+            out.append("PLAN %d MANUAL        %s has bets, so it is NOT changed. Intended change: %s. Decide by hand (the bets stay on this fixture)" % (i, a["label"], what))
         elif k == "skip_has_bets":
             out.append("PLAN %d SKIP          %s has bet legs: forecasts and snapshots are kept" % (i, a["label"]))
         elif k == "unresolved":

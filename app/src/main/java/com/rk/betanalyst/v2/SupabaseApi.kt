@@ -162,8 +162,7 @@ object SupabaseParsers {
 
     /** teams.image_url (M6): only an http(s) address is used; anything else means "show initials". */
     fun imageUrl(team: JsonElement?): String? =
-        ((team as? JsonObject)?.get("image_url") as? JsonPrimitive)?.contentOrNull?.trim()
-            ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+        BadgeUrls.accept(((team as? JsonObject)?.get("image_url") as? JsonPrimitive)?.contentOrNull)
 
     fun parseFixtures(fixturesBody: String, forecastsBody: String, odds: Map<Long, ServerOdds> = emptyMap()): List<FixtureWithForecast> {
         val forecasts = json.parseToJsonElement(forecastsBody).jsonArray
@@ -251,10 +250,15 @@ class SupabaseApi(private val store: SessionStore) {
     }
 
     /** Calls a database function over PostgREST with the user's own session token (no service key anywhere). */
-    suspend fun rpc(name: String, jsonBody: String): RawResponse = authedRaw { token ->
-        Request.Builder().url(base("/rest/v1/rpc/$name"))
-            .header("apikey", V2Config.SUPABASE_PUBLISHABLE_KEY).header("Authorization", "Bearer $token")
-            .post(jsonBody.toRequestBody(jsonType)).build()
+    suspend fun rpc(name: String, jsonBody: String): RawResponse {
+        val r = authedRaw { token ->
+            Request.Builder().url(base("/rest/v1/rpc/$name"))
+                .header("apikey", V2Config.SUPABASE_PUBLISHABLE_KEY).header("Authorization", "Bearer $token")
+                .post(jsonBody.toRequestBody(jsonType)).build()
+        }
+        // Any function can answer TERMS_REQUIRED once the owner switches enforcement on: open the terms screen.
+        if (r.code !in 200..299 && BetParsers.error(r.code, r.body)?.code == "TERMS_REQUIRED") TermsGate.markNeeded()
+        return r
     }
 
     /** A table read under row-level security. [params] are PostgREST query parameters. */
@@ -275,17 +279,6 @@ class SupabaseApi(private val store: SessionStore) {
             .addQueryParameter("id", "eq.$userId").build()
         return SupabaseParsers.parseProfile(authed { get(url, it) })
     }
-
-    /** A1: records age and terms on the server. Best effort: the function may not be deployed yet. */
-    suspend fun acceptTerms(): Boolean = try {
-        val body = buildJsonObject { put("age_confirmed", true); put("terms_version", V2Config.TERMS_VERSION) }.toString()
-        authed { token ->
-            Request.Builder().url(base("/functions/v1/accept_terms"))
-                .header("apikey", V2Config.SUPABASE_PUBLISHABLE_KEY).header("Authorization", "Bearer $token")
-                .post(body.toRequestBody(jsonType)).build()
-        }
-        true
-    } catch (e: SupabaseException) { false }
 
     /** Upcoming fixtures plus the current shared ('blend') forecast, both read under row-level security. */
     suspend fun upcomingFixtures(limit: Int = 60): List<FixtureWithForecast> {

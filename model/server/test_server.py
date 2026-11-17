@@ -263,7 +263,7 @@ jobs.run_ingest(c6)
 ok("credits exhausted (40 left): no odds call is made, football-data still runs", c6.stats.get("odds_calls", 0) == 0 and c6.stats.get("fd_calls") == 9)
 c7 = fresh_ctx(fd=False, odds=False)
 ok("no provider keys: ingest ok, seeds the database and writes a job_runs row (keeps the project awake)",
-   jobs.run_ingest(c7) is True and len(c7.store.t["competitions"]) == 22 and len(c7.store.t["job_runs"]) == 1)
+   jobs.run_ingest(c7) is True and len(c7.store.t["competitions"]) == 22 and [r["job"] for r in c7.store.t["job_runs"]] == ["ingest", "settle"])
 
 
 class QuotaHttp(offline.FakeHttp):
@@ -415,6 +415,62 @@ r = subprocess.run([sys.executable, "-B", "-I", os.path.join(HERE, "run.py"), "a
 ok("CLI --dry-run exits 0 without any secret or network", r.returncode == 0 and "DRY RUN summary" in r.stdout and "forecasts=" in r.stdout, r.stdout[-300:] + r.stderr[-300:])
 r2 = subprocess.run([sys.executable, "-B", "-I", os.path.join(HERE, "run.py"), "ingest"], capture_output=True, text=True, env=env)
 ok("live mode without Supabase variables refuses to start and prints names only", r2.returncode == 2 and "SUPABASE_URL" in r2.stdout)
+
+
+# ---- H-2: settle_bets and close_due_tournaments after the results are written
+cs = fresh_ctx()
+cs.store.calls.clear()
+ok("results mode: ok", jobs.run_results(cs) is True)
+rp = [c[1] for c in cs.store.calls if c[0] == "rpc"]
+ok("results mode ends with settle_bets then close_due_tournaments", rp[-2:] == ["settle_bets", "close_due_tournaments"], rp)
+sj = [r for r in cs.store.t["job_runs"] if r["job"] == "settle"]
+ok("a job_runs row 'settle' records both outcomes", len(sj) == 1 and sj[0]["ok"] is True and "settle_bets" in sj[0]["detail"] and "tournaments_closed" in sj[0]["detail"], sj)
+ci = fresh_ctx()
+ci.store.calls.clear()
+jobs.run_ingest(ci)
+ok("ingest (and so 'all') also calls both after the results", [c[1] for c in ci.store.calls if c[0] == "rpc"][-2:] == ["settle_bets", "close_due_tournaments"])
+cf = fresh_ctx()
+cf.store.fail_rpc = {"settle_bets"}
+cf.store.calls.clear()
+okf = jobs.run_results(cf)
+ok("settle_bets failing does not stop close_due_tournaments; the run reports failure and the error is logged", okf is False
+   and ("rpc", "close_due_tournaments") in cf.store.calls and "settle_bets_error" in [r for r in cf.store.t["job_runs"] if r["job"] == "settle"][0]["detail"]
+   and [r for r in cf.store.t["job_runs"] if r["job"] == "settle"][0]["ok"] is False)
+cf2 = fresh_ctx()
+cf2.store.fail_rpc = {"close_due_tournaments"}
+ok("close_due_tournaments failing still leaves settle_bets done", jobs.run_results(cf2) is False and ("rpc", "settle_bets") in cf2.store.calls)
+cg = fresh_ctx(fd=False, odds=False)
+cg.store.calls.clear()
+jobs.run_results(cg)
+ok("settlement runs even when nothing is due from the providers (idempotent, no provider call)", ("rpc", "settle_bets") in cg.store.calls)
+
+
+# ---- M-3: crest URLs are validated before they are stored
+good = "https://crests.football-data.org/57.png"
+cases = [(good, True), ("https://upload.wikimedia.org/wikipedia/en/5/53/Arsenal_FC.svg", True),
+         ("http://crests.football-data.org/57.png", False), ("https://evil.example/57.png", False),
+         ("https://crests.football-data.org.evil.example/57.png", False), ("https://evil.example/@crests.football-data.org/x.png", False),
+         ("https://user:pw@crests.football-data.org/57.png", False), ("https://crests.football-data.org:8443/57.png", False),
+         ("data:image/svg+xml;base64,PHN2Zz4=", False), ("javascript:alert(1)", False), ("//crests.football-data.org/57.png", False),
+         ("https://crests.football-data.org/a b.png", False), ("https://crests.football-data.org/" + "a" * 400, False),
+         ("https://CRESTS.football-data.org/57.png", True), ("", False), (None, False), (123, False), ("https://crests.football-data.org", False)]
+bad = [(u, w) for u, w in cases if (jobs.safe_crest(u) is not None) != w]
+ok("safe_crest: https and exact allow-listed hosts only", not bad, bad)
+lg = []
+tm = jobs.Teams(store.MemoryStore(lambda: NOW), lg.append)
+a1 = tm.get_or_create("Alpha FC", fd_id=9001, crest="http://crests.football-data.org/1.png", national=False)
+a2 = tm.get_or_create("Beta FC", fd_id=9002, crest="https://evil.example/2.png", national=False)
+a3 = tm.get_or_create("Gamma FC", fd_id=9003, crest=good, national=False)
+ok("a rejected crest is not stored on a new team, the team is still created; a good one is stored", a1.get("image_url") is None and a2.get("image_url") is None and a3["image_url"] == good)
+ok("the rejection is logged without the URL", len([x for x in lg if x.startswith("crest rejected")]) == 2 and not any("evil.example/2" in x for x in lg), lg)
+a1b = tm.get_or_create("Alpha FC", fd_id=9001, crest=good, national=False)
+ok("a later valid crest fills the empty image_url", a1b["image_url"] == good)
+tm.rows[0]["image_url"] = "http://bad.example/x.png"
+a1c = tm.get_or_create("Alpha FC", fd_id=9001, crest="https://crests.football-data.org/2.png", national=False)
+ok("a stored URL that fails the rule is replaced by a valid one", a1c["image_url"] == "https://crests.football-data.org/2.png")
+cc = fresh_ctx()
+jobs.run_ingest(cc)
+ok("every stored team image_url in a sample run passes the rule", all(jobs.safe_crest(t_.get("image_url")) for t_ in cc.store.t["teams"] if t_.get("image_url")))
 
 print("TESTS: %d failed" % len(FAILS))
 sys.exit(1 if FAILS else 0)

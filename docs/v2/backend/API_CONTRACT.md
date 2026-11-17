@@ -2,6 +2,25 @@
 
 Status: draft for review by the Mobile, Model and QA agents. Nothing here is deployed.
 
+**Changed on 17 Nov, migrations 0003 and 0004** (RPC signatures, all `POST /rest/v1/rpc/<name>`, signed-in users only; each returns JSON)
+
+| Function | Parameters (JSON keys) | Returns |
+| --- | --- | --- |
+| `accept_terms` | `p_age_confirmed` bool, `p_terms_version` text | `{age_confirmed_at, terms_accepted_at, terms_version, server_time}`; errors `AGE_NOT_CONFIRMED`, `TERMS_VERSION_MISMATCH` |
+| `create_tournament` | `p_client_request_id` uuid, `p_name`, `p_starts_at`, `p_ends_at`, `p_competition_ids` int[], `p_starting_balance`, `p_allowed_markets` text[], optional `p_staking_rule` (`{"type":"none"}` or `{"type":"min_share_until_threshold","min_stake_share":0.5,"stake_threshold":2000}`), `p_odds_cap` (500), `p_prizes` (`[{"final_rank":1,"title":"..."}]`) | the Tournament object (`id, creator_id, name, starts_at, ends_at, status, starting_balance, allowed_markets, competition_ids, staking_rule, odds_cap, prizes, member_count, created_at, closed_at`) plus `replayed`; errors `INVALID_REQUEST` (detail `field`), `TOO_MANY_TOURNAMENTS` |
+| `create_invite` | `p_tournament_id`, optional `p_expires_at`, `p_max_uses` (1-100), `p_revoke_others` (true = "New code") | `{invite: {id, code, link, expires_at, max_uses, use_count, created_at}, server_time}`; errors `NOT_FOUND`, `NOT_CREATOR`, `TOURNAMENT_CLOSED`, `TOURNAMENT_ENDED` |
+| `revoke_invite` | `p_invite_id` | `{revoked_at}` |
+| `get_invite` | `p_tournament_id` (any member) | `{invite: {...} | null}`, the newest usable code |
+| `preview_invite` | `p_code` | `{tournament_id, already_member, tournament: {name, starts_at, ends_at, status, starting_balance, allowed_markets, competitions: [{id, name}], staking_rule, odds_cap, prizes, member_count}, creator_display_name, creator_avatar_id, server_time}`; wrong, revoked, expired code, deleted creator and a block all give `INVITE_NOT_FOUND` |
+| `correct_bet` | `p_bet_id`, `p_action` (only `void_bet`), `p_reason` (3-280 characters) | `{bet_id, correction_id, balance_change, new_status, already_corrected}`; creator only, tournament open, bet won or lost |
+| `join_tournament` (unchanged signature) | `p_code` | now also `TERMS_REQUIRED` when enforced, and a block gives `INVITE_NOT_FOUND` |
+
+- Terms: `app_config.terms_enforced` is **off** by default. When the owner sets it to true (`update public.app_config set terms_enforced = true`),
+  `place_bet`, `join_tournament`, `create_tournament` and `create_invite` answer `TERMS_REQUIRED` until `accept_terms` has succeeded for the current version.
+- Goals lines (0004): `total_goals` accepts only the lines 0.5, 1.5, 2.5, 3.5, 4.5 (else `INVALID_REQUEST`, detail `leg_no`). Odds that would overflow are limited, not an error.
+- 0004 also hides `idempotency_key`, `settlement_id` and `correction_id` of `ledger_entries` from clients.
+- Not built: re-settle (only `void_bet`), rate limit on codes and on `create_invite` (needs an edge layer), leaving a tournament, `list_feed`, share and copy.
+
 **Changed on 17 Nov, round 3** (implemented in the migration and tested locally)
 
 - `price_builder`, `place_bet`, `join_tournament` are database functions callable by signed-in users
@@ -307,7 +326,9 @@ leaderboard rows inside a tournament both are in.
 
 ## 4. Server functions
 
-All are `POST /functions/v1/<name>`. "Errors" lists the codes beyond section 1.
+**Correction (17 Nov): the functions below are database functions called as `POST /rest/v1/rpc/<name>`** with a JSON object of the
+`p_` parameters listed in the changes at the top (not `/functions/v1`). Errors come back as a database error: message = the code, detail = the JSON `details`.
+"Errors" lists the codes beyond section 1.
 
 ### 4.1 `accept_terms` (A1)
 
