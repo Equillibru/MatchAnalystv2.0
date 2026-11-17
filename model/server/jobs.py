@@ -5,7 +5,7 @@ import sys
 import traceback
 
 from . import forecast as fc
-from . import governor, markets, providers, seed, util
+from . import governor, identity, markets, providers, seed, util
 
 sys.path.insert(0, os.path.join(seed.ROOT, "tools", "ml", "src"))
 from normalize import normalize, token_similarity  # noqa: E402
@@ -27,44 +27,64 @@ class Ctx:
 
 # --------------------------------------------------------------------------------------------- teams / fixtures
 class Teams:
-    def __init__(self, store):
-        self.store = store
-        self.rows = store.select("teams", {"select": "id,name,football_data_id,odds_api_name,image_url"})
-        self.by_norm = {normalize(r["name"]): r for r in self.rows}
+    """Team rows. Identity rules (docs/v2/model/TEAM_IDENTITY.md): football_data_id is the key; a name match is only a
+    fallback, only between teams of the same kind (national or club), never onto a row that already has another
+    football_data_id or another odds_api_name, and never by prefix similarity ('Romania' is not 'Roma')."""
 
-    def find(self, name, fd_id=None):
+    def __init__(self, store, log=lambda x: None):
+        self.store, self.log = store, log
+        self.rows = store.select("teams", {"select": "id,name,football_data_id,odds_api_name,image_url,is_national"})
+        self.unsafe = 0
+
+    def find(self, name, fd_id=None, odds_name=None, national=False):
         if fd_id is not None:
             for r in self.rows:
                 if r.get("football_data_id") == fd_id:
                     return r
-        for r in self.rows:
-            if r.get("odds_api_name") == name:
+        label = odds_name or name
+        pool = [r for r in self.rows if bool(r.get("is_national")) == bool(national)
+                and (fd_id is None or r.get("football_data_id") in (None, fd_id))
+                and (not odds_name or r.get("odds_api_name") in (None, odds_name))]
+        if odds_name:
+            for r in pool:
+                if r.get("odds_api_name") == odds_name:
+                    return r
+        for r in pool:
+            if identity.same_name(r["name"], label, fuzzy=False):
                 return r
-        n = normalize(name)
-        if n in self.by_norm:
-            return self.by_norm[n]
         best, bs, second = None, 0.0, 0.0
-        for r in self.rows:
-            s = token_similarity(n, normalize(r["name"]))
-            if s > bs:
-                best, second, bs = r, bs, s
-            elif s > second:
-                second = s
-        return best if best is not None and bs >= 0.85 and bs > second else None
+        for r in pool:
+            if not identity.same_name(r["name"], label):
+                continue
+            s_ = token_similarity(normalize(r["name"]), normalize(label))
+            if s_ > bs:
+                best, second, bs = r, bs, s_
+            elif s_ > second:
+                second = s_
+        if best is not None and bs > second:
+            return best
+        for r in self.rows:        # a different-kind or other-id look-alike is reported, never used
+            if bool(r.get("is_national")) != bool(national) and identity.near_names(r["name"], label):
+                self.unsafe += 1
+                self.log("team '%s' (%s) not matched to look-alike '%s' (%s)" % (label, identity.kind(national), r["name"], identity.kind(r.get("is_national"))))
+                break
+        return None
 
     def get_or_create(self, name, fd_id=None, crest=None, odds_name=None, national=False, country=None):
-        r = self.find(name, fd_id) if (fd_id is not None or odds_name is None) else self.find(odds_name)
-        patch = {}
+        r = self.find(name, fd_id, odds_name, national)
         if r is None:
             row = {"name": name, "football_data_id": fd_id, "odds_api_name": odds_name, "image_url": crest,
-                   "is_national": national, "country": country}
+                   "is_national": bool(national), "country": country}
+            if odds_name and any(x.get("odds_api_name") == odds_name for x in self.rows):
+                row["odds_api_name"] = None          # never share an Odds API name between two rows
             r = self.store.insert("teams", {k: v for k, v in row.items() if v is not None})[0]
+            r.setdefault("is_national", bool(national))
             self.rows.append(r)
-            self.by_norm[normalize(name)] = r
             return r
+        patch = {}
         if fd_id is not None and r.get("football_data_id") is None:
             patch["football_data_id"] = fd_id
-        if odds_name and r.get("odds_api_name") is None:
+        if odds_name and r.get("odds_api_name") is None and not any(x.get("odds_api_name") == odds_name for x in self.rows):
             patch["odds_api_name"] = odds_name
         if crest and not r.get("image_url"):
             patch["image_url"] = crest
@@ -147,15 +167,17 @@ def event_fixture(ctx, comp, ev, teams, fixtures, pool):
              and abs(util.parse_iso(f["kickoff_at"]) - ev["kickoff"]) <= 2 * HOUR]
     best, bs = None, 0.0
     for f in cands:
+        if not (identity.same_name(ev["home"], f["_home"]) and identity.same_name(ev["away"], f["_away"])):
+            continue
         s = min(token_similarity(normalize(ev["home"]), normalize(f["_home"])), token_similarity(normalize(ev["away"]), normalize(f["_away"])))
         if s > bs:
             best, bs = f, s
-    if best is not None and bs >= FRESH_MATCH_SIM:
+    if best is not None:
         ctx.store.update("fixtures", {"id": "eq.%s" % best["id"]}, {"odds_api_id": ev["id"]})
         best["odds_api_id"] = ev["id"]
         for tid, nm in ((best["home_team_id"], ev["home"]), (best["away_team_id"], ev["away"])):
             row = next((r for r in teams.rows if r["id"] == tid), None)
-            if row is not None and not row.get("odds_api_name"):
+            if row is not None and not row.get("odds_api_name") and not any(r.get("odds_api_name") == nm for r in teams.rows):
                 ctx.store.update("teams", {"id": "eq.%s" % tid}, {"odds_api_name": nm})
                 row["odds_api_name"] = nm
         fixtures[ev["id"]] = best
@@ -166,7 +188,8 @@ def event_fixture(ctx, comp, ev, teams, fixtures, pool):
         return None
     h = teams.get_or_create(ev["home"], odds_name=ev["home"], national=comp["is_international"])
     a = teams.get_or_create(ev["away"], odds_name=ev["away"], national=comp["is_international"])
-    if h["id"] == a["id"]:
+    if h["id"] == a["id"] or bool(h.get("is_national")) != bool(comp["is_international"]) or bool(a.get("is_national")) != bool(comp["is_international"]):
+        ctx.count("events_unsafe_teams")
         return None
     f = ctx.store.insert("fixtures", {"odds_api_id": ev["id"], "competition_id": comp["id"], "home_team_id": h["id"],
                                       "away_team_id": a["id"], "kickoff_at": util.iso(ev["kickoff"])})[0]
@@ -179,13 +202,16 @@ def event_fixture(ctx, comp, ev, teams, fixtures, pool):
 
 def load_fixtures(ctx, since, until=None):
     """Fixtures with team names attached, keyed by odds_api_id when set (plus a list for the rest)."""
-    teams = {t["id"]: t["name"] for t in ctx.store.select("teams", {"select": "id,name"})}
+    tinfo = {t["id"]: t for t in ctx.store.select("teams", {"select": "id,name,is_national"})}
+    teams = {i: t["name"] for i, t in tinfo.items()}
     params = {"kickoff_at": "gte." + util.iso(since), "select": "*"}
     rows = ctx.store.select("fixtures", params)
     if until is not None:
         rows = [r for r in rows if util.parse_iso(r["kickoff_at"]) <= until]
     for r in rows:
         r["_home"], r["_away"] = teams.get(r["home_team_id"]), teams.get(r["away_team_id"])
+        r["_hnat"] = bool((tinfo.get(r["home_team_id"]) or {}).get("is_national"))
+        r["_anat"] = bool((tinfo.get(r["away_team_id"]) or {}).get("is_national"))
     return rows
 
 
@@ -404,7 +430,7 @@ def run_backfill(ctx, date_from, date_to):
     try:
         seed.seed(ctx.store, ctx.log)
         comps = ctx.store.select("competitions", {"is_active": "eq.true"})
-        backfill_fd(ctx, comps, Teams(ctx.store), date_from, date_to)
+        backfill_fd(ctx, comps, Teams(ctx.store, ctx.log), date_from, date_to)
         attach_closing(ctx, util.parse_iso(date_from + "T00:00:00Z"))
     except Exception as e:
         ok, err = False, util.SECRETS.redact("%s: %s" % (type(e).__name__, e))
@@ -422,7 +448,7 @@ def run_results(ctx):
     ok, err = True, None
     try:
         comps = ctx.store.select("competitions", {"is_active": "eq.true"})
-        ingest_fd(ctx, comps, Teams(ctx.store))
+        ingest_fd(ctx, comps, Teams(ctx.store, ctx.log))
         attach_closing(ctx)
     except Exception as e:
         ok, err = False, util.SECRETS.redact("%s: %s" % (type(e).__name__, e))
@@ -439,7 +465,7 @@ def run_ingest(ctx):
     try:
         seed.seed(ctx.store, ctx.log)
         comps = ctx.store.select("competitions", {"is_active": "eq.true"})
-        teams = Teams(ctx.store)
+        teams = Teams(ctx.store, ctx.log)
         ingest_fd(ctx, comps, teams)
         ingest_odds(ctx, comps, teams)
         attach_closing(ctx)
@@ -468,6 +494,10 @@ def run_forecast(ctx):
         fixtures = [f for f in load_fixtures(ctx, now, now + 14 * DAY) if f["status"] == "scheduled" and f["competition_id"] in comps]
         for f in fixtures:
             comp = comps[f["competition_id"]]
+            if bool(f.get("_hnat")) != bool(comp["is_international"]) or bool(f.get("_anat")) != bool(comp["is_international"]):
+                ctx.log("fixture %s: team kind does not match competition kind (%s), no forecast" % (f["id"], comp["name"]))
+                ctx.count("forecast_unsafe_teams")
+                continue
             code = seed.RATINGS_CODE.get(comp["name"])
             snaps = ctx.store.select("odds_snapshots", {"fixture_id": "eq.%s" % f["id"], "bookmaker": "eq.market",
                                                          "order": "last_seen_at.desc", "limit": "1"})
@@ -505,4 +535,43 @@ def run_forecast(ctx):
     ctx.store.update("job_runs", {"id": "eq.%s" % run["id"]}, {
         "finished_at": util.iso(ctx.now()), "ok": ok, "detail": dict(ctx.stats, error=err)})
     ctx.log("forecast %s: %s" % ("ok" if ok else "FAILED", ctx.stats))
+    return ok
+
+
+# --------------------------------------------------------------------------------------------- audit and repair
+def run_audit(ctx):
+    """Read-only: no insert, update or delete. Returns True when there are no findings."""
+    findings = identity.audit(ctx)
+    return not findings
+
+
+def run_repair(ctx, refetch_odds=False):
+    run = ctx.store.insert("job_runs", {"job": "repair", "started_at": util.iso(ctx.now())})[0]
+    ok, err, rec = True, None, {}
+    try:
+        rec = identity.repair(ctx, lambda st: Teams(st, ctx.log), refetch_odds)
+        if refetch_odds and ctx.odds is not None and rec["regenerated_for"]:
+            comps = {c["id"]: c for c in ctx.store.select("competitions", {})}
+            fx = {f["id"]: f for f in ctx.store.select("fixtures", {})}
+            teams = Teams(ctx.store, ctx.log)
+            sports = sorted({comps[fx[i]["competition_id"]]["odds_api_sport_key"] for i in rec["regenerated_for"]
+                             if comps[fx[i]["competition_id"]].get("odds_api_sport_key")})
+            for sport in sports:
+                evs = ctx.odds.odds(sport)
+                log_spend(ctx, "the_odds_api", "odds:" + sport, ctx.odds.last_cost, ctx.odds.remaining)
+                c = next(c for c in comps.values() if c.get("odds_api_sport_key") == sport)
+                pool = load_fixtures(ctx, ctx.now() - 4 * DAY)
+                by_odds = {f["odds_api_id"]: f for f in pool if f.get("odds_api_id")}
+                for ev in evs:
+                    f = by_odds.get(ev["id"]) or event_fixture(ctx, c, ev, teams, by_odds, pool)
+                    if f is not None and f["id"] in rec["regenerated_for"] and f["status"] == "scheduled":
+                        write_market(ctx, f, ev)
+        if rec["regenerated_for"]:
+            run_forecast(ctx)
+    except Exception as e:
+        ok, err = False, util.SECRETS.redact("%s: %s" % (type(e).__name__, e))
+        ctx.log(traceback.format_exc(limit=3))
+    ctx.store.update("job_runs", {"id": "eq.%s" % run["id"]}, {
+        "finished_at": util.iso(ctx.now()), "ok": ok, "detail": dict(rec, error=err, stats=ctx.stats)})
+    ctx.log("repair %s" % ("ok" if ok else "FAILED"))
     return ok

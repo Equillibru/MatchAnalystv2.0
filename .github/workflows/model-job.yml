@@ -14,11 +14,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "dry-run: sample data and an in-memory database; live: real providers and Supabase (main only); backfill: past results (main only)"
+        description: "dry-run: sample data and an in-memory database; live: real providers and Supabase (main only); backfill: past results (main only); audit: read-only team identity report (main only); repair: fix team rows and regenerate affected forecasts (main only, needs confirm)"
         required: true
         default: "dry-run"
         type: choice
-        options: [dry-run, live, backfill]
+        options: [dry-run, live, backfill, audit, repair]
       step:
         description: "Which job to run"
         required: true
@@ -33,6 +33,15 @@ on:
         description: "backfill only: last date (YYYY-MM-DD); empty = today"
         required: false
         default: ""
+      confirm:
+        description: "repair only: type the word repair to confirm (run audit first)"
+        required: false
+        default: ""
+      refetch_odds:
+        description: "repair only: spend one Odds API call (2 credits) per affected sport to re-read odds"
+        required: false
+        default: false
+        type: boolean
       full:
         description: "Force the full fixtures run (all football-data.org competitions)"
         required: false
@@ -61,6 +70,7 @@ jobs:
         run: |
           python3 -B -I model/test_grid_markets.py
           python3 -B -I model/server/test_server.py
+          python3 -B -I model/server/test_identity.py
       - name: Dry run (sample data, in-memory database)
         run: |
           python3 -B -I model/server/run.py "${{ inputs.step }}" --dry-run
@@ -77,7 +87,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Offline tests (no key, no network)
-        run: python3 -B -I model/server/test_server.py
+        run: |
+          python3 -B -I model/server/test_server.py
+          python3 -B -I model/server/test_identity.py
       - name: Ingest and forecast
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -108,3 +120,43 @@ jobs:
           FROM: ${{ inputs.backfill_from }}
           TO: ${{ inputs.backfill_to }}
         run: python3 -B -I model/server/run.py backfill "--from=$FROM" ${TO:+"--to=$TO"}
+
+  audit:
+    # Read-only: the job makes no insert, update or delete. Main only.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'audit'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Offline tests (no key, no network)
+        run: python3 -B -I model/server/test_identity.py
+      - name: Team identity audit (log only)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 -B -I model/server/run.py audit
+
+  repair:
+    # Writes. Main only, and only with confirm = repair.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'repair' && inputs.confirm == 'repair'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Offline tests (no key, no network)
+        run: |
+          python3 -B -I model/server/test_server.py
+          python3 -B -I model/server/test_identity.py
+      - name: Repair team rows and regenerate affected forecasts
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          REFETCH: ${{ inputs.refetch_odds && '--refetch-odds' || '' }}
+        run: python3 -B -I model/server/run.py repair --confirm=repair $REFETCH
