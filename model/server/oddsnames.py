@@ -1,0 +1,62 @@
+"""Name aliases between football-data.org (and our teams table) and The Odds API. Each group lists names that are the SAME club even though
+the normalised names differ. Matching is exact on the group, so an alias can never merge two different clubs (no prefix or fuzzy step).
+Used only to attach an Odds API event to a fixture of the same competition within 2 h of kickoff (jobs.event_fixture)."""
+import os
+import sys
+
+from . import identity, seed
+
+sys.path.insert(0, os.path.join(seed.ROOT, "tools", "ml", "src"))
+from normalize import normalize  # noqa: E402
+
+GROUPS = [
+    # LaLiga
+    ("Athletic Club", "Athletic Bilbao"), ("RCD Espanyol de Barcelona", "Espanyol"), ("Club Atlético de Madrid", "Atletico Madrid", "Atlético Madrid"),
+    ("Real Betis Balompié", "Real Betis"), ("Deportivo Alavés", "Alaves"), ("Rayo Vallecano de Madrid", "Rayo Vallecano"),
+    ("RC Celta de Vigo", "Celta Vigo"), ("Real Sociedad de Fútbol", "Real Sociedad"), ("Levante UD", "Levante"), ("CA Osasuna", "Osasuna"),
+    # Premier League, Championship
+    ("Brighton & Hove Albion FC", "Brighton and Hove Albion"), ("Wolverhampton Wanderers FC", "Wolverhampton Wanderers", "Wolves"),
+    ("West Bromwich Albion FC", "West Brom"), ("Queens Park Rangers FC", "Queens Park Rangers", "QPR"), ("Tottenham Hotspur FC", "Tottenham"),
+    ("Leeds United FC", "Leeds United"), ("Sheffield Wednesday FC", "Sheffield Wednesday"), ("Preston North End FC", "Preston North End"),
+    # Bundesliga
+    ("FC Bayern München", "Bayern Munich"), ("Borussia Mönchengladbach", "Borussia Monchengladbach"), ("1. FC Köln", "FC Cologne", "FC Koln"),
+    ("1. FSV Mainz 05", "Mainz 05", "FSV Mainz 05"), ("TSG 1899 Hoffenheim", "TSG Hoffenheim", "Hoffenheim"), ("FC St. Pauli 1910", "St. Pauli", "FC St. Pauli"),
+    ("1. FC Union Berlin", "Union Berlin"), ("SV Werder Bremen", "Werder Bremen"), ("1. FC Heidenheim 1846", "1. FC Heidenheim", "Heidenheim"),
+    # Serie A
+    ("FC Internazionale Milano", "Inter Milan", "Inter"), ("AC Milan", "Milan"), ("Hellas Verona FC", "Hellas Verona", "Verona"),
+    ("US Sassuolo Calcio", "Sassuolo"), ("Bologna FC 1909", "Bologna"), ("Parma Calcio 1913", "Parma"), ("Como 1907", "Como"),
+    # Ligue 1
+    ("ES Troyes AC", "Troyes"), ("Paris Saint-Germain FC", "Paris Saint-Germain", "Paris Saint Germain", "PSG"), ("Olympique de Marseille", "Marseille"),
+    ("Olympique Lyonnais", "Lyon"), ("AS Monaco FC", "Monaco"), ("Stade Rennais FC 1901", "Rennes", "Stade Rennais"), ("Racing Club de Lens", "Lens", "RC Lens"),
+    ("Lille OSC", "LOSC Lille", "Lille"), ("OGC Nice", "Nice"), ("RC Strasbourg Alsace", "Strasbourg"), ("Stade Brestois 29", "Brest"),
+    ("Le Havre AC", "Le Havre"), ("AJ Auxerre", "Auxerre"), ("Angers SCO", "Angers"),
+    # Eredivisie, Primeira Liga
+    ("AFC Ajax", "Ajax"), ("PSV", "PSV Eindhoven"), ("Feyenoord Rotterdam", "Feyenoord"), ("FC Twente '65", "FC Twente", "Twente"), ("NEC Nijmegen", "NEC"),
+    ("sc Heerenveen", "Heerenveen"), ("Sporting Clube de Portugal", "Sporting CP", "Sporting Lisbon"), ("SL Benfica", "Sport Lisboa e Benfica", "Benfica"),
+    ("Vitória SC", "Vitoria Guimaraes", "Vitória Guimarães"), ("SC Braga", "Braga", "Sporting Braga"),
+    # European cups
+    ("Club Brugge KV", "Club Brugge"), ("FK Bodø/Glimt", "Bodo/Glimt", "FK Bodo/Glimt"), ("PAE Olympiakos SFP", "Olympiacos", "Olympiakos Piraeus"),
+    ("FC København", "FC Copenhagen"), ("FK Qarabağ", "Qarabag"), ("Royale Union Saint-Gilloise", "Union Saint-Gilloise"),
+    ("SK Slavia Praha", "Slavia Prague"), ("FC Barcelona", "Barcelona"), ("Real Madrid CF", "Real Madrid"),
+]
+
+_CANON = {}
+for _i, _g in enumerate(GROUPS):
+    for _n in _g:
+        _CANON.setdefault(normalize(_n), _i)
+
+
+def canon(name):
+    n = normalize(name or "")
+    return ("g%d" % _CANON[n]) if n in _CANON else n
+
+
+def alias_match(a, b):
+    """True when both names are in the same alias group (and are not simply equal)."""
+    ca, cb = canon(a), canon(b)
+    return bool(ca) and ca == cb and ca.startswith("g")
+
+
+def same(a, b):
+    """identity.same_name, or an explicit alias."""
+    return identity.same_name(a, b) or alias_match(a, b)

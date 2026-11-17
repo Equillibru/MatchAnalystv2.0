@@ -544,5 +544,49 @@ ok("odds-audit prints per-competition counts, ages, forecasts, spend, job runs a
 ok("quote kinds are read from the prices keys", jobs.oddsaudit.has_markets({"match_result": {"1": 2.0}, "total_goals": {"2.5": {}}}) == {"1x2": True, "ou": True, "btts": False, "dc": False}
    if hasattr(jobs, "oddsaudit") else True)
 
+# ---------------------------------------------------------------- /events attach on a full run, aliases, 72 h fill candidates
+from server import oddsnames  # noqa: E402
+ok("alias: Athletic Club = Athletic Bilbao, Espanyol, Bayern, Troyes, Southampton",
+   oddsnames.same("Athletic Club", "Athletic Bilbao") and oddsnames.same("RCD Espanyol de Barcelona", "Espanyol")
+   and oddsnames.same("FC Bayern M\u00fcnchen", "Bayern Munich") and oddsnames.same("ES Troyes AC", "Troyes") and oddsnames.same("Southampton FC", "Southampton"))
+ok("alias groups never merge different clubs", not oddsnames.same("Real Madrid CF", "Real Sociedad") and not oddsnames.same("AS Roma", "Romania")
+   and not oddsnames.same("Athletic Club", "Atletico Madrid") and not oddsnames.same("Inter Milan", "AC Milan"))
+ev_ctx = fresh_ctx(full=True)
+ev_ctx.http.data["soccer_epl/events"] = [
+    {"id": "x2", "commence_time": (NOW + dt.timedelta(hours=54)).strftime("%Y-%m-%dT%H:%M:%SZ"), "home_team": "Manchester United", "away_team": "Tottenham"},
+    {"id": "x9", "commence_time": (NOW + dt.timedelta(hours=60)).strftime("%Y-%m-%dT%H:%M:%SZ"), "home_team": "Nobody FC", "away_team": "Ghost Town"}]
+ev_ctx.store.insert("api_spend_log", {"provider": "the_odds_api", "purpose": "odds:other", "credits": 2, "credits_remaining": 10})   # governor: nothing may be bought
+jobs.run_ingest(ev_ctx)
+evtxt = "\n".join(ev_ctx.logs)
+pl_fx = [f for f in ev_ctx.store.t["fixtures"] if f.get("football_data_id") == 5003]
+ok("full run: /events is listed for a football-data.org sport and attaches by alias + kickoff", pl_fx and pl_fx[0].get("odds_api_id") == "x2" and ev_ctx.stats.get("events_attached", 0) >= 1, ev_ctx.stats)
+ok("full run: unmatched event and fixtures without an event are logged per sport", "events soccer_epl:" in evtxt and "unmatched event: Nobody FC v Ghost Town" in evtxt
+   and "fixture without event:" in evtxt, evtxt[-800:])
+ok("the events listing bought nothing: no /odds call, no spend row for events", not any("/odds?" in u for u in ev_ctx.http.calls)
+   and not any(r["purpose"].endswith("/events") or r["purpose"].startswith("events") for r in ev_ctx.store.t["api_spend_log"]))
+nf = fresh_ctx(full=False)
+nf.http.data["soccer_epl/events"] = ev_ctx.http.data["soccer_epl/events"]
+nf.store.insert("api_spend_log", {"provider": "the_odds_api", "purpose": "odds:other", "credits": 2, "credits_remaining": 10})
+jobs.run_ingest(nf)
+ok("a non-full run does not list events", not any("/events" in u and "soccer_epl" in u for u in nf.http.calls))
+# fill candidates: event id, no market row, kickoff within 72 h, nearest first, within the daily allowance
+fc_ctx = fresh_ctx(full=False)
+comps_ = [{"id": 1, "odds_api_sport_key": "s1"}, {"id": 2, "odds_api_sport_key": "s2"}, {"id": 3, "odds_api_sport_key": "s3"}, {"id": 4, "odds_api_sport_key": "s4"}]
+def fxr(i, comp, h, oid="o"):
+    return {"id": i, "competition_id": comp, "status": "scheduled", "odds_api_id": oid, "kickoff_at": util.iso(NOW + dt.timedelta(hours=h))}
+fxs = [fxr(1, 1, 60), fxr(2, 2, 30), fxr(3, 3, 80), fxr(4, 4, 20, None), fxr(5, 1, 10)]
+fc_ctx.store.t["odds_snapshots"] = [{"id": 1, "fixture_id": 5, "bookmaker": "market", "source": "derived"}]
+cands = jobs.fill_candidates(fc_ctx, comps_, fxs, NOW, {}, set())
+ok("fill: only sports with an event-id fixture under 72 h and no market row; fixture 5 has a row, 3 is 80 h out, 4 has no event id",
+   sorted(c["sport"] for c in cands) == ["s1", "s2"], cands)
+ok("fill: not repeated within 20 h of the sport's last odds call", jobs.fill_candidates(fc_ctx, comps_, fxs, NOW, {"s1": NOW - dt.timedelta(hours=10), "s2": NOW - dt.timedelta(hours=21)}, set())[0]["sport"] == "s2"
+   and len(jobs.fill_candidates(fc_ctx, comps_, fxs, NOW, {"s1": NOW - dt.timedelta(hours=10), "s2": NOW - dt.timedelta(hours=21)}, set())) == 1)
+many = [{"sport": "s%d" % i, "kind": "fill", "urgent": False, "anchor": None, "nearest_ts": 1000.0 + (9 - i)} for i in range(8)]
+plan_ = governor.plan(NOW, 100, 10, 0, many, [])
+ok("plan caps fill calls at the daily allowance x 1.5 (100 left, 10 days: 6 credits = 3 calls), nearest kickoff first",
+   len(plan_) == 3 and [c["sport"] for c in plan_] == ["s7", "s6", "s5"], plan_)
+ok("plan with 474 credits left and 13 days left allows up to 23 calls a day", len(governor.plan(NOW, 474, 13, 0, [dict(m, sport="t%d" % i) for i, m in enumerate(many * 4)], [])) == 23)
+ok("governor horizon is 72 h", governor.ODDS_HORIZON_H == 72)
+
 print("TESTS: %d failed" % len(FAILS))
 sys.exit(1 if FAILS else 0)
