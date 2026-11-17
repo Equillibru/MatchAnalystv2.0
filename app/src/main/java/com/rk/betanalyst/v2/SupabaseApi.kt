@@ -46,6 +46,8 @@ data class FixtureWithForecast(
     val competitionInfo: ServerCompetition? = null,
     val stage: String? = null,
     val odds: ServerOdds? = null,
+    val homeImage: String? = null,
+    val awayImage: String? = null,
 )
 
 /** Pure parsers, unit-tested without Android. */
@@ -156,6 +158,11 @@ object SupabaseParsers {
             )
         }
 
+    /** teams.image_url (M6): only an http(s) address is used; anything else means "show initials". */
+    fun imageUrl(team: JsonElement?): String? =
+        ((team as? JsonObject)?.get("image_url") as? JsonPrimitive)?.contentOrNull?.trim()
+            ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+
     fun parseFixtures(fixturesBody: String, forecastsBody: String, odds: Map<Long, ServerOdds> = emptyMap()): List<FixtureWithForecast> {
         val forecasts = json.parseToJsonElement(forecastsBody).jsonArray
             .map { parseForecast(it.jsonObject) }.associateBy { it.fixtureId }
@@ -172,6 +179,8 @@ object SupabaseParsers {
                 competitionInfo = parseCompetition(o["competition"]),
                 stage = str(o["stage"]),
                 odds = odds[id],
+                homeImage = imageUrl(o["home"]),
+                awayImage = imageUrl(o["away"]),
             )
         }
     }
@@ -298,7 +307,7 @@ class SupabaseApi(private val store: SessionStore) {
 
     companion object {
         private const val COMP = "competition:competitions(name,football_data_code,odds_api_sport_key,pilot_status)"
-        private const val TEAMS = "home:teams!home_team_id(name),away:teams!away_team_id(name)"
+        private const val TEAMS = "home:teams!home_team_id(name,image_url),away:teams!away_team_id(name,image_url)"
         const val FIXTURE_SELECT = "id,kickoff_at,status,stage,$COMP,$TEAMS"
         const val SETTLED_SELECT = "id,kickoff_at,stage,home_goals,away_goals,score_basis,$COMP,$TEAMS"
     }

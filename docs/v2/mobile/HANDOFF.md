@@ -349,3 +349,16 @@ Install over the existing app (no uninstall): newest green "Android build" on br
 4. Tournaments: home block on top, your older tournaments below. Stats: new top blocks, old charts below.
 5. Settings > Appearance: tap each theme; the whole app, status bar and bottom bar should change at once; close and reopen the app: the choice stays. "Follow phone": switch the phone between light and dark.
 6. Send screenshots of Matches, Match detail and Builder in two themes, plus anything unreadable.
+
+---
+
+# Team badges and flags (M6) - branch `v2/p1-mobile-badges`
+
+Branched from `v2/p1-mobile-redesign` (origin/main does not yet contain the redesign, and the badges build on its screens).
+
+- **Library**: Coil 2.7.0 (`coil-compose` plus `coil-svg`), added to `gradle/libs.versions.toml` and `app/build.gradle.kts`. Chosen because it is small, Compose native, and decodes SVG (football-data crests are often `.svg`). It uses the OkHttp already in the app. The image loader is set once in `BetAnalystApp` (SVG decoder, 50 MB disk cache in the app's own cache folder `team_badges`, so no storage permission; INTERNET was already declared).
+- **Data**: the fixtures query now selects `home:teams!home_team_id(name,image_url)` and the same for away. `FixtureWithForecast` has `homeImage` / `awayImage`; `SupabaseParsers.imageUrl` accepts only http(s) addresses. `ServerLeg` carries both teams' names and images.
+- **Where shown**: Matches cards, match detail header (52dp), Builder legs (two 24dp badges). `TeamBadge(name, ..., imageUrl)` falls back to the initials circle when the address is null, while loading, and when loading fails.
+- **TalkBack**: the image is decorative; the team name is always in the card's spoken sentence, so "Badge of X" would only repeat it.
+- **Not done**: the scanned picks (old v1.3 flow) and v1.3 tournament cards show no badges: that data comes from the v1.3 providers, which hold no image address. The tournament home shows no team. Shown only for server matches.
+- **Not verified**: I cannot run the app. Unverified: that crests render (SVG especially), their look on each theme (transparent crests sit on the card colour), the cache working offline, and that the real `teams.image_url` values are filled. The wrong-team data bug (Roma vs Romania) is a server matter and is not worked around.

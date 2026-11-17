@@ -59,9 +59,27 @@ val LocalRd = staticCompositionLocalOf { AppThemes.pitch.toRd() }
 @Composable
 fun rd(): RdColors = LocalRd.current
 
-/** Placeholder badge: initials on a colour taken from the name (real badges need image URLs, M6). */
+/**
+ * Club badge or national flag (M6). [imageUrl] is teams.image_url from the server; football-data crests may be SVG
+ * (decoded by coil-svg, set up in BetAnalystApp). While loading, when the address is missing and when loading fails,
+ * the initials circle is shown. The image is decorative: the team name is always next to it and spoken with the card.
+ */
 @Composable
-fun TeamBadge(name: String, size: Int = 28, fontSp: Int = 11) {
+fun TeamBadge(name: String, size: Int = 28, fontSp: Int = 11, imageUrl: String? = null) {
+    if (imageUrl.isNullOrBlank()) { InitialsBadge(name, size, fontSp); return }
+    coil.compose.SubcomposeAsyncImage(
+        model = imageUrl,
+        contentDescription = null,
+        modifier = Modifier.size(size.dp),
+        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+        loading = { InitialsBadge(name, size, fontSp) },
+        error = { InitialsBadge(name, size, fontSp) },
+    )
+}
+
+/** The initials circle: the fallback for every badge. */
+@Composable
+fun InitialsBadge(name: String, size: Int = 28, fontSp: Int = 11) {
     val letters = name.filter { it.isLetter() }.take(3).uppercase().ifEmpty { "?" }
     val pal = rd()
     val c = pal.badges[(name.hashCode() and 0x7fffffff) % pal.badges.size]

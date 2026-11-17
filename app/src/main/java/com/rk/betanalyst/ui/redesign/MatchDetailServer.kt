@@ -79,9 +79,9 @@ fun MatchDetailServerScreen(fixtureId: Long, onBack: () -> Unit, onOpenBuilder: 
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
-                    BigTeam(f.homeName)
+                    BigTeam(f.homeName, f.homeImage)
                     Text("v", color = c.muted, fontWeight = FontWeight.Bold)
-                    BigTeam(f.awayName)
+                    BigTeam(f.awayName, f.awayImage)
                 }
                 if (fc == null) {
                     Text("No forecast yet.", color = c.muted)
@@ -149,10 +149,10 @@ private fun Modifier.androidxBorder(color: androidx.compose.ui.graphics.Color): 
     this.then(Modifier.border(1.dp, color, RoundedCornerShape(14.dp)))
 
 @Composable
-private fun BigTeam(name: String) {
+private fun BigTeam(name: String, imageUrl: String?) {
     val c = rd()
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        TeamBadge(name, size = 52, fontSp = 16)
+        TeamBadge(name, size = 52, fontSp = 16, imageUrl = imageUrl)
         Text(name, color = c.text, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }

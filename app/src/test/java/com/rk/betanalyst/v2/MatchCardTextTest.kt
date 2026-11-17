@@ -93,3 +93,23 @@ class RedesignTextTest {
         assertEquals(BuilderChecks.Kind.PROBLEM, BuilderChecks.of(rules, 3.0, 5.0, 1240.0, 10.0, null, now)[1].kind)
     }
 }
+
+class TeamImageParseTest {
+    @org.junit.Test
+    fun imageUrlOnlyAcceptsHttp() {
+        fun t(s: String) = SupabaseParsers.imageUrl(kotlinx.serialization.json.Json.parseToJsonElement(s))
+        org.junit.Assert.assertEquals("https://crests.football-data.org/57.svg", t("""{"name":"A","image_url":"https://crests.football-data.org/57.svg"}"""))
+        org.junit.Assert.assertNull(t("""{"name":"A","image_url":null}"""))
+        org.junit.Assert.assertNull(t("""{"name":"A"}"""))
+        org.junit.Assert.assertNull(t("""{"name":"A","image_url":"  "}"""))
+        org.junit.Assert.assertNull(t("""{"name":"A","image_url":"file:///x"}"""))
+    }
+
+    @org.junit.Test
+    fun fixturesCarryBothImages() {
+        val fx = """[{"id":1,"kickoff_at":"2026-11-20T19:00:00Z","home":{"name":"H","image_url":"https://x/h.png"},"away":{"name":"A","image_url":null}}]"""
+        val f = SupabaseParsers.parseFixtures(fx, "[]").single()
+        org.junit.Assert.assertEquals("https://x/h.png", f.homeImage)
+        org.junit.Assert.assertNull(f.awayImage)
+    }
+}

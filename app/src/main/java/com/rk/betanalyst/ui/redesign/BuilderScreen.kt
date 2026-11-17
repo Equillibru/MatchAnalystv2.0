@@ -97,6 +97,12 @@ fun BuilderScreen(container: AppContainer, onClose: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    if (l.homeName.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            TeamBadge(l.homeName, size = 24, fontSp = 9, imageUrl = l.homeImage)
+                            TeamBadge(l.awayName, size = 24, fontSp = 9, imageUrl = l.awayImage)
+                        }
+                    }
                     Column(Modifier.weight(1f)) {
                         Text(l.title, color = c.text, fontWeight = FontWeight.SemiBold)
                         Text("${l.matchLabel}  ·  ${kickoffShort(l.kickoffIso)}", color = c.muted, fontSize = 13.sp)
