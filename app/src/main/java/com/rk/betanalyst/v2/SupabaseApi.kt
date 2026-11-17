@@ -162,8 +162,7 @@ object SupabaseParsers {
 
     /** teams.image_url (M6): only an http(s) address is used; anything else means "show initials". */
     fun imageUrl(team: JsonElement?): String? =
-        ((team as? JsonObject)?.get("image_url") as? JsonPrimitive)?.contentOrNull?.trim()
-            ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+        BadgeUrls.accept(((team as? JsonObject)?.get("image_url") as? JsonPrimitive)?.contentOrNull)
 
     fun parseFixtures(fixturesBody: String, forecastsBody: String, odds: Map<Long, ServerOdds> = emptyMap()): List<FixtureWithForecast> {
         val forecasts = json.parseToJsonElement(forecastsBody).jsonArray
