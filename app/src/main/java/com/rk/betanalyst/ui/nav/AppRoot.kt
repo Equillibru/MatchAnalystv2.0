@@ -305,7 +305,7 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
                 MatchDetailScreen(container, sid, fid)
             }
             composable(Routes.TRACKER) {
-                TrackerScreen(container, onGoTournaments = { nav.goTab(Routes.TOURNAMENTS) })
+                com.rk.betanalyst.ui.redesign.MyBetsScreen(container, onGoTournaments = { nav.goTab(Routes.TOURNAMENTS) })
             }
             composable(Routes.STATS) {
                 StatsScreen(
@@ -331,7 +331,7 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
                 )
             }
             composable(Routes.BUILDER) {
-                com.rk.betanalyst.ui.redesign.BuilderScreen(container, onClose = { nav.popBackStack() })
+                com.rk.betanalyst.ui.redesign.BuilderScreen(container, onClose = { nav.popBackStack() }, onViewBets = { nav.goTab(Routes.TRACKER) })
             }
             composable(Routes.ACCOUNT) {
                 com.rk.betanalyst.v2.AccountScreen()

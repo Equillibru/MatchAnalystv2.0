@@ -124,7 +124,6 @@ fun MatchDetailServerScreen(fixtureId: Long, onBack: () -> Unit, onOpenBuilder: 
             }
         }
         if (legs.isNotEmpty()) {
-            val combined = ServerBetStore.combinedOdds(legs)
             Row(
                 Modifier.align(Alignment.BottomCenter).padding(16.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.inner)
                     .padding(start = 18.dp, top = 12.dp, bottom = 12.dp, end = 12.dp),
@@ -133,7 +132,7 @@ fun MatchDetailServerScreen(fixtureId: Long, onBack: () -> Unit, onOpenBuilder: 
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("Your bet: ${legs.size} ${if (legs.size == 1) "leg" else "legs"}", color = c.text, fontWeight = FontWeight.Bold)
-                    Text("Combined odds ${MarketRows.oddsText(combined)}", color = c.muted, fontSize = 13.sp)
+                    Text("The server prices it when you open it", color = c.muted, fontSize = 13.sp)
                 }
                 Box(
                     Modifier.width(96.dp).height(44.dp).clip(RoundedCornerShape(22.dp)).background(c.green).clickable(onClick = onOpenBuilder),

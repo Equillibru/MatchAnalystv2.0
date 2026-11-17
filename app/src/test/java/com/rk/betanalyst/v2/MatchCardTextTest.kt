@@ -79,7 +79,6 @@ class RedesignTextTest {
         assertEquals("67% / 33%", rows["o25"]!!.split()); assertEquals(1.85, rows["o25"]!!.odds!!, 1e-9)
         assertEquals(1.28, rows["X2"]!!.odds!!, 1e-9); assertEquals("Austria or draw", rows["X2"]!!.title)
         assertEquals(null, rows["1X"]!!.odds)
-        assertEquals(3.18, ServerBetStore.combinedOdds(listOf("o25", "btts").map { MarketRows.leg(f, rows[it]!!) })!!, 0.01)
     }
 
     @org.junit.Test fun builderChecksWording() {

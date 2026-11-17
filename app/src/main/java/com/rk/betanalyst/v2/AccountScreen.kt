@@ -106,7 +106,7 @@ fun AccountScreen() {
             )
             termsNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             OutlinedButton(onClick = {
-                store.clear(); session = null; profile = null; message = null; ServerMatches.clear()
+                store.clear(); session = null; profile = null; message = null; ServerMatches.clear(); BetFlow.clear(); ServerBetStore.clear()
             }) { Text("Sign out") }
         }
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }

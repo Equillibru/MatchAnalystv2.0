@@ -166,3 +166,25 @@ class BetApiTest {
         }
     }
 }
+
+class StakeChecksTest {
+    private val t = ServerTournament("t", "Friends Cup", "", "", 1000.0, listOf("match_result"), "min_share_until_threshold", 0.5, 100.0, 500.0, "open", 80.0)
+    private val lim = StakeLimits(80.0, 40.0, 80.0)
+
+    @org.junit.Test fun stakeRules() {
+        org.junit.Assert.assertEquals("Enter a stake above 0.", BetErrors.stakeProblem(null, lim, t))
+        org.junit.Assert.assertEquals("Enter a stake above 0.", BetErrors.stakeProblem(0.0, null, null))
+        org.junit.Assert.assertEquals("Your balance in Friends Cup is 80.00. Lower the stake.", BetErrors.stakeProblem(100.0, lim, t))
+        org.junit.Assert.assertTrue(BetErrors.stakeProblem(10.0, lim, t)!!.startsWith("Stake at least 40.00."))
+        org.junit.Assert.assertNull(BetErrors.stakeProblem(50.0, lim, t))
+        org.junit.Assert.assertNull(BetErrors.stakeProblem(5.0, null, null)) // practice: any stake above 0
+    }
+
+    @org.junit.Test fun parseStake() {
+        org.junit.Assert.assertEquals(12.5, BetErrors.parseStake(" 12,5 ")!!, 1e-9)
+        org.junit.Assert.assertEquals(10.12, BetErrors.parseStake("10.123")!!, 1e-9)
+        org.junit.Assert.assertNull(BetErrors.parseStake(""))
+        org.junit.Assert.assertNull(BetErrors.parseStake("-3"))
+        org.junit.Assert.assertNull(BetErrors.parseStake("abc"))
+    }
+}

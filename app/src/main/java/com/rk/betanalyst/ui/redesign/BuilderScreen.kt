@@ -13,18 +13,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,35 +39,48 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rk.betanalyst.core.AppContainer
-import com.rk.betanalyst.core.Tournament
-import com.rk.betanalyst.ui.common.ActiveTournamentStore
-import com.rk.betanalyst.ui.common.Fmt
-import com.rk.betanalyst.ui.slip.ruleMinStake
-import com.rk.betanalyst.v2.BuilderChecks
-import com.rk.betanalyst.v2.MarketRows
+import com.rk.betanalyst.v2.BetErrors
+import com.rk.betanalyst.v2.BetFlow
+import com.rk.betanalyst.v2.PriceState
 import com.rk.betanalyst.v2.ServerBetStore
+import com.rk.betanalyst.v2.ServerLeg
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-/** Builder (redesign Builder.dc.html): switch, legs, stake chips, returns, rule checks, Place bet. */
+/**
+ * Builder (redesign Builder.dc.html). Prices, stake limits and rule errors are the server's (price_builder and place_bet);
+ * the phone computes no price for a server match. A Practice bet needs no tournament.
+ */
 @Composable
-fun BuilderScreen(container: AppContainer, onClose: () -> Unit) {
+fun BuilderScreen(container: AppContainer, onClose: () -> Unit, onViewBets: () -> Unit = {}) {
     val c = rd()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val legs by ServerBetStore.legs.collectAsState()
-    val tournaments by container.tracker.tournaments().collectAsState(initial = emptyList())
-    val activeId by ActiveTournamentStore.get(container).id.collectAsState()
-    val tournament: Tournament? = tournaments.firstOrNull { it.id == activeId } ?: tournaments.firstOrNull()
-    var balance by remember { mutableStateOf<Double?>(null) }
-    LaunchedEffect(tournament?.id) {
-        balance = tournament?.let { t -> runCatching { container.tracker.currentBalance(t.id) }.getOrNull() }
-    }
-    var practice by remember { mutableStateOf(tournament == null) }
-    var stake by remember { mutableStateOf(50) }
-    var notice by remember { mutableStateOf<String?>(null) }
+    val st by BetFlow.state.collectAsState()
+    var stakeText by remember { mutableStateOf("50") }
+    var showConfirm by remember { mutableStateOf(false) }
+    var showJoin by remember { mutableStateOf(false) }
 
-    val combined = ServerBetStore.combinedOdds(legs)
-    val returns = combined?.let { it * stake }
+    LaunchedEffect(Unit) { BetFlow.loadTournaments(context) }
+    val legKeys = legs.joinToString("|") { it.key }
+    val priceIdle = st.price is PriceState.Idle
+    // The live preview: the server prices the slip again whenever the picks or the target change.
+    LaunchedEffect(legKeys, st.selectedTournamentId, st.tournamentsLoaded, priceIdle) {
+        if (!st.tournamentsLoaded || !priceIdle) return@LaunchedEffect
+        delay(250)
+        BetFlow.reprice(context, legs)
+    }
+
+    val stake = BetErrors.parseStake(stakeText)
+    val price = (st.price as? PriceState.Ready)?.price
+    val stakeProblem = BetErrors.stakeProblem(stake, price?.limits, st.selected)
+    val returns = if (price != null && stake != null) price.odds * stake else null
+    val canPlace = legs.isNotEmpty() && price != null && stakeProblem == null && !st.placing && st.signedIn
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         Row(
@@ -82,18 +100,50 @@ fun BuilderScreen(container: AppContainer, onClose: () -> Unit) {
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Tournament / Practice switch
+            if (!st.signedIn && st.tournamentsLoaded) {
+                Text("Sign in to place a bet. Open your profile on the Matches tab.", color = c.blue, fontSize = 14.sp)
+            }
+            st.receipt?.let { r ->
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(r, color = c.text, fontSize = 15.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Text("View bet", color = c.green, fontWeight = FontWeight.Bold, modifier = Modifier.height(44.dp).clickable { BetFlow.dismissReceipt(); onViewBets() }.padding(top = 12.dp))
+                        Text("Done", color = c.muted, modifier = Modifier.height(44.dp).clickable { BetFlow.dismissReceipt() }.padding(top = 12.dp))
+                    }
+                }
+            }
+            // Tournament / Practice switch (server tournaments the user is a member of)
+            val chosen = st.selected
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.inner).padding(4.dp)) {
-                Segment(tournament?.name ?: "Tournament", !practice && tournament != null, Modifier.weight(1f)) { if (tournament != null) practice = false }
-                Segment("Practice", practice, Modifier.weight(1f)) { practice = true }
+                Segment(chosen?.name ?: "Tournament", chosen != null, Modifier.weight(1f)) {
+                    if (chosen == null) st.tournaments.firstOrNull()?.let { BetFlow.select(it.id) }
+                }
+                Segment("Practice", chosen == null, Modifier.weight(1f)) { BetFlow.select(null) }
+            }
+            if (st.tournaments.size > 1) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    st.tournaments.forEach { t -> RdChip(t.name, t.id == chosen?.id) { BetFlow.select(t.id) } }
+                }
+            }
+            if (chosen == null) {
+                Text(
+                    if (st.tournaments.isEmpty()) "You are not in a tournament yet, so this is a Practice bet. No balance is used. Only you see it unless you share it."
+                    else "Practice (no tournament). No balance is used. Only you see it unless you share it.",
+                    color = c.muted, fontSize = 13.sp,
+                )
+            }
+            if (st.signedIn) {
+                Text("Join a tournament with a code", color = c.green, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.height(44.dp).clickable { showJoin = true }.padding(top = 12.dp))
             }
             if (legs.isEmpty()) {
                 Text("No legs yet. Add markets from a match.", color = c.muted, fontSize = 15.sp)
             }
-            legs.forEach { l ->
+            legs.forEachIndexed { i, l ->
+                val shown = price?.legs?.getOrNull(i)?.odds
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.inner).padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
-                        .semantics(mergeDescendants = true) { contentDescription = "${l.title}, ${l.matchLabel}, odds ${MarketRows.oddsText(l.odds)}" },
+                        .semantics(mergeDescendants = true) { contentDescription = "${l.title}, ${l.matchLabel}" + (shown?.let { ", odds ${BetErrors.odds(it)}" } ?: "") },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -107,25 +157,53 @@ fun BuilderScreen(container: AppContainer, onClose: () -> Unit) {
                         Text(l.title, color = c.text, fontWeight = FontWeight.SemiBold)
                         Text("${l.matchLabel}  ·  ${kickoffShort(l.kickoffIso)}", color = c.muted, fontSize = 13.sp)
                     }
-                    Text(MarketRows.oddsText(l.odds), color = c.text, fontWeight = FontWeight.Bold)
+                    Text(shown?.let { BetErrors.odds(it) } ?: "", color = c.text, fontWeight = FontWeight.Bold)
                     Box(
                         Modifier.size(44.dp).clickable { ServerBetStore.remove(l.key) }.semantics { contentDescription = "Remove ${l.title}" },
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Filled.Close, contentDescription = null, tint = c.muted) }
                 }
             }
-            if (legs.map { it.fixtureId }.distinct().size < legs.size) {
-                Text("Same-match legs are priced together by the server, not multiplied. The figures here are the plain product, for orientation.", color = c.muted, fontSize = 13.sp)
+            // The server's price
+            if (legs.isNotEmpty()) {
+                when (val p = st.price) {
+                    is PriceState.Loading, is PriceState.Idle -> Text("Pricing…", color = c.muted, fontSize = 14.sp)
+                    is PriceState.Failed -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(p.message, color = c.text, fontSize = 14.sp)
+                        if (p.canRetry) Text("Retry", color = c.green, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.height(44.dp).clickable { scope.launch { BetFlow.reprice(context, legs) } }.padding(top = 12.dp))
+                    }
+                    is PriceState.Ready -> {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Odds", color = c.muted, fontSize = 13.sp)
+                            Text(BetErrors.odds(p.price.odds), color = c.text, fontWeight = FontWeight.Bold)
+                        }
+                        if (p.price.capped) {
+                            Text(
+                                "Capped at ${p.price.cap.toLong()} to 1. ${st.selected?.name ?: "A practice bet"} pays at most ${p.price.cap.toLong()} times the stake on one bet. " +
+                                    "Without the cap this bet would be ${BetErrors.odds(p.price.uncappedOdds)}.",
+                                color = c.muted, fontSize = 13.sp,
+                            )
+                        }
+                        if (p.price.legs.any { it.source == "model" }) {
+                            Text(
+                                "Model-priced: some odds were worked out from the model's probability, with a small margin taken off, because there is no bookmaker price to use. " +
+                                    "They are usually a little lower than a fair price.",
+                                color = c.muted, fontSize = 13.sp,
+                            )
+                        }
+                    }
+                }
             }
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
+                Column(Modifier.weight(1f)) {
                     Text("Stake", color = c.muted, fontSize = 13.sp)
                     Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(10, 25, 50, 100).forEach { s ->
-                            val on = s == stake
+                            val on = stake == s.toDouble()
                             Box(
                                 Modifier.height(48.dp).clip(RoundedCornerShape(14.dp)).background(if (on) c.green else c.inner)
-                                    .clickable { stake = s }.padding(horizontal = 16.dp),
+                                    .clickable { stakeText = s.toString() }.padding(horizontal = 14.dp),
                                 contentAlignment = Alignment.Center,
                             ) { Text("$s", color = if (on) c.onGreen else c.text, fontWeight = FontWeight.Bold) }
                         }
@@ -136,36 +214,119 @@ fun BuilderScreen(container: AppContainer, onClose: () -> Unit) {
                     Text(returns?.let { String.format(java.util.Locale.US, "%,.2f", it) } ?: "-", color = c.green, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
                 }
             }
-            // Rule checks (tournament mode only)
-            if (!practice && tournament != null && legs.isNotEmpty()) {
-                val checks = BuilderChecks.of(
-                    rules = tournament.rules, combinedOdds = combined, stake = stake.toDouble(), balance = balance,
-                    minStake = balance?.let { ruleMinStake(tournament.rules, it) },
-                    earliestKickoffIso = legs.minByOrNull { it.kickoffIso }?.kickoffIso, nowMs = System.currentTimeMillis(),
-                )
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.card).padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    checks.forEach { ch ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-                            val tint: Color = when (ch.kind) { BuilderChecks.Kind.OK -> c.green; BuilderChecks.Kind.INFO -> c.blue; BuilderChecks.Kind.PROBLEM -> c.muted }
-                            Text(when (ch.kind) { BuilderChecks.Kind.OK -> "✓"; BuilderChecks.Kind.INFO -> "ⓘ"; BuilderChecks.Kind.PROBLEM -> "!" }, color = tint, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            Text(ch.text, color = c.text, fontSize = 14.sp)
-                        }
-                    }
-                }
+            OutlinedTextField(
+                value = stakeText, onValueChange = { stakeText = it.take(12) }, singleLine = true,
+                label = { Text("Stake amount") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = c.text, unfocusedTextColor = c.text, focusedBorderColor = c.green, unfocusedBorderColor = c.line,
+                    focusedLabelColor = c.muted, unfocusedLabelColor = c.muted, cursorColor = c.green,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (legs.isNotEmpty()) stakeProblem?.let { Text(it, color = c.text, fontSize = 14.sp) }
+            price?.limits?.let { l ->
+                if (st.selected != null) Text("Your balance in ${st.selected!!.name}: ${BetErrors.num(l.balance)}", color = c.muted, fontSize = 13.sp)
             }
-            Text("Virtual money only. Prices come from the shared forecast.", color = c.muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            notice?.let { Text(it, color = c.blue, fontSize = 14.sp) }
+            Text("Virtual money only. Priced from the shared forecast.", color = c.muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            st.notice?.let { Text(it, color = c.blue, fontSize = 14.sp) }
         }
         Box(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-            RdPrimaryButton("Place bet", enabled = legs.isNotEmpty(), onClick = {
-                // The server's place_bet function is not deployed yet (API_CONTRACT: text only), so nothing is sent.
-                notice = "Placing bets on server matches is coming next. Nothing was placed."
-            })
+            RdPrimaryButton(
+                if (st.placing) "Placing…" else st.selected?.let { "Place bet in ${it.name}" } ?: "Place practice bet",
+                enabled = canPlace, onClick = { BetFlow.dismissNotice(); showConfirm = true },
+            )
         }
     }
+
+    if (showConfirm && price != null && stake != null) {
+        ConfirmDialog(legs, price.odds, stake, st, onDismiss = { showConfirm = false; BetFlow.dismissReconfirm() }) {
+            scope.launch {
+                BetFlow.place(context, legs, stake)
+                // A new price must be confirmed again; every other answer closes the sheet.
+                if (BetFlow.state.value.reconfirmFrom == null) showConfirm = false
+            }
+        }
+    }
+    if (showJoin) JoinDialog(onDismiss = { showJoin = false })
+}
+
+@Composable
+private fun ConfirmDialog(legs: List<ServerLeg>, odds: Double, stake: Double, st: BetFlow.State, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val c = rd()
+    val t = st.selected
+    val first = legs.minByOrNull { it.kickoffIso }?.kickoffIso
+    AlertDialog(
+        onDismissRequest = { if (!st.placing) onDismiss() },
+        containerColor = c.card,
+        title = { Text(if (st.reconfirmFrom != null) "The odds changed" else "Confirm your bet", color = c.text) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (st.reconfirmFrom != null) {
+                    Text("The odds changed from ${BetErrors.odds(st.reconfirmFrom)} to ${BetErrors.odds(odds)}. Check the new price before you place the bet.", color = c.text)
+                }
+                legs.forEach { Text("${it.title}  ·  ${it.matchLabel}", color = c.text, fontSize = 14.sp) }
+                Text("Odds ${BetErrors.odds(odds)}   Stake ${BetErrors.num(stake)}", color = c.text, fontWeight = FontWeight.Bold)
+                Text("Returns if all win ${String.format(java.util.Locale.US, "%,.2f", odds * stake)}", color = c.green, fontWeight = FontWeight.Bold)
+                Text("Priced from the shared forecast.", color = c.muted, fontSize = 13.sp)
+                first?.let { Text("You can cancel until ${kickoffLong(it)}, when the first match kicks off.", color = c.muted, fontSize = 13.sp) }
+                Text(
+                    when {
+                        t == null -> "Only you can see this bet unless you share it."
+                        legs.map { it.fixtureId }.distinct().size == 1 && first != null ->
+                            "Other members of ${t.name} see this bet when the match kicks off (${kickoffLong(first)}). Until then they see only that you have placed a bet."
+                        else -> "Other members of ${t.name} see each pick when its match kicks off. Until then they see only that you have placed a bet, and then only the picks that have started."
+                    },
+                    color = c.muted, fontSize = 13.sp,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = !st.placing) {
+                Text(if (st.placing) "Placing…" else if (st.reconfirmFrom != null) "Confirm at ${BetErrors.odds(odds)}" else "Confirm", color = c.green, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !st.placing) { Text(if (st.reconfirmFrom != null) "Back" else "Cancel", color = c.muted) } },
+    )
+}
+
+@Composable
+private fun JoinDialog(onDismiss: () -> Unit) {
+    val c = rd()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        containerColor = c.card,
+        title = { Text("Join a tournament", color = c.text) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Enter the invite code you were given. You start with the tournament's virtual money. The rules cannot change.", color = c.muted, fontSize = 14.sp)
+                OutlinedTextField(
+                    value = code, onValueChange = { code = it.take(24); error = null }, singleLine = true, label = { Text("Invite code") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = c.text, unfocusedTextColor = c.text, focusedBorderColor = c.green, unfocusedBorderColor = c.line,
+                        focusedLabelColor = c.muted, unfocusedLabelColor = c.muted, cursorColor = c.green,
+                    ),
+                )
+                error?.let { Text(it, color = c.text, fontSize = 14.sp) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = code.isNotBlank() && !busy, onClick = {
+                busy = true
+                scope.launch {
+                    val e = BetFlow.join(context, code)
+                    busy = false
+                    if (e == null) onDismiss() else error = e
+                }
+            }) { Text(if (busy) "Joining…" else "Join", color = c.green, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel", color = c.muted) } },
+    )
 }
 
 @Composable

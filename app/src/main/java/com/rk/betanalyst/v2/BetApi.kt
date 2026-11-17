@@ -287,6 +287,29 @@ object BetErrors {
         }
     }
 
+    /**
+     * What the stake field can check at once (FLOWS 9.1 step 2). Limits come from price_builder, so these are the server's
+     * numbers; the server still checks again on place_bet. Null = nothing to say.
+     */
+    fun stakeProblem(stake: Double?, limits: StakeLimits?, t: ServerTournament?): String? {
+        if (stake == null || stake <= 0.0) return "Enter a stake above 0."
+        if (t == null || limits == null) return null
+        if (stake > limits.balance + 1e-9) return "Your balance in ${t.name} is ${num(limits.balance)}. Lower the stake."
+        if (limits.minStake > 0.01 && stake + 1e-9 < limits.minStake) {
+            return if (t.minStakeShare != null && t.stakeThreshold != null)
+                "Stake at least ${num(limits.minStake)}. ${t.name}'s rule is ${Math.round(t.minStakeShare * 100)}% of your balance until your balance is above ${num(t.stakeThreshold)}."
+            else "Stake at least ${num(limits.minStake)}."
+        }
+        return null
+    }
+
+    /** Parses what the user typed into the stake field. At most two decimals, above 0. */
+    fun parseStake(text: String): Double? {
+        val v = text.trim().replace(',', '.').toDoubleOrNull() ?: return null
+        if (v <= 0.0 || v > 1_000_000_000.0) return null
+        return Math.round(v * 100) / 100.0
+    }
+
     /** The error codes that mean the slip itself must change before it can be placed. */
     fun removesLeg(e: BetError): Boolean = e.code == "FIXTURE_STARTED" && e.int("leg_no") != null
 }

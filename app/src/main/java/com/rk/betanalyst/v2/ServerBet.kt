@@ -34,8 +34,6 @@ object ServerBetStore {
     fun remove(key: String) { _legs.value = _legs.value.filter { it.key != key } }
     fun clear() { _legs.value = emptyList() }
 
-    /** Indicative only: the product of the legs' prices. The server prices same-match legs together. */
-    fun combinedOdds(legs: List<ServerLeg>): Double? = if (legs.isEmpty()) null else legs.fold(1.0) { a, l -> a * l.odds }
 }
 
 /** A row of the Markets list on the match detail screen. */
