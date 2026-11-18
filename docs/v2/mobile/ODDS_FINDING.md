@@ -14,7 +14,7 @@ The leading server-side causes, most likely first (all from `model/server/*.py` 
 4. **Competitions without an Odds API key** (`odds_api_sport_key` empty: Romania, Africa Cup qualifiers) never get odds.
 5. **Credits spent** (under 60 left only scores are fetched).
 
-Double chance and Both teams to score never have a stored quote: the job stores only `match_result` and `total_goals` (the provider's bulk call carries nothing else; PILOT_DATA_PLAN section 3). Those tiles will say `No quote yet` / `Not quoted for this market.` even when 1X2 quotes exist. That is data, not a bug.
+Update 18 Nov: once the server builds the `market` row from API-Football (contract, Model and Data proposal), double chance and Both teams to score carry real quotes and their tiles show them; the text below describes the earlier state. Before that: they never had a stored quote: the job stores only `match_result` and `total_goals` (the provider's bulk call carries nothing else; PILOT_DATA_PLAN section 3). Those tiles will say `No quote yet` / `Not quoted for this market.` even when 1X2 quotes exist. That is data, not a bug.
 
 ## What was checked in the app (read path)
 
