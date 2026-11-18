@@ -46,6 +46,7 @@ import com.rk.betanalyst.v2.MyModelResult
 import com.rk.betanalyst.v2.MyModelText
 import com.rk.betanalyst.v2.ServerBetStore
 import com.rk.betanalyst.v2.ServerMatches
+import com.rk.betanalyst.v2.TipFocus
 
 /** Server match detail (redesign MatchDetail.dc.html): forecast, markets with Add, My model, bet bar. */
 @Composable
@@ -54,6 +55,8 @@ fun MatchDetailServerScreen(fixtureId: Long, onBack: () -> Unit, onOpenBuilder: 
     val st by ServerMatches.state.collectAsState()
     val legs by ServerBetStore.legs.collectAsState()
     val f = st.fixtures?.firstOrNull { it.id == fixtureId }
+    // Opened from a tip card: that outcome's tile is outlined (docs/v2/mobile/TIPS.md).
+    val tipKey = remember(fixtureId) { TipFocus.codeFor(fixtureId) }
     var info by remember { mutableStateOf<InfoKind?>(null) }
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
@@ -109,10 +112,10 @@ fun MatchDetailServerScreen(fixtureId: Long, onBack: () -> Unit, onOpenBuilder: 
                     )
                     MarketGroups.group(MarketRows.of(f)).forEachIndexed { i, (title, rows) ->
                         val chosen = rows.count { r -> legs.any { it.key == MarketRows.leg(f, r).key } }
-                        RdMore(MarketGroups.title(title, chosen), startOpen = i == 0) {
+                        RdMore(MarketGroups.title(title, chosen), startOpen = i == 0 || rows.any { it.key == tipKey }) {
                             rows.forEach { r ->
                                 val leg = MarketRows.leg(f, r)
-                                MarketRowView(r, selected = legs.any { it.key == leg.key }, reason = OddsText.tileReason(r, f, nowMs, st.oddsError != null)?.takeIf { it == OddsText.MARKET_NOT_QUOTED }) { if (r.odds != null) ServerBetStore.toggle(leg) }
+                                MarketRowView(r, selected = legs.any { it.key == leg.key }, highlight = r.key == tipKey, reason = OddsText.tileReason(r, f, nowMs, st.oddsError != null)?.takeIf { it == OddsText.MARKET_NOT_QUOTED }) { if (r.odds != null) ServerBetStore.toggle(leg) }
                             }
                         }
                     }
@@ -164,13 +167,15 @@ private fun BigTeam(name: String, imageUrl: String?) {
 }
 
 @Composable
-private fun MarketRowView(r: MarketRow, selected: Boolean, reason: String?, onAdd: () -> Unit) {
+private fun MarketRowView(r: MarketRow, selected: Boolean, highlight: Boolean, reason: String?, onAdd: () -> Unit) {
     val c = rd()
     val shared = OddsText.sharedChance(r.probability)
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.inner).padding(horizontal = 14.dp, vertical = 12.dp)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.inner)
+            .then(if (highlight) Modifier.border(2.dp, c.green, RoundedCornerShape(14.dp)) else Modifier)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
             .semantics(mergeDescendants = true) {
-                contentDescription = "${r.title}, shared forecast ${Math.round(r.probability * 100)} percent, " +
+                contentDescription = (if (highlight) "Tip of the day. " else "") + "${r.title}, shared forecast ${Math.round(r.probability * 100)} percent, " +
                     (OddsText.quote(r.odds)?.let { "odds $it" } ?: "no quote yet")
             },
         verticalAlignment = Alignment.CenterVertically,

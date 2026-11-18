@@ -193,7 +193,7 @@ fun SettingsScreen(
 
         SectionHeader("About")
         Text("Match Analyst", style = MaterialTheme.typography.titleSmall)
-        TextButton(onClick = onOpenTerms) { Text("Terms and age confirmation") }
+        TextButton(onClick = onOpenTerms) { Text("Terms and disclaimer") }
         TextButton(onClick = { OnboardingStore.reset(appContext) }) { Text("Show the intro again") }
         Text(
             "Tool for a virtual-money tournament with friends. Probabilities are estimates from public " +

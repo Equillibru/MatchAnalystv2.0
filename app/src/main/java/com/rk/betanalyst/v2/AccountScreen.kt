@@ -98,7 +98,7 @@ fun AccountScreen() {
             Text("Signed in as ${session?.email ?: session?.userId}")
             Text(profile?.displayName ?: "Loading your profile...", style = MaterialTheme.typography.bodyMedium)
             OutlinedButton(onClick = {
-                store.clear(); session = null; profile = null; message = null; ServerMatches.clear(); BetFlow.clear(); ServerBetStore.clear(); TournamentFlow.clear(); TermsGate.reset(); ProfileStore.clear()
+                store.clear(); session = null; profile = null; message = null; ServerMatches.clear(); BetFlow.clear(); ServerBetStore.clear(); TournamentFlow.clear(); TermsGate.reset(); ProfileStore.clear(); LocalPhotoStore.clear(context)
             }) { Text("Sign out") }
         }
         if (showTerms) androidx.compose.ui.window.Dialog(

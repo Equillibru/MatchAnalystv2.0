@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rk.betanalyst.v2.GroupText
 import com.rk.betanalyst.v2.MatchFilter
 import com.rk.betanalyst.v2.MatchSort
 import com.rk.betanalyst.v2.MatchSortLogic
@@ -92,6 +93,7 @@ fun SortSheet(sort: MatchSort, onChange: (MatchSort) -> Unit, count: (MatchSort)
 fun FilterSheet(
     sort: MatchSort, onChange: (MatchSort) -> Unit, day: MatchFilter, onDay: (MatchFilter) -> Unit, tournamentName: String?,
     count: (MatchSort, MatchFilter) -> Int, onResetDay: () -> Unit, onDismiss: () -> Unit,
+    grouped: Boolean = true, onGrouped: (Boolean) -> Unit = {},
 ) {
     val c = rd()
     SheetFrame(
@@ -129,6 +131,7 @@ fun FilterSheet(
             }
             Switch(checked = sort.onlyCovered, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = c.green, checkedThumbColor = c.onGreen))
         }
+        SwitchRow(GroupText.SWITCH, if (sort.ranking) "Off while the list is ranked by a forecast number." else GroupText.NOTE, grouped) { onGrouped(!grouped) }
         if (sort.market != null) {
             Section("${MatchSortLogic.SECTION_MIN}: ${sort.market.menuLabel}") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -139,6 +142,24 @@ fun FilterSheet(
             Text(MatchSortLogic.PICK_MARKET_FIRST, color = c.muted, fontSize = 13.sp)
         }
         ShowButton(count(sort, day), onDismiss)
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, note: String, on: Boolean, onToggle: () -> Unit) {
+    val c = rd()
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(14.dp)).background(c.inner).clickable(onClick = onToggle)
+            .semantics(mergeDescendants = true) { role = Role.Switch; contentDescription = title; stateDescription = if (on) "On" else "Off" }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(note, color = c.muted, fontSize = 12.sp)
+        }
+        Switch(checked = on, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = c.green, checkedThumbColor = c.onGreen))
     }
 }
 

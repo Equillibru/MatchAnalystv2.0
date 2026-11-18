@@ -22,6 +22,8 @@ data class ServerCompetition(
     val footballDataCode: String?,
     val oddsSportKey: String?,
     val pilotStatus: String?,
+    /** `competitions.display_order` (smallint, ascending) when the server has it (migration 0006); null before. */
+    val displayOrder: Int? = null,
 )
 
 /** The server's derived `market` odds row (decimal odds, margin 0). Any price may be missing. */

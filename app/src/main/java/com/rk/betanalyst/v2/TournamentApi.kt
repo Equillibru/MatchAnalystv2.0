@@ -34,6 +34,24 @@ import java.util.Locale
 // ---------------------------------------------------------------------------------------------------------------
 
 object TermsLogic {
+    /** True when a failed answer is the server's TERMS_REQUIRED (PostgREST error body whose message is that code). 2xx is never one. */
+    fun isTermsRequired(httpCode: Int, body: String): Boolean =
+        httpCode !in 200..299 && BetParsers.error(httpCode, body)?.code == "TERMS_REQUIRED"
+
+    /**
+     * The gate's decision at app start from the two rows it reads. No acceptance (empty timestamps, older version) or a row that cannot
+     * be read = Needed, so a signed-in account that has not accepted sees the terms screen on the very next start.
+     */
+    fun stateFor(profileSettingsBody: String, appConfigBody: String): TermsGate.State {
+        val rec = evaluate(profileSettingsBody, appConfigBody)
+            ?: return TermsGate.State(TermsGate.Status.Needed, unreadable = true, message = TermsText.CHECK_FAILED,
+                diagnostic = unreadableDiagnostic(unreadableReason(profileSettingsBody, appConfigBody)))
+        return if (rec.needed) TermsGate.State(
+            TermsGate.Status.Needed, outdated = outdated(rec.serverVersion), accepted = false, acceptedAt = rec.acceptedAt,
+            unreadable = false, diagnostic = diagnostic(rec),
+        ) else TermsGate.State(TermsGate.Status.Ok, accepted = true, acceptedAt = rec.acceptedAt, diagnostic = diagnostic(rec))
+    }
+
     /**
      * True when the account still has to confirm age and accept the current terms. [current] is app_config.terms_version.
      * A missing value counts as not accepted.

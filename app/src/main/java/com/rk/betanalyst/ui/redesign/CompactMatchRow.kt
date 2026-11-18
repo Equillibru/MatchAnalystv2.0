@@ -116,6 +116,43 @@ object MatchSortStore {
     }
 }
 
+/** "Group by competition" (default on), remembered on this phone only (SharedPreferences "ui_group"). */
+object MatchGroupStore {
+    private val _on = MutableStateFlow(true)
+    val on: StateFlow<Boolean> = _on.asStateFlow()
+    @Volatile private var loaded = false
+
+    private fun pref(context: Context) = com.rk.betanalyst.v2.GroupPref(object : StringKv {
+        private val sp = context.applicationContext.getSharedPreferences("ui_group", Context.MODE_PRIVATE)
+        override fun get(key: String): String? = sp.getString(key, null)
+        override fun put(key: String, value: String) { sp.edit().putString(key, value).apply() }
+    })
+
+    fun init(context: Context) {
+        if (loaded) return
+        loaded = true
+        _on.value = pref(context).load()
+    }
+
+    fun set(context: Context, v: Boolean) { _on.value = v; loaded = true; pref(context).save(v) }
+}
+
+/** Competition header inside a day: a small flag (emoji, no image host), the name and the number of matches. Scrolls with the list. */
+@Composable
+fun CompetitionHeader(flag: String, name: String, count: Int) {
+    val c = rd()
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp).clip(RoundedCornerShape(6.dp)).background(c.card).heightIn(min = 28.dp).padding(horizontal = 8.dp, vertical = 3.dp)
+            .semantics(mergeDescendants = true) { contentDescription = com.rk.betanalyst.v2.GroupText.spoken(name, count) },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (flag.isNotEmpty()) Text(flag, fontSize = 13.sp, maxLines = 1)
+        Text(name, color = c.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Text(count.toString(), color = c.muted, fontSize = 12.sp)
+    }
+}
+
 /** Sticky day header: "Today  7 matches". */
 @Composable
 fun DayHeader(label: String, count: Int) {

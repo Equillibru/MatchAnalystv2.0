@@ -42,7 +42,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rk.betanalyst.BetAnalystApp
 import com.rk.betanalyst.core.AppContainer
+import com.rk.betanalyst.v2.CompetitionOrder
 import com.rk.betanalyst.v2.DeclutterText
+import com.rk.betanalyst.v2.TipFocus
 import com.rk.betanalyst.v2.FixtureWithForecast
 import com.rk.betanalyst.v2.MatchCardText
 import com.rk.betanalyst.v2.MatchFilter
@@ -106,12 +108,16 @@ fun MatchesScreen(
     val stacked = MatchRowText.stackedForecast(LocalDensity.current.fontScale, LocalConfiguration.current.screenWidthDp)
     var expandedId by rememberSaveable { mutableStateOf<Long?>(null) }
     androidx.compose.runtime.remember { MatchSortStore.init(context) }
+    androidx.compose.runtime.remember { MatchGroupStore.init(context) }
+    val grouped by MatchGroupStore.on.collectAsState()
     val sort by MatchSortStore.sort.collectAsState()
     val setSort: (MatchSort) -> Unit = { MatchSortStore.set(context, it.normalised()) }
     var sortOpen by remember { mutableStateOf(false) }
     var filterOpen by remember { mutableStateOf(false) }
     // Sorting and filtering only re-order and narrow what is already loaded: no network call, My model numbers stay on the phone.
     val myProbs: (Long) -> com.rk.betanalyst.engine.ml.MlProbs? = { id -> ExpandedStrip.myProbs(st.my, id) }
+    // Opening a match from the list clears a tip highlight left by an earlier tap on a tip card.
+    val openMatch: (Long) -> Unit = { id -> TipFocus.clear(); onOpenMatch(id) }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         if (compact) {
@@ -140,6 +146,9 @@ fun MatchesScreen(
                 list == null -> item { Text(if (st.loading) "Loading matches..." else "", color = c.muted) }
                 else -> {
                     val shown = list.filter { MatchFilters.matches(filter, it.kickoffAt, today) }
+                    if (list.isNotEmpty()) item(key = "tips") {
+                        TipsSection(list, st.my, filter, today) { t -> TipFocus.set(t.fixture.id, t.pick.code); onOpenMatch(t.fixture.id) }
+                    }
                     if (shown.isEmpty()) {
                         item {
                             Text(
@@ -156,8 +165,23 @@ fun MatchesScreen(
                             CompactMatchRow(
                                 f, st.my, expanded = expandedId == f.id, stacked = stacked, sort = sort,
                                 onToggle = { expandedId = if (expandedId == f.id) null else f.id },
-                                onOpen = { onOpenMatch(f.id) }, onInfo = { info = it },
+                                onOpen = { openMatch(f.id) }, onInfo = { info = it },
                             )
+                        }
+                    } else if (compact && grouped) {
+                        // Default: inside each day the matches sit under small competition headers (order: CompetitionOrder).
+                        CompetitionOrder.byDayAndCompetition(ranked).forEach { d ->
+                            stickyHeader(key = "day-${d.date}") { DayHeader(MatchRowText.dayLabel(d.date, today), d.count) }
+                            d.comps.forEach { g ->
+                                item(key = "comp-${d.date}-${g.key}") { CompetitionHeader(g.flag, g.name, g.items.size) }
+                                items(g.items, key = { it.id }) { f ->
+                                    CompactMatchRow(
+                                        f, st.my, expanded = expandedId == f.id, stacked = stacked, sort = MatchSort.DEFAULT,
+                                        onToggle = { expandedId = if (expandedId == f.id) null else f.id },
+                                        onOpen = { openMatch(f.id) }, onInfo = { info = it },
+                                    )
+                                }
+                            }
                         }
                     } else if (compact) {
                         MatchRowText.byDay(ranked).forEach { g ->
@@ -166,13 +190,13 @@ fun MatchesScreen(
                                 CompactMatchRow(
                                     f, st.my, expanded = expandedId == f.id, stacked = stacked, sort = MatchSort.DEFAULT,
                                     onToggle = { expandedId = if (expandedId == f.id) null else f.id },
-                                    onOpen = { onOpenMatch(f.id) }, onInfo = { info = it },
+                                    onOpen = { openMatch(f.id) }, onInfo = { info = it },
                                 )
                             }
                         }
                     } else {
                         items(ranked, key = { it.id }) { f ->
-                            MatchCard(f, st.my, onClick = { onOpenMatch(f.id) }, onInfo = { info = it }, longTime = sort.ranking)
+                            MatchCard(f, st.my, onClick = { openMatch(f.id) }, onInfo = { info = it }, longTime = sort.ranking)
                         }
                     }
                 }
@@ -195,6 +219,7 @@ fun MatchesScreen(
             sort, setSort, filter, onDay = { chosen = it.name }, tournamentName = tournamentName,
             count = { s, d -> MatchSortLogic.apply(list?.filter { MatchFilters.matches(d, it.kickoffAt, today) } ?: emptyList(), s.normalised(), myProbs).size },
             onResetDay = { chosen = null }, onDismiss = { filterOpen = false },
+            grouped = grouped, onGrouped = { MatchGroupStore.set(context, it) },
         )
     }
     info?.let { k -> InfoDialog(k, (st.my as? MyModelPhase.Ready)?.learnedFrom, onDismiss = { info = null }) }

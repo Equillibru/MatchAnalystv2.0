@@ -12,8 +12,19 @@ object TermsText {
     const val TERMS = "I accept the terms below."
     const val UNDER_18 = "Match Analyst is for adults. If you are under 18, please sign out."
     // Terms and age confirmation, reachable any time (profile menu, sign-in screens). Statement and points stay as approved in C28.
-    const val MENU_TITLE = "Terms and age confirmation"
-    const val MENU_HINT = "Read the terms and see whether you have accepted them"
+    const val MENU_TITLE = "Terms and disclaimer"
+    const val MENU_HINT = "Read the terms and the disclaimer"
+    // Disclaimer (COPY C35): plain language, same tone as C28. Shown on the Terms and disclaimer screen and in Settings > About.
+    const val DISCLAIMER_HEADING = "Disclaimer"
+    const val DISCLAIMER_LEAD = "Match Analyst is a game played with virtual money. It is not a bookmaker and it gives no betting advice."
+    val DISCLAIMER_POINTS = listOf(
+        "Virtual money only. Nothing in the app can be bought, cashed out or exchanged for money or anything of value.",
+        "Match Analyst is not a bookmaker. It takes no real bets and does not link to a bookmaker.",
+        "Probabilities are estimates. They are often wrong, and a high number is not a promise.",
+        "The quotes shown come from bookmakers, for information only. They may be out of date or wrong.",
+        "Tips of the day and every forecast are not betting advice. Please do not use them to place real bets.",
+        "There is no guarantee of any result, and no guarantee that the app is free of mistakes or always available.",
+    )
     const val SHORT_POINTS_HEADING = "The terms in short"
     const val SIGN_IN_TO_ACCEPT = "Sign in to accept the terms. You can read them without signing in."
     const val CHECK_FAILED = "We could not check whether you have accepted the terms. Read and accept below; this only records it again."

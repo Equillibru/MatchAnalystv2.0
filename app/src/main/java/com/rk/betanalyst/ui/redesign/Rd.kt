@@ -125,10 +125,12 @@ fun AvatarButton(initials: String, onClick: () -> Unit) {
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
+        val photo by com.rk.betanalyst.v2.LocalPhotoStore.bitmap.collectAsState()
         com.rk.betanalyst.ui.profile.AvatarView(
             if (p.signedIn) p.avatarId else com.rk.betanalyst.v2.AvatarCatalog.DEFAULT_ID,
             if (p.signedIn && p.displayName != null) p.initials else initials,
             44.dp,
+            photo = if (p.signedIn) photo else null,
         )
     }
 }

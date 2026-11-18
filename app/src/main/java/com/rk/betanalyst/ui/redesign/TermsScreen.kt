@@ -79,7 +79,7 @@ fun TermsScreen() {
             Text(
                 "Sign out", color = c.blue, fontSize = 14.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().clickable {
-                    SessionStore(context).clear(); ServerMatches.clear(); BetFlow.clear(); ServerBetStore.clear(); TournamentFlow.clear(); TermsGate.reset(); com.rk.betanalyst.v2.ProfileStore.clear()
+                    SessionStore(context).clear(); ServerMatches.clear(); BetFlow.clear(); ServerBetStore.clear(); TournamentFlow.clear(); TermsGate.reset(); com.rk.betanalyst.v2.ProfileStore.clear(); com.rk.betanalyst.v2.LocalPhotoStore.clear(context)
                     age = false; terms = false
                 }.padding(vertical = 12.dp),
             )

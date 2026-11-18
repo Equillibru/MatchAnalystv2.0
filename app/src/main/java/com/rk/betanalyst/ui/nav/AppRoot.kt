@@ -225,10 +225,12 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
                     if (route != Routes.PROFILE && route != Routes.ACCOUNT && route != Routes.SETTINGS && route != Routes.TERMS) {
                         IconButton(onClick = { nav.navigate(Routes.PROFILE) { launchSingleTop = true } }) {
                             val pr by com.rk.betanalyst.v2.ProfileStore.state.collectAsStateWithLifecycle()
+                            val photo by com.rk.betanalyst.v2.LocalPhotoStore.bitmap.collectAsStateWithLifecycle()
                             com.rk.betanalyst.ui.profile.AvatarView(
                                 if (pr.signedIn) pr.avatarId else com.rk.betanalyst.v2.AvatarCatalog.DEFAULT_ID,
                                 if (pr.signedIn) pr.initials else "?", 32.dp,
                                 Modifier.semantics { contentDescription = "Your profile, themes and settings" },
+                                photo = if (pr.signedIn) photo else null,
                             )
                         }
                     }

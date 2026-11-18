@@ -103,6 +103,7 @@ object SupabaseParsers {
             footballDataCode = str(o["football_data_code"]),
             oddsSportKey = str(o["odds_api_sport_key"]),
             pilotStatus = str(o["pilot_status"]),
+            displayOrder = (o["display_order"] as? JsonPrimitive)?.doubleOrNull?.toInt(),
         )
     }
 
@@ -236,7 +237,10 @@ class SupabaseApi(private val store: SessionStore) {
             s = refresh() ?: throw SupabaseException(401, "Session expired, sign in again")
             val r = execute(build(s.accessToken)); code = r.first; text = r.second
         }
-        if (code !in 200..299) throw SupabaseException(code, "Server said $code: ${text.take(200)}")
+        if (code !in 200..299) {
+            if (TermsLogic.isTermsRequired(code, text)) TermsGate.markNeeded()
+            throw SupabaseException(code, "Server said $code: ${text.take(200)}")
+        }
         return text
     }
 
@@ -248,19 +252,19 @@ class SupabaseApi(private val store: SessionStore) {
             s = refresh() ?: throw SupabaseException(401, "Session expired, sign in again")
             r = execute(build(s.accessToken))
         }
+        // Every call path that goes through here (database functions, profile update) opens the terms screen on TERMS_REQUIRED.
+        if (TermsLogic.isTermsRequired(r.first, r.second)) TermsGate.markNeeded()
         return RawResponse(r.first, r.second)
     }
 
     /** Calls a database function over PostgREST with the user's own session token (no service key anywhere). */
     suspend fun rpc(name: String, jsonBody: String): RawResponse {
-        val r = authedRaw { token ->
+        // Any function can answer TERMS_REQUIRED once the server enforces the terms; authedRaw opens the terms screen for that.
+        return authedRaw { token ->
             Request.Builder().url(base("/rest/v1/rpc/$name"))
                 .header("apikey", V2Config.SUPABASE_PUBLISHABLE_KEY).header("Authorization", "Bearer $token")
                 .post(jsonBody.toRequestBody(jsonType)).build()
         }
-        // Any function can answer TERMS_REQUIRED once the owner switches enforcement on: open the terms screen.
-        if (r.code !in 200..299 && BetParsers.error(r.code, r.body)?.code == "TERMS_REQUIRED") TermsGate.markNeeded()
-        return r
     }
 
     /** Updates the caller's own profiles row (display_name, avatar_id: the only columns granted). Returns the raw answer; the row is echoed back. */
@@ -301,12 +305,20 @@ class SupabaseApi(private val store: SessionStore) {
 
     /** Same as [upcomingFixtures], and reports an odds read that failed (it used to be swallowed, which looked like "no odds"). */
     suspend fun upcoming(limit: Int = 60): Upcoming {
-        val fUrl = base("/rest/v1/fixtures").newBuilder()
-            .addQueryParameter("select", FIXTURE_SELECT)
+        fun fUrl(select: String) = base("/rest/v1/fixtures").newBuilder()
+            .addQueryParameter("select", select)
             .addQueryParameter("kickoff_at", "gte.${Instant.now()}")
             .addQueryParameter("order", "kickoff_at.asc")
             .addQueryParameter("limit", limit.toString()).build()
-        val fixtures = authed { get(fUrl, it) }
+        // competitions.display_order arrives with backend migration 0006. Until it is deployed the column does not exist and
+        // PostgREST answers 400; then the plain select is used (and remembered), and the built-in order in CompetitionOrder applies.
+        val fixtures = if (orderColumnMissing) authed { get(fUrl(FIXTURE_SELECT), it) } else try {
+            authed { get(fUrl(FIXTURE_SELECT_ORDERED), it) }
+        } catch (e: SupabaseException) {
+            if (e.code != 400) throw e
+            orderColumnMissing = true
+            authed { get(fUrl(FIXTURE_SELECT), it) }
+        }
         val ids = SupabaseParsers.fixtureIds(fixtures)
         if (ids.isEmpty()) return Upcoming(emptyList(), null)
         val cUrl = base("/rest/v1/current_forecasts").newBuilder()
@@ -349,7 +361,10 @@ class SupabaseApi(private val store: SessionStore) {
     companion object {
         private const val COMP = "competition:competitions(name,football_data_code,odds_api_sport_key,pilot_status)"
         private const val TEAMS = "home:teams!home_team_id(name,image_url),away:teams!away_team_id(name,image_url)"
+        private const val COMP_ORDERED = "competition:competitions(name,football_data_code,odds_api_sport_key,pilot_status,display_order)"
         const val FIXTURE_SELECT = "id,kickoff_at,status,stage,$COMP,$TEAMS"
+        const val FIXTURE_SELECT_ORDERED = "id,kickoff_at,status,stage,$COMP_ORDERED,$TEAMS"
+        @Volatile private var orderColumnMissing = false
         const val SETTLED_SELECT = "id,kickoff_at,stage,home_goals,away_goals,score_basis,$COMP,$TEAMS"
     }
 }

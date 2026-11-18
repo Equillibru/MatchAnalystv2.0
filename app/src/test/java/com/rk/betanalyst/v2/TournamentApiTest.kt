@@ -63,7 +63,7 @@ class TermsGateTest {
     @Test fun theAppNameIsMatchAnalystInTheTermsAndShareText() {
         assertTrue(TermsText.STATEMENT.startsWith("Match Analyst"))
         assertTrue(TermsText.UNDER_18.startsWith("Match Analyst"))
-        assertEquals("Terms and age confirmation", TermsText.MENU_TITLE)
+        assertEquals("Terms and disclaimer", TermsText.MENU_TITLE)
     }
 
     @Test fun neededWhenAnythingIsMissingOrOld() {
@@ -407,7 +407,7 @@ class TournamentCopyTest {
             "TOURNAMENT_FULL", "RATE_LIMITED", "NOT_CREATOR", "NOT_CORRECTABLE", "TOURNAMENT_CLOSED", "TERMS_REQUIRED", "NOT_SIGNED_IN", "NOT_FOUND", "TOO_MANY_INVITES", "X")
         return buildList {
             add(TermsText.HEADING); add(TermsText.STATEMENT); add(TermsText.AGE); add(TermsText.TERMS); add(TermsText.UNDER_18); add(TermsText.OUTDATED); addAll(TermsText.POINTS)
-            add(TermsText.MENU_TITLE); add(TermsText.MENU_HINT); add(TermsText.SHORT_POINTS_HEADING); add(TermsText.SIGN_IN_TO_ACCEPT); add(TermsText.CHECK_FAILED)
+            add(TermsText.MENU_TITLE); add(TermsText.MENU_HINT); add(TermsText.DISCLAIMER_HEADING); add(TermsText.DISCLAIMER_LEAD); addAll(TermsText.DISCLAIMER_POINTS); add(TermsText.SHORT_POINTS_HEADING); add(TermsText.SIGN_IN_TO_ACCEPT); add(TermsText.CHECK_FAILED)
             add(TermsLogic.statusLine("2026-11-17T10:00:00+00:00", true)); add(TermsLogic.statusLine(null, false))
             add(CreateTournamentText.RULES_NOTE); add(CreateTournamentText.NO_RULE); add(CreateTournamentText.MIN_SHARE); add(CreateTournamentText.PRIZE_HELP); add(CreateTournamentText.VIRTUAL)
             add(InviteText.HELP); add(InviteText.NO_CODE_CREATOR); add(InviteText.NO_CODE_MEMBER); add(InviteText.VOID_TITLE); add(InviteText.REASON_LABEL)
