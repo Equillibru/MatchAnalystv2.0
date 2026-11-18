@@ -80,7 +80,7 @@ object CreateSteps {
 
 /** Short wording added by the declutter. Kept here so the banned-word test can read it. */
 object DeclutterText {
-    const val TERMS_SHORT = "Bet Analyst is a game. All money in it is virtual and cannot be exchanged for anything real. The app does not place bets with any bookmaker."
+    const val TERMS_SHORT = "Match Analyst is a game. All money in it is virtual and cannot be exchanged for anything real. The app does not place bets with any bookmaker."
     const val TERMS_READ = "Read the terms"
     const val SHORTCUT = "Use the standard setup"
     const val CHANGE_RULES = "Change the rules"

@@ -47,22 +47,57 @@ class ThemeContrastTest {
         assertEquals(ThemeId.MIDNIGHT, AppThemes.resolve(ThemeId.MIDNIGHT, false).id)
     }
 
-    @Test fun tenChoicesTheOriginalSixAreStillThereAndUnknownNameFallsBackToPitch() {
-        assertEquals(10, ThemeId.values().size)
-        for (n in listOf("PITCH", "MIDNIGHT", "GRAPHITE", "DAYLIGHT", "SUNRISE", "FOLLOW")) assertEquals(n, AppThemes.fromName(n).name)
-        for (n in listOf("EMBER", "COCOA", "TERRACOTTA", "SAND")) assertEquals(n, AppThemes.fromName(n).name)
+    @Test fun elevenChoicesRemovedThemesMigrateAndUnknownNameFallsBackToPitch() {
+        assertEquals(11, ThemeId.values().size)
+        for (n in listOf("PITCH", "MIDNIGHT", "GRAPHITE", "OCEAN", "VIOLET", "DAYLIGHT", "SKY", "COCOA", "SAND", "ROSE", "FOLLOW")) assertEquals(n, AppThemes.fromName(n).name)
+        // Ember, Terracotta and Sunrise were removed on 18 Nov: a saved id becomes a sensible neighbour, not Pitch.
+        assertEquals(ThemeId.COCOA, AppThemes.fromName("EMBER"))
+        assertEquals(ThemeId.ROSE, AppThemes.fromName("TERRACOTTA"))
+        assertEquals(ThemeId.DAYLIGHT, AppThemes.fromName("SUNRISE"))
+        assertTrue(AppThemes.isMigrated("EMBER") && AppThemes.isMigrated("TERRACOTTA") && AppThemes.isMigrated("SUNRISE"))
+        assertTrue(!AppThemes.isMigrated("PITCH") && !AppThemes.isMigrated(null) && !AppThemes.isMigrated("nonsense"))
+        assertTrue(ThemeId.values().none { it.name in setOf("EMBER", "TERRACOTTA", "SUNRISE") })
         assertEquals(ThemeId.PITCH, AppThemes.fromName("nonsense")); assertEquals(ThemeId.PITCH, AppThemes.fromName(null))
-        assertEquals(ThemeId.SUNRISE, AppThemes.fromName("SUNRISE"))
     }
 
-    @Test fun warmThemesExistAndEveryChoiceResolvesToAConcretePalette() {
+    @Test fun everyChoiceResolvesToAConcretePalette() {
         for (id in ThemeId.values()) {
             val t = AppThemes.resolve(id, true); val l = AppThemes.resolve(id, false)
             assertTrue(AppThemes.concrete.contains(t)); assertTrue(AppThemes.concrete.contains(l))
         }
-        assertEquals(true, AppThemes.ember.dark); assertEquals(true, AppThemes.cocoa.dark); assertEquals(false, AppThemes.sand.dark)
-        assertEquals(9, AppThemes.concrete.size)
-        assertEquals(9, AppThemes.concrete.map { it.id }.toSet().size)
+        assertEquals(true, AppThemes.ocean.dark); assertEquals(true, AppThemes.violet.dark); assertEquals(false, AppThemes.sky.dark); assertEquals(false, AppThemes.rose.dark)
+        assertEquals(10, AppThemes.concrete.size)
+        assertEquals(10, AppThemes.concrete.map { it.id }.toSet().size)
+    }
+
+    private fun hue(c: Long): Double {
+        val r = ((c shr 16) and 0xFF) / 255.0; val g = ((c shr 8) and 0xFF) / 255.0; val b = (c and 0xFF) / 255.0
+        val mx = maxOf(r, g, b); val mn = minOf(r, g, b); val d = mx - mn
+        if (d < 1e-9) return 0.0
+        val h = when (mx) { r -> ((g - b) / d) % 6.0; g -> (b - r) / d + 2.0; else -> (r - g) / d + 4.0 } * 60.0
+        return if (h < 0) h + 360.0 else h
+    }
+    private fun sat(c: Long): Double {
+        val r = ((c shr 16) and 0xFF) / 255.0; val g = ((c shr 8) and 0xFF) / 255.0; val b = (c and 0xFF) / 255.0
+        val mx = maxOf(r, g, b); return if (mx == 0.0) 0.0 else (mx - minOf(r, g, b)) / mx
+    }
+    private fun hueGap(a: Double, b: Double): Double { val d = abs(a - b) % 360.0; return minOf(d, 360.0 - d) }
+
+    @Test fun accentHuesDifferClearlyWithinDarkAndWithinLight() {
+        // Variety (owner request 18 Nov): among the coloured themes of the same mode no two accents share a hue (25 degrees apart at least).
+        // Graphite's white accent has no hue and is skipped.
+        for (dark in listOf(true, false)) {
+            val ts = AppThemes.concrete.filter { it.dark == dark && sat(it.accent) > 0.15 }
+            for (i in ts.indices) for (j in i + 1 until ts.size) {
+                val g = hueGap(hue(ts[i].accent), hue(ts[j].accent))
+                assertTrue("${ts[i].id} vs ${ts[j].id} accent hue gap %.0f".format(g), g >= 25.0)
+            }
+        }
+    }
+
+    @Test fun theFourNewThemesHaveFourDifferentHuesFromEachOther() {
+        val hs = listOf(AppThemes.ocean, AppThemes.violet, AppThemes.sky, AppThemes.rose).map { hue(it.accent) }
+        for (i in hs.indices) for (j in i + 1 until hs.size) assertTrue(hueGap(hs[i], hs[j]) >= 25.0)
     }
 
     @Test fun midnightIsDeeperAndLessSaturatedThanBefore() {
@@ -76,7 +111,7 @@ class ThemeContrastTest {
 
     @Test fun warmThemesAreWarm() {
         // Warm = red channel above blue in the background, card and the text colour.
-        for (t in listOf(AppThemes.ember, AppThemes.cocoa, AppThemes.terracotta, AppThemes.sand)) for ((n, c) in mapOf("bg" to t.bg, "card" to t.card, "text" to t.text)) {
+        for (t in listOf(AppThemes.cocoa, AppThemes.sand, AppThemes.rose)) for ((n, c) in mapOf("bg" to t.bg, "card" to t.card, "text" to t.text)) {
             val r = ((c shr 16) and 0xFF); val b = (c and 0xFF)
             assertTrue("${t.id} $n is not warm", r > b)
         }
@@ -96,12 +131,12 @@ class ThemeContrastTest {
         for (t in AppThemes.concrete) assertTrue("${t.id} line vs card", ratio(t.line, t.card) >= 1.1)
     }
 
-    @Test fun pickerGroupsCoverEveryThemeOnceAndWarmHasAtLeastFour() {
+    @Test fun pickerGroupsCoverEveryThemeOnceAndWarmHasAtLeastThree() {
         val listed = AppThemes.groups.flatMap { it.second }
         assertEquals(listed.size, listed.toSet().size)
         assertEquals(ThemeId.values().filter { it != ThemeId.FOLLOW }.toSet(), listed.toSet())
         val warm = AppThemes.groups.first { it.first == ThemeGroup.WARM }.second
-        assertTrue(warm.size >= 4)
+        assertTrue(warm.size >= 3)
         // Dark group is dark, Light group is light (Warm may be either).
         for ((g, ids) in AppThemes.groups) for (id in ids) {
             if (g == ThemeGroup.DARK) assertTrue("$id", AppThemes.resolve(id, true).dark)
@@ -110,6 +145,6 @@ class ThemeContrastTest {
     }
 
     @Test fun savedChoiceFromAnOlderOrNewerBuildMigratesToPitch() {
-        for (junk in listOf("", "midnight", "OLD_THEME", "TERRACOTTA2", " PITCH")) assertEquals(ThemeId.PITCH, AppThemes.fromName(junk))
+        for (junk in listOf("", "midnight", "OLD_THEME", "TERRACOTTA2", " PITCH", "ember")) assertEquals(ThemeId.PITCH, AppThemes.fromName(junk))
     }
 }

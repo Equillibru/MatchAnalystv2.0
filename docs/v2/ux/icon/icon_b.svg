@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Icon B: honeycomb and check</title>
+  <defs><linearGradient id="b_bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1E1B4B"/><stop offset="1" stop-color="#0F172A"/></linearGradient></defs>
+  <rect width="1024" height="1024" fill="url(#b_bg)"/>
+  <path d="M 512.0 420.0 L 591.7 466.0 L 591.7 558.0 L 512.0 604.0 L 432.3 558.0 L 432.3 466.0 Z" fill="#2DD4BF" fill-opacity="1" stroke-linejoin="round" stroke="#2DD4BF" stroke-width="10"/>
+  <path d="M 685.2 420.0 L 764.9 466.0 L 764.9 558.0 L 685.2 604.0 L 605.5 558.0 L 605.5 466.0 Z" fill="#6366F1" fill-opacity="0.9" stroke-linejoin="round" stroke="#6366F1" stroke-width="10"/>
+  <path d="M 598.6 570.0 L 678.3 616.0 L 678.3 708.0 L 598.6 754.0 L 518.9 708.0 L 518.9 616.0 Z" fill="#4338CA" fill-opacity="0.9" stroke-linejoin="round" stroke="#4338CA" stroke-width="10"/>
+  <path d="M 425.4 570.0 L 505.1 616.0 L 505.1 708.0 L 425.4 754.0 L 345.7 708.0 L 345.7 616.0 Z" fill="#6366F1" fill-opacity="0.9" stroke-linejoin="round" stroke="#6366F1" stroke-width="10"/>
+  <path d="M 338.8 420.0 L 418.5 466.0 L 418.5 558.0 L 338.8 604.0 L 259.1 558.0 L 259.1 466.0 Z" fill="#4338CA" fill-opacity="0.9" stroke-linejoin="round" stroke="#4338CA" stroke-width="10"/>
+  <path d="M 425.4 270.0 L 505.1 316.0 L 505.1 408.0 L 425.4 454.0 L 345.7 408.0 L 345.7 316.0 Z" fill="#6366F1" fill-opacity="0.9" stroke-linejoin="round" stroke="#6366F1" stroke-width="10"/>
+  <path d="M 598.6 270.0 L 678.3 316.0 L 678.3 408.0 L 598.6 454.0 L 518.9 408.0 L 518.9 316.0 Z" fill="#4338CA" fill-opacity="0.9" stroke-linejoin="round" stroke="#4338CA" stroke-width="10"/>
+  <path d="M 458 516 L 502 560 L 572 466" fill="none" stroke="#042F2E" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

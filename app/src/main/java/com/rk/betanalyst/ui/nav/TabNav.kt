@@ -9,7 +9,7 @@ object TabNav {
     val TAB_ROUTES = listOf(Routes.MATCHES, Routes.TOURNAMENTS, Routes.TRACKER, Routes.STATS)
 
     /** Screens that are not tabs and are reached from a profile button or a link: Settings, Account, the profile list. */
-    val SECONDARY = setOf(Routes.SETTINGS, Routes.ACCOUNT, Routes.PROFILE)
+    val SECONDARY = setOf(Routes.SETTINGS, Routes.ACCOUNT, Routes.PROFILE, Routes.TERMS)
 
     /** The bottom bar is on every screen. Nothing hides it. */
     @Suppress("UNUSED_PARAMETER")

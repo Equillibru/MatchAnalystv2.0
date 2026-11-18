@@ -59,6 +59,7 @@ fun TermsScreen() {
                 Text(TermsText.STATEMENT, color = c.muted, fontSize = 15.sp)
                 TermsText.POINTS.forEach { Text("•  $it", color = c.muted, fontSize = 15.sp) }
             }
+            st.diagnostic?.let { Text(it, color = c.muted, fontSize = 12.sp) }
         }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(c.bg).padding(start = 28.dp, end = 28.dp, bottom = 36.dp, top = 8.dp),
@@ -78,7 +79,7 @@ fun TermsScreen() {
             Text(
                 "Sign out", color = c.blue, fontSize = 14.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().clickable {
-                    SessionStore(context).clear(); ServerMatches.clear(); BetFlow.clear(); ServerBetStore.clear(); TournamentFlow.clear(); TermsGate.reset()
+                    SessionStore(context).clear(); ServerMatches.clear(); BetFlow.clear(); ServerBetStore.clear(); TournamentFlow.clear(); TermsGate.reset(); com.rk.betanalyst.v2.ProfileStore.clear()
                     age = false; terms = false
                 }.padding(vertical = 12.dp),
             )

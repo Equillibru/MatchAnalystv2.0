@@ -179,11 +179,11 @@ object ScanDiagnostics {
         // ---- 7. notifications + background
         if (ctx != null) try {
             out += if (Notifications.canNotify(ctx)) "OK: notifications allowed."
-            else "WARN: notifications are blocked — allow them in Android Settings > Apps > Bet Analyst > Notifications."
+            else "WARN: notifications are blocked — allow them in Android Settings > Apps > Match Analyst > Notifications."
             if (!container.settings.notificationsEnabled) out += "INFO: notifications are switched off in the app's Settings."
             val pm = ctx.getSystemService(PowerManager::class.java)
             if (pm != null && !pm.isIgnoringBatteryOptimizations(ctx.packageName)) {
-                out += "WARN: battery optimisation is on — scheduled scans may run late. Set Battery to \"Unrestricted\" for Bet Analyst."
+                out += "WARN: battery optimisation is on — scheduled scans may run late. Set Battery to \"Unrestricted\" for Match Analyst."
             } else if (pm != null) {
                 out += "OK: battery optimisation off (scheduled scans run on time)."
             }

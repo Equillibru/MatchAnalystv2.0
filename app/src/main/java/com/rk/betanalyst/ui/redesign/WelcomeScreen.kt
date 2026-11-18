@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -51,16 +52,17 @@ fun WelcomeScreen(onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var showTerms by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 28.dp, end = 28.dp, top = 72.dp, bottom = 260.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 28.dp, end = 28.dp, top = 72.dp, bottom = 340.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Box(Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)).background(c.green), contentAlignment = Alignment.Center) {
-                Text("B", color = c.onGreen, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+                Text("M", color = c.onGreen, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
             }
-            Text("Bet Analyst", color = c.text, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+            Text("Match Analyst", color = c.text, fontSize = 34.sp, fontWeight = FontWeight.Bold)
             Text("Football forecasts and friendly tournaments with virtual money. Nothing here uses real money.", color = c.muted, fontSize = 17.sp)
             Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Point(Icons.Filled.Star, c.green, "One forecast for everyone", "The same numbers for every player, so tournaments stay fair.")
@@ -68,6 +70,10 @@ fun WelcomeScreen(onDone: () -> Unit) {
                 Point(Icons.Filled.EmojiEvents, c.green, "Invite-only tournaments", "Play with friends. Prizes are trophy titles your group chooses.")
             }
         }
+        if (showTerms) androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showTerms = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) { TermsInfoScreen(onClose = { showTerms = false }) }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(c.bg).padding(start = 28.dp, end = 28.dp, bottom = 36.dp, top = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -84,6 +90,7 @@ fun WelcomeScreen(onDone: () -> Unit) {
                         val g = GoogleSignIn.request(activity)
                         api.signInWithGoogle(g.idToken, g.rawNonce)
                         com.rk.betanalyst.v2.TermsGate.refresh(context)
+                        com.rk.betanalyst.v2.ProfileStore.refresh(context)
                         onDone()
                     } catch (e: androidx.credentials.exceptions.GetCredentialCancellationException) {
                         message = "Sign-in cancelled."
@@ -98,6 +105,11 @@ fun WelcomeScreen(onDone: () -> Unit) {
                 }
             })
             message?.let { Text(it, color = c.muted, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
+            // The terms are always readable, before signing in too (owner request 18 Nov).
+            Text(
+                com.rk.betanalyst.v2.DeclutterText.TERMS_READ, color = c.blue, fontSize = 14.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { showTerms = true }.padding(vertical = 12.dp),
+            )
             Text(
                 "API keys and other settings can wait: they live under Settings, Advanced.",
                 color = c.muted, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),

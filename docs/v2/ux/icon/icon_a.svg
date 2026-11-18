@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Icon A: pitch arc and rising bars</title>
+  <defs><linearGradient id="a_bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0B3D2E"/><stop offset="1" stop-color="#16804F"/></linearGradient></defs>
+  <rect width="1024" height="1024" fill="url(#a_bg)"/>
+  <g fill="none" stroke="#FFFFFF" stroke-opacity="0.38" stroke-width="22" stroke-linecap="round">
+    <path d="M 232 650 A 280 280 0 0 1 792 650"/>
+    <line x1="232" y1="650" x2="792" y2="650"/>
+  </g>
+  <rect x="342" y="520" width="96" height="130" rx="26" fill="#A7F3D0"/>
+  <rect x="464" y="430" width="96" height="220" rx="26" fill="#FDE68A"/>
+  <rect x="586" y="320" width="96" height="330" rx="26" fill="#FFFFFF"/>
+  <polyline points="350,470 512,380 634,262" fill="none" stroke="#FDE68A" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 34"/><circle cx="634" cy="262" r="26" fill="#FDE68A"/>
+</svg>

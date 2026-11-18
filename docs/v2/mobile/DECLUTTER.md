@@ -74,3 +74,6 @@ The bottom bar was already drawn on Settings, but its tab tap used `popUpTo(star
 
 ## Not changed
 v1.3 scan code, My model (on-device numbers are never sent anywhere), `BadgeUrls`, image hosts, Room, server calls, request bodies, rules and limits.
+
+
+> Update 18 Nov: Ember, Terracotta and Sunrise were removed; see the "Brand, profile and themes" section of HANDOFF.md for the replacements.
