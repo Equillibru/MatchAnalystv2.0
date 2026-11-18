@@ -173,3 +173,7 @@ Selectable colour themes are in scope (replaces D6 "follow the phone"): Pitch (d
 ---
 ## 17 Nov 21:14 — Owner decision: terms wording approved
 The owner approved the interim friends-only terms wording (COPY C28 / C2: age confirmation plus five plain lines of terms, no separate Terms of use / Privacy documents). A lawyer-reviewed version is required before any public release. `app_config.terms_enforced` is switched on by the PM after the owner's own account has passed the terms screen once on a phone.
+
+---
+## 18 Nov 15:57 — Owner decision: API-Football Pro subscription taken (1 year)
+The owner now has a 1-year API-Football Pro subscription. The pilot-before-paying condition is closed. The key is stored only as the environment secret API_FOOTBALL_KEY in the GitHub 'production' environment (never in the app, never in a repository-level secret). Consequences to plan (see docs/v2/model/API_FOOTBALL_PLAN.md once written): API-Football becomes the primary source for fixtures, teams/logos, bookmaker quotes (incl. double chance, BTTS, goal lines) and later injuries/lineups; The Odds API and football-data.org stay as fallback until coverage per competition is verified with the data-check; the Odds API credit governor no longer limits quotes; the scheduled runs stay at max 4 a day inside 12:00-20:00 CET unless the owner changes it; image hosts for badges must be added to the app allow-list only after the real hosts are observed.

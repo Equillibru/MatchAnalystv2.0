@@ -1,5 +1,5 @@
 # Bet Analyst v2, phase 0: API-Football coverage check for the 22 PRD competitions.
-# Manual trigger only. Needs the repository secret API_FOOTBALL_KEY (Settings > Secrets and variables > Actions).
+# Manual trigger only. Needs the environment secret API_FOOTBALL_KEY in the 'production' environment (Settings > Environments > production).
 # The key is passed to the script as an environment variable and is never printed.
 name: Data check (API-Football coverage)
 
@@ -27,6 +27,7 @@ jobs:
     # Only main may run with the provider key (QA review M-1): a run started from
     # another branch would execute that branch's code with the secret.
     if: github.ref == 'refs/heads/main'
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -46,7 +47,7 @@ jobs:
           ONLY: ${{ inputs.only }}
         run: |
           if [ -z "$API_FOOTBALL_KEY" ]; then
-            echo "::error::The repository secret API_FOOTBALL_KEY is not set."
+            echo "::error::The environment secret API_FOOTBALL_KEY is not set in the production environment."
             exit 1
           fi
           case "$REQUEST_LIMIT" in
