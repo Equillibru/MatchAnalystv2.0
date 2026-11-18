@@ -11,14 +11,14 @@ class TabNavTest {
 
     @Test fun bottomBarIsOnEveryScreen() {
         val all = listOf(
-            Routes.MATCHES, Routes.TOURNAMENTS, Routes.TRACKER, Routes.STATS, Routes.SETTINGS, Routes.ACCOUNT, Routes.PROFILE, Routes.SCAN,
+            Routes.MATCHES, Routes.TOURNAMENTS, Routes.TRACKER, Routes.STATS, Routes.SETTINGS, Routes.ACCOUNT, Routes.PROFILE, Routes.TERMS, Routes.SCAN,
             Routes.SUGGESTIONS, Routes.DETAIL, Routes.MATCH, Routes.SERVER_MATCH, Routes.BUILDER, Routes.CREATE_TOURNAMENT, Routes.JOIN, null,
         )
         all.forEach { assertTrue("$it", TabNav.showsBottomBar(it)) }
     }
 
     @Test fun everyTabTapOnASecondaryScreenLeavesIt() {
-        for (from in listOf(Routes.SETTINGS, Routes.ACCOUNT, Routes.PROFILE, Routes.CREATE_TOURNAMENT, Routes.JOIN)) for (tab in tabs) {
+        for (from in listOf(Routes.SETTINGS, Routes.ACCOUNT, Routes.PROFILE, Routes.TERMS, Routes.CREATE_TOURNAMENT, Routes.JOIN)) for (tab in tabs) {
             val plan = TabNav.planFor(from, tab)
             assertTrue("$from -> $tab must not stay", plan != TabNav.Plan.STAY)
             // Never restore a saved stack that could bring the sub-screen back.

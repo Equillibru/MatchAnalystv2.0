@@ -47,6 +47,7 @@ fun AccountScreen() {
     var profile by remember { mutableStateOf<Profile?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var showTerms by remember { mutableStateOf(false) }
 
     LaunchedEffect(session?.userId) {
         val s = session ?: return@LaunchedEffect
@@ -77,6 +78,7 @@ fun AccountScreen() {
                             val g = GoogleSignIn.request(activity)
                             session = api.signInWithGoogle(g.idToken, g.rawNonce)
                             TermsGate.refresh(context)
+                            ProfileStore.refresh(context)
                         } catch (e: androidx.credentials.exceptions.GetCredentialCancellationException) {
                             message = "Sign-in cancelled."
                         } catch (e: androidx.credentials.exceptions.GetCredentialException) {
@@ -90,14 +92,19 @@ fun AccountScreen() {
                     }
                 },
             ) { Text(if (busy) "Signing in..." else "Sign in with Google") }
+            androidx.compose.material3.TextButton(onClick = { showTerms = true }) { Text(DeclutterText.TERMS_READ) }
         } else {
             Text("Account", style = MaterialTheme.typography.titleLarge)
             Text("Signed in as ${session?.email ?: session?.userId}")
             Text(profile?.displayName ?: "Loading your profile...", style = MaterialTheme.typography.bodyMedium)
             OutlinedButton(onClick = {
-                store.clear(); session = null; profile = null; message = null; ServerMatches.clear(); BetFlow.clear(); ServerBetStore.clear(); TournamentFlow.clear(); TermsGate.reset()
+                store.clear(); session = null; profile = null; message = null; ServerMatches.clear(); BetFlow.clear(); ServerBetStore.clear(); TournamentFlow.clear(); TermsGate.reset(); ProfileStore.clear()
             }) { Text("Sign out") }
         }
+        if (showTerms) androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showTerms = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) { com.rk.betanalyst.ui.redesign.TermsInfoScreen(onClose = { showTerms = false }) }
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (store.memoryOnly) Text(SessionStore.MEMORY_ONLY_NOTE, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

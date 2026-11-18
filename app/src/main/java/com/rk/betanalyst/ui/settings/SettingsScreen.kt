@@ -62,7 +62,10 @@ import com.rk.betanalyst.ui.common.SwitchRow
 import com.rk.betanalyst.ui.onboarding.OnboardingStore
 
 @Composable
-fun SettingsScreen(container: AppContainer, modifier: Modifier = Modifier) {
+fun SettingsScreen(
+    container: AppContainer, modifier: Modifier = Modifier,
+    onOpenThemes: () -> Unit = {}, onOpenTerms: () -> Unit = {},
+) {
     val appContext = LocalContext.current.applicationContext
     val vm: SettingsViewModel = viewModel(factory = AppVmFactory(container) { SettingsViewModel(it, appContext) })
     val ui by vm.state.collectAsStateWithLifecycle()
@@ -87,7 +90,9 @@ fun SettingsScreen(container: AppContainer, modifier: Modifier = Modifier) {
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        AppearanceSection()
+        // Themes moved to the Profile screen (18 Nov); this keeps a way to find them from here.
+        SectionHeader("Appearance")
+        TextButton(onClick = onOpenThemes) { Text("Choose a theme (on your Profile screen)") }
         DensitySection()
         SectionHeader("Advanced: API keys")
         Text(
@@ -187,6 +192,8 @@ fun SettingsScreen(container: AppContainer, modifier: Modifier = Modifier) {
         }
 
         SectionHeader("About")
+        Text("Match Analyst", style = MaterialTheme.typography.titleSmall)
+        TextButton(onClick = onOpenTerms) { Text("Terms and age confirmation") }
         TextButton(onClick = { OnboardingStore.reset(appContext) }) { Text("Show the intro again") }
         Text(
             "Tool for a virtual-money tournament with friends. Probabilities are estimates from public " +

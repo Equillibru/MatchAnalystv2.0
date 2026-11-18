@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -187,7 +188,8 @@ private fun CorrectableRow(b: CorrectableBet, onVoid: () -> Unit) {
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.rk.betanalyst.ui.profile.AvatarView(b.avatarId, com.rk.betanalyst.v2.AvatarCatalog.initials(b.name, null), 28.dp)
             Text(b.name ?: "Member", color = c.text, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (b.status == "won") "Won" else "Lost", color = c.text, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         }

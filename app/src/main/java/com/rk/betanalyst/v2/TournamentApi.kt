@@ -66,6 +66,59 @@ object TermsLogic {
         }
     } catch (e: Exception) { null }
 
+    /** What the server holds about this account's acceptance, plus the server's current version. */
+    data class Record(
+        val needed: Boolean, val ageConfirmedAt: String?, val acceptedAt: String?, val acceptedVersion: String?, val serverVersion: String,
+    )
+
+    /** Like [parseNeeded] but keeps the details so the app can show "Accepted on <date>" and a diagnostic line. Null when unreadable. */
+    fun evaluate(profileSettingsBody: String, appConfigBody: String): Record? = try {
+        val ps = json.parseToJsonElement(profileSettingsBody).jsonArray.firstOrNull()?.jsonObject
+        val cfg = json.parseToJsonElement(appConfigBody).jsonArray.firstOrNull()?.jsonObject
+        val current = (cfg?.get("terms_version") as? JsonPrimitive)?.contentOrNull
+        if (ps == null || current == null) null else {
+            val age = (ps["age_confirmed_at"] as? JsonPrimitive)?.contentOrNull
+            val at = (ps["terms_accepted_at"] as? JsonPrimitive)?.contentOrNull
+            val ver = (ps["terms_version"] as? JsonPrimitive)?.contentOrNull
+            Record(needed(age, at, ver, current), age, at, ver, current)
+        }
+    } catch (e: Exception) { null }
+
+    /** Why [evaluate] returned null, in words a person can read out. */
+    fun unreadableReason(profileSettingsBody: String, appConfigBody: String): String = try {
+        val ps = json.parseToJsonElement(profileSettingsBody).jsonArray.firstOrNull()
+        val cfg = json.parseToJsonElement(appConfigBody).jsonArray.firstOrNull()
+        when {
+            ps == null -> "the server returned no settings row for this account"
+            cfg == null -> "the server returned no app settings row"
+            else -> "the server answer had no terms version"
+        }
+    } catch (e: Exception) { "the server answer could not be read" }
+
+    /** One plain line for the Terms screen's small print: what the phone read and decided. No codes, no JSON. */
+    fun diagnostic(r: Record): String =
+        if (!r.needed) "Terms check: accepted ${dateOf(r.acceptedAt) ?: "(date unknown)"}, version ${r.acceptedVersion}, server version ${r.serverVersion}."
+        else "Terms check: not accepted (age ${if (r.ageConfirmedAt.isNullOrBlank()) "not confirmed" else "confirmed"}, " +
+            "terms ${if (r.acceptedAt.isNullOrBlank()) "not accepted" else "accepted"}, accepted version ${r.acceptedVersion ?: "none"}, server version ${r.serverVersion})."
+
+    fun unreadableDiagnostic(reason: String): String = "Terms check could not finish: $reason."
+
+    /** "17 Nov 2026" from an ISO timestamp, or null if it cannot be read. */
+    fun dateOf(iso: String?): String? = try {
+        if (iso.isNullOrBlank()) null
+        else java.time.OffsetDateTime.parse(iso).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH))
+    } catch (e: Exception) { null }
+
+    /** The line shown on the Terms screen reached from the profile menu. */
+    fun statusLine(acceptedAt: String?, accepted: Boolean): String =
+        if (accepted) "Accepted on ${dateOf(acceptedAt) ?: "an earlier date"}" else "Not accepted yet"
+
+    /** accept_terms returns the stored timestamps; this reads terms_accepted_at from that answer. */
+    fun parseAcceptedAt(body: String): String? = try {
+        val e = json.parseToJsonElement(body)
+        ((if (e is JsonArray) e.firstOrNull() else e) as? JsonObject)?.get("terms_accepted_at")?.let { (it as? JsonPrimitive)?.contentOrNull }
+    } catch (e: Exception) { null }
+
     fun serverVersion(appConfigBody: String): String? = try {
         (json.parseToJsonElement(appConfigBody).jsonArray.firstOrNull()?.jsonObject?.get("terms_version") as? JsonPrimitive)?.contentOrNull
     } catch (e: Exception) { null }
@@ -346,7 +399,7 @@ object InviteApi {
 
     /** Text placed in the Android share sheet (COPY C13). */
     fun shareText(tournamentName: String, invite: Invite): String =
-        "Join my Bet Analyst tournament \"$tournamentName\". Code: ${invite.code}. ${invite.link}\nVirtual money only, adults only."
+        "Join my Match Analyst tournament \"$tournamentName\". Code: ${invite.code}. ${invite.link}\nVirtual money only, adults only."
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -432,7 +485,7 @@ object TournamentSentences {
 /** One row of get_visible_bets that the creator may correct: won or lost, shown in full. */
 data class CorrectableBet(
     val betId: String, val userId: String, val status: String, val stake: Double, val odds: Double?, val payout: Double?,
-    val name: String? = null, val legs: List<ServerBetLeg> = emptyList(),
+    val name: String? = null, val legs: List<ServerBetLeg> = emptyList(), val avatarId: Int? = null,
 ) {
     /** How the member's balance moves if the bet is voided: stake back, payout taken back. */
     val balanceChange: Double get() = stake - (payout ?: 0.0)
@@ -479,6 +532,15 @@ object CorrectionApi {
         json.parseToJsonElement(body).jsonArray.mapNotNull {
             val o = it as? JsonObject ?: return@mapNotNull null
             (str(o["id"]) ?: return@mapNotNull null) to (str(o["display_name"]) ?: return@mapNotNull null)
+        }.toMap()
+    } catch (e: Exception) { emptyMap() }
+
+    /** profiles rows: id to preset avatar id (only valid 1..64 ids; others are left out so the app draws the default). */
+    fun parseAvatars(body: String): Map<String, Int> = try {
+        json.parseToJsonElement(body).jsonArray.mapNotNull {
+            val o = it as? JsonObject ?: return@mapNotNull null
+            val a = (o["avatar_id"] as? JsonPrimitive)?.intOrNull?.takeIf { n -> AvatarCatalog.isValid(n) } ?: return@mapNotNull null
+            (str(o["id"]) ?: return@mapNotNull null) to a
         }.toMap()
     } catch (e: Exception) { emptyMap() }
 

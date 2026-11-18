@@ -65,7 +65,7 @@ object Notifications {
     }
 
     fun showResults(context: Context, text: String) {
-        showResults(context, "Bet Analyst", text, null)
+        showResults(context, "Match Analyst", text, null)
     }
 
     fun showResults(context: Context, title: String, text: String, suggestionId: Long?) {

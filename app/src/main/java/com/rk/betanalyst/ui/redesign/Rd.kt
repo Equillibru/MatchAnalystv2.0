@@ -16,6 +16,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.rk.betanalyst.ui.theme.AppThemes
 import com.rk.betanalyst.ui.theme.ThemeSpec
@@ -110,16 +112,25 @@ fun ScreenHeader(title: String, subtitle: String?, modifier: Modifier = Modifier
     }
 }
 
-/** The account circle: initials, 44dp touch target. */
+/**
+ * The account circle in the title row: the chosen preset avatar when signed in (preset 1, the default, shows initials),
+ * otherwise the initials passed in. 44dp touch target. Opens the profile screen.
+ */
 @Composable
 fun AvatarButton(initials: String, onClick: () -> Unit) {
-    val c = rd()
+    val p by com.rk.betanalyst.v2.ProfileStore.state.collectAsState()
     Box(
-        Modifier.size(44.dp).clip(CircleShape).background(c.badges[0])
-            .semantics { contentDescription = "Your account"; role = androidx.compose.ui.semantics.Role.Button }
+        Modifier.size(44.dp).clip(CircleShape)
+            .semantics { contentDescription = "Your profile, themes and settings"; role = androidx.compose.ui.semantics.Role.Button }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(initials, color = c.onBadge, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+    ) {
+        com.rk.betanalyst.ui.profile.AvatarView(
+            if (p.signedIn) p.avatarId else com.rk.betanalyst.v2.AvatarCatalog.DEFAULT_ID,
+            if (p.signedIn && p.displayName != null) p.initials else initials,
+            44.dp,
+        )
+    }
 }
 
 /** Three shares of ONE bar: home full, draw 55%, away 30% opacity (mockup). Weights are the probabilities. */

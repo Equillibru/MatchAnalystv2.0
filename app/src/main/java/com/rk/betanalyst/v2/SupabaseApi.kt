@@ -263,6 +263,17 @@ class SupabaseApi(private val store: SessionStore) {
         return r
     }
 
+    /** Updates the caller's own profiles row (display_name, avatar_id: the only columns granted). Returns the raw answer; the row is echoed back. */
+    suspend fun patchProfile(userId: String, jsonBody: String): RawResponse {
+        val url = base("/rest/v1/profiles").newBuilder().addQueryParameter("id", "eq.$userId").build()
+        return authedRaw { token ->
+            Request.Builder().url(url)
+                .header("apikey", V2Config.SUPABASE_PUBLISHABLE_KEY).header("Authorization", "Bearer $token")
+                .header("Prefer", "return=representation")
+                .patch(jsonBody.toRequestBody(jsonType)).build()
+        }
+    }
+
     /** A table read under row-level security. [params] are PostgREST query parameters. */
     suspend fun read(table: String, params: List<Pair<String, String>>): String {
         val b = base("/rest/v1/$table").newBuilder()

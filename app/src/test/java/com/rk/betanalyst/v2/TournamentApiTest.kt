@@ -22,6 +22,50 @@ private fun form(f: TournamentForm.() -> TournamentForm = { this }) =
 private fun err(code: String, details: String? = null) = BetError(code, details?.let { Json.parseToJsonElement(it).jsonObject })
 
 class TermsGateTest {
+    private val cfg1 = """[{"terms_version":"1"}]"""
+    private val acceptedRow = """[{"age_confirmed_at":"2026-11-17T10:00:00.123456+00:00","terms_accepted_at":"2026-11-17T10:00:00.123456+00:00","terms_version":"1"}]"""
+
+    @Test fun evaluateKeepsTheDetailsForTheAcceptedOnLine() {
+        val r = TermsLogic.evaluate(acceptedRow, cfg1)!!
+        assertFalse(r.needed); assertEquals("1", r.acceptedVersion); assertEquals("1", r.serverVersion)
+        assertEquals("17 Nov 2026", TermsLogic.dateOf(r.acceptedAt))
+        assertEquals("Accepted on 17 Nov 2026", TermsLogic.statusLine(r.acceptedAt, true))
+        assertEquals("Not accepted yet", TermsLogic.statusLine(null, false))
+        assertEquals("Accepted on an earlier date", TermsLogic.statusLine("garbage", true))
+        assertNull(TermsLogic.dateOf(null)); assertNull(TermsLogic.dateOf("garbage"))
+    }
+
+    @Test fun evaluateSaysNeededForAnOlderVersionAndTheDiagnosticNamesWhy() {
+        val old = """[{"age_confirmed_at":"2026-11-16T10:00:00+00:00","terms_accepted_at":"2026-11-16T10:00:00+00:00","terms_version":"0"}]"""
+        val r = TermsLogic.evaluate(old, cfg1)!!
+        assertTrue(r.needed)
+        val d = TermsLogic.diagnostic(r)
+        assertTrue(d, d.contains("not accepted") && d.contains("accepted version 0") && d.contains("server version 1"))
+        assertTrue(TermsLogic.diagnostic(TermsLogic.evaluate(acceptedRow, cfg1)!!).contains("accepted 17 Nov 2026"))
+        val none = TermsLogic.evaluate("""[{"age_confirmed_at":null,"terms_accepted_at":null,"terms_version":null}]""", cfg1)!!
+        assertTrue(TermsLogic.diagnostic(none).contains("age not confirmed") && TermsLogic.diagnostic(none).contains("accepted version none"))
+    }
+
+    @Test fun anUnreadableAnswerIsNullWithAReasonInsteadOfSilentlyPassing() {
+        // These three used to leave the gate quiet. The caller now shows the terms screen with the reason.
+        assertNull(TermsLogic.evaluate("[]", cfg1)); assertEquals("the server returned no settings row for this account", TermsLogic.unreadableReason("[]", cfg1))
+        assertNull(TermsLogic.evaluate(acceptedRow, "[]")); assertEquals("the server returned no app settings row", TermsLogic.unreadableReason(acceptedRow, "[]"))
+        assertNull(TermsLogic.evaluate("not json", cfg1)); assertEquals("the server answer could not be read", TermsLogic.unreadableReason("not json", cfg1))
+        assertNull(TermsLogic.evaluate(acceptedRow, """[{"other":1}]"""))
+        assertTrue(TermsLogic.unreadableDiagnostic("x").startsWith("Terms check could not finish"))
+    }
+
+    @Test fun acceptAnswerCarriesTheTimestamp() {
+        assertEquals("2026-11-18T09:00:00+00:00", TermsLogic.parseAcceptedAt("""{"age_confirmed_at":"a","terms_accepted_at":"2026-11-18T09:00:00+00:00","terms_version":"1"}"""))
+        assertNull(TermsLogic.parseAcceptedAt("nope")); assertNull(TermsLogic.parseAcceptedAt("""{"terms_accepted_at":null}"""))
+    }
+
+    @Test fun theAppNameIsMatchAnalystInTheTermsAndShareText() {
+        assertTrue(TermsText.STATEMENT.startsWith("Match Analyst"))
+        assertTrue(TermsText.UNDER_18.startsWith("Match Analyst"))
+        assertEquals("Terms and age confirmation", TermsText.MENU_TITLE)
+    }
+
     @Test fun neededWhenAnythingIsMissingOrOld() {
         assertTrue(TermsLogic.needed(null, null, null, "1"))
         assertTrue(TermsLogic.needed("2026-11-17T10:00:00Z", null, "1", "1"))
@@ -231,7 +275,7 @@ class InviteTest {
     @Test fun shareTextFollowsCopyC13() {
         val i = InviteApi.parseInvite(inv)!!
         assertEquals(
-            "Join my Bet Analyst tournament \"Winter Cup\". Code: K7QW3MPA. betanalyst://join/K7QW3MPA\nVirtual money only, adults only.",
+            "Join my Match Analyst tournament \"Winter Cup\". Code: K7QW3MPA. betanalyst://join/K7QW3MPA\nVirtual money only, adults only.",
             InviteApi.shareText("Winter Cup", i),
         )
     }
@@ -363,6 +407,8 @@ class TournamentCopyTest {
             "TOURNAMENT_FULL", "RATE_LIMITED", "NOT_CREATOR", "NOT_CORRECTABLE", "TOURNAMENT_CLOSED", "TERMS_REQUIRED", "NOT_SIGNED_IN", "NOT_FOUND", "TOO_MANY_INVITES", "X")
         return buildList {
             add(TermsText.HEADING); add(TermsText.STATEMENT); add(TermsText.AGE); add(TermsText.TERMS); add(TermsText.UNDER_18); add(TermsText.OUTDATED); addAll(TermsText.POINTS)
+            add(TermsText.MENU_TITLE); add(TermsText.MENU_HINT); add(TermsText.SHORT_POINTS_HEADING); add(TermsText.SIGN_IN_TO_ACCEPT); add(TermsText.CHECK_FAILED)
+            add(TermsLogic.statusLine("2026-11-17T10:00:00+00:00", true)); add(TermsLogic.statusLine(null, false))
             add(CreateTournamentText.RULES_NOTE); add(CreateTournamentText.NO_RULE); add(CreateTournamentText.MIN_SHARE); add(CreateTournamentText.PRIZE_HELP); add(CreateTournamentText.VIRTUAL)
             add(InviteText.HELP); add(InviteText.NO_CODE_CREATOR); add(InviteText.NO_CODE_MEMBER); add(InviteText.VOID_TITLE); add(InviteText.REASON_LABEL)
             add(InviteText.REASON_HELP); add(InviteText.NONE_TO_CORRECT); add(InviteText.CREATOR_MARK)

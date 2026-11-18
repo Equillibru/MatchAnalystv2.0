@@ -64,6 +64,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import kotlinx.coroutines.flow.catch
@@ -101,6 +103,7 @@ object Routes {
     const val JOIN = "tournament/join"
     fun serverMatch(id: Long) = "smatch/$id"
     const val PROFILE = "profile"
+    const val TERMS = "terms"
     fun detail(id: Long) = "suggestion/$id"
     /** Fixture ids contain ':' (e.g. "fd:123"), so they are URL-encoded; navigation decodes the argument. */
     fun match(suggestionId: Long, fixtureId: String) = "match/$suggestionId/${Uri.encode(fixtureId)}"
@@ -127,7 +130,8 @@ private fun titleFor(route: String?): String = when (route) {
     Routes.STATS -> "Stats"
     Routes.SETTINGS -> "Settings"
     Routes.ACCOUNT -> "Account"
-    else -> "Bet Analyst"
+    Routes.TERMS -> "Terms"
+    else -> "Match Analyst"
 }
 
 private fun NavHostController.goTab(route: String) {
@@ -218,9 +222,14 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
                 },
                 actions = {
                     // S4: one profile button; Account and Settings are entries on the screen it opens.
-                    if (route != Routes.PROFILE && route != Routes.ACCOUNT && route != Routes.SETTINGS) {
+                    if (route != Routes.PROFILE && route != Routes.ACCOUNT && route != Routes.SETTINGS && route != Routes.TERMS) {
                         IconButton(onClick = { nav.navigate(Routes.PROFILE) { launchSingleTop = true } }) {
-                            Icon(Icons.Filled.AccountCircle, contentDescription = "Profile, account and settings")
+                            val pr by com.rk.betanalyst.v2.ProfileStore.state.collectAsStateWithLifecycle()
+                            com.rk.betanalyst.ui.profile.AvatarView(
+                                if (pr.signedIn) pr.avatarId else com.rk.betanalyst.v2.AvatarCatalog.DEFAULT_ID,
+                                if (pr.signedIn) pr.initials else "?", 32.dp,
+                                Modifier.semantics { contentDescription = "Your profile, themes and settings" },
+                            )
                         }
                     }
                 },
@@ -344,10 +353,14 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
                 )
             }
             composable(Routes.PROFILE) {
-                ProfileScreen(
+                com.rk.betanalyst.ui.profile.ProfileScreen(
                     onAccount = { nav.navigate(Routes.ACCOUNT) { launchSingleTop = true } },
+                    onTerms = { nav.navigate(Routes.TERMS) { launchSingleTop = true } },
                     onSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } },
                 )
+            }
+            composable(Routes.TERMS) {
+                com.rk.betanalyst.ui.redesign.TermsInfoScreen(onClose = null)
             }
             composable(
                 Routes.SERVER_MATCH,
@@ -369,7 +382,11 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
                 com.rk.betanalyst.v2.AccountScreen()
             }
             composable(Routes.SETTINGS) {
-                SettingsScreen(container)
+                SettingsScreen(
+                    container,
+                    onOpenThemes = { nav.navigate(Routes.PROFILE) { launchSingleTop = true } },
+                    onOpenTerms = { nav.navigate(Routes.TERMS) { launchSingleTop = true } },
+                )
             }
         }
     }
@@ -396,7 +413,10 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
     }
 
     // A1: the terms screen covers everything until age and the current terms are confirmed on the server.
-    LaunchedEffect(Unit) { com.rk.betanalyst.v2.TermsGate.refresh(context) }
+    LaunchedEffect(Unit) {
+        com.rk.betanalyst.v2.TermsGate.refresh(context)
+        com.rk.betanalyst.v2.ProfileStore.refresh(context)
+    }
     val terms by com.rk.betanalyst.v2.TermsGate.state.collectAsStateWithLifecycle()
     if (terms.status == com.rk.betanalyst.v2.TermsGate.Status.Needed) {
         com.rk.betanalyst.ui.redesign.TermsScreen()
@@ -461,24 +481,5 @@ private fun TitleWithSwitcher(
                 )
             }
         }
-    }
-}
-
-/** S4: the one screen behind the profile button, with Account and Settings as plain list entries. */
-@Composable
-private fun ProfileScreen(onAccount: () -> Unit, onSettings: () -> Unit) {
-    Column(Modifier.padding(vertical = 8.dp)) {
-        androidx.compose.material3.ListItem(
-            headlineContent = { Text("Account") },
-            supportingContent = { Text("Sign in with Google, your profile and the shared forecasts") },
-            leadingContent = { Icon(Icons.Filled.AccountCircle, contentDescription = null) },
-            modifier = Modifier.clickable(onClick = onAccount),
-        )
-        androidx.compose.material3.ListItem(
-            headlineContent = { Text("Settings") },
-            supportingContent = { Text("Keys, notifications and preferences") },
-            leadingContent = { Icon(Icons.Filled.Settings, contentDescription = null) },
-            modifier = Modifier.clickable(onClick = onSettings),
-        )
     }
 }

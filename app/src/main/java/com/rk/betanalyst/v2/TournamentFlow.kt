@@ -46,32 +46,66 @@ private suspend fun callRpc(context: Context, name: String, body: String): Raw {
 /**
  * Terms and age gate (A1, FLOWS 2.4). After sign-in the account must have confirmed age and accepted the current terms.
  * The screen is shown whenever the server record is missing or older than the server's version, and also when any call
- * answers TERMS_REQUIRED. If the server cannot be reached the gate stays quiet: the server enforces it anyway.
+ * answers TERMS_REQUIRED.
+ *
+ * What the gate does when it cannot decide (finding of 18 Nov, docs/v2/mobile/TERMS_FINDING.md):
+ *  - the phone is offline or the request timed out: the gate stays quiet (the server enforces it anyway) and says why in [State.diagnostic];
+ *  - the server answered but the answer is an error, or the settings row is missing, or the answer cannot be read: this used to be
+ *    swallowed and the gate stayed quiet. Now the terms screen is shown with a plain line, because the person could not otherwise
+ *    find out. Accepting calls accept_terms, which reports the real problem if there is one.
  */
 object TermsGate {
     enum class Status { Unknown, Ok, Needed }
-    data class State(val status: Status = Status.Unknown, val busy: Boolean = false, val message: String? = null, val outdated: Boolean = false)
+    data class State(
+        val status: Status = Status.Unknown, val busy: Boolean = false, val message: String? = null, val outdated: Boolean = false,
+        /** terms_accepted_at as the server stored it, when the account has accepted the current version. */
+        val acceptedAt: String? = null,
+        /** True when the server says this account has accepted the current version. */
+        val accepted: Boolean = false,
+        /** The check could not be completed although the server answered. */
+        val unreadable: Boolean = false,
+        /** One plain line saying what the last check read; shown in small print on the Terms screen. */
+        val diagnostic: String? = null,
+    )
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
 
-    fun markNeeded() { _state.value = _state.value.copy(status = Status.Needed) }
+    fun markNeeded() { _state.value = _state.value.copy(status = Status.Needed, accepted = false) }
     fun reset() { _state.value = State() }
     fun clearMessage() { _state.value = _state.value.copy(message = null) }
 
     suspend fun refresh(context: Context) {
         val store = SessionStore(context)
         val session = store.load()
-        if (session == null) { _state.value = State(Status.Ok); return }
+        if (session == null) { _state.value = State(Status.Ok, diagnostic = "Terms check: not signed in."); return }
         try {
             val api = SupabaseApi(store)
             val ps = api.read("profile_settings", listOf("select" to "age_confirmed_at,terms_accepted_at,terms_version", "user_id" to "eq.${session.userId}"))
             val cfg = api.read("app_config", listOf("select" to "terms_version"))
-            val needed = TermsLogic.parseNeeded(ps, cfg) ?: return // a row is missing: leave the state as it is
-            _state.value = if (needed) _state.value.copy(status = Status.Needed, outdated = TermsLogic.outdated(TermsLogic.serverVersion(cfg)))
-            else State(Status.Ok)
+            val rec = TermsLogic.evaluate(ps, cfg)
+            if (rec == null) {
+                val why = TermsLogic.unreadableReason(ps, cfg)
+                _state.value = State(Status.Needed, unreadable = true, message = TermsText.CHECK_FAILED, diagnostic = TermsLogic.unreadableDiagnostic(why))
+                return
+            }
+            _state.value = if (rec.needed) _state.value.copy(
+                status = Status.Needed, outdated = TermsLogic.outdated(rec.serverVersion), accepted = false, acceptedAt = rec.acceptedAt,
+                unreadable = false, diagnostic = TermsLogic.diagnostic(rec),
+            ) else State(Status.Ok, accepted = true, acceptedAt = rec.acceptedAt, diagnostic = TermsLogic.diagnostic(rec))
+        } catch (e: SupabaseException) {
+            if (e.code == 401) {
+                _state.value = _state.value.copy(diagnostic = TermsLogic.unreadableDiagnostic("your sign-in has expired; sign in again"))
+            } else {
+                // The server is reachable and refused or failed the read. Do not hide that.
+                _state.value = State(Status.Needed, unreadable = true, message = TermsText.CHECK_FAILED,
+                    diagnostic = TermsLogic.unreadableDiagnostic("the server answered ${e.code}"))
+            }
+        } catch (e: IOException) {
+            // Offline or timed out: do not block the app. place_bet, join and create answer TERMS_REQUIRED if it matters.
+            _state.value = _state.value.copy(diagnostic = TermsLogic.unreadableDiagnostic("the phone could not reach the server"))
         } catch (e: Exception) {
-            // Offline or unreadable: do not block the app. place_bet, join and create answer TERMS_REQUIRED if it matters.
+            _state.value = _state.value.copy(diagnostic = TermsLogic.unreadableDiagnostic("unexpected problem reading the answer"))
         }
     }
 
@@ -80,7 +114,11 @@ object TermsGate {
         if (_state.value.busy) return
         _state.value = _state.value.copy(busy = true, message = null)
         when (val r = callRpc(context, "accept_terms", TermsLogic.acceptBody(V2Config.TERMS_VERSION))) {
-            is Raw.Body -> _state.value = State(Status.Ok)
+            is Raw.Body -> {
+                val at = TermsLogic.parseAcceptedAt(r.text)
+                _state.value = State(Status.Ok, accepted = true, acceptedAt = at,
+                    diagnostic = "Terms check: accepted ${TermsLogic.dateOf(at) ?: "just now"}, version ${V2Config.TERMS_VERSION}.")
+            }
             is Raw.Fail -> _state.value = _state.value.copy(
                 busy = false,
                 outdated = _state.value.outdated || r.error?.code == "TERMS_VERSION_MISMATCH",
@@ -236,9 +274,11 @@ object TournamentFlow {
         if (bets.isEmpty()) { setCorrect(tid) { CorrectState(bets = emptyList()) }; return }
         val store = SessionStore(context)
         val api = SupabaseApi(store)
-        val names = try {
-            CorrectionApi.parseNames(api.read("profiles", listOf("select" to "id,display_name", "id" to "in.(${bets.map { it.userId }.distinct().joinToString(",")})")))
-        } catch (e: Exception) { emptyMap() }
+        val profilesBody = try {
+            api.read("profiles", listOf("select" to "id,display_name,avatar_id", "id" to "in.(${bets.map { it.userId }.distinct().joinToString(",")})"))
+        } catch (e: Exception) { "[]" }
+        val names = CorrectionApi.parseNames(profilesBody)
+        val avatars = CorrectionApi.parseAvatars(profilesBody)
         val legsBody = try {
             api.read("bet_legs", listOf(
                 "select" to "bet_id,leg_no,fixture_label,kickoff_at_placement,market,selection,line,odds_at_placement,result",
@@ -247,7 +287,7 @@ object TournamentFlow {
         } catch (e: Exception) { "[]" }
         val legs = legsByBet(legsBody)
         setCorrect(tid) {
-            CorrectState(bets = bets.map { b -> b.copy(name = names[b.userId], legs = legs[b.betId] ?: emptyList()) })
+            CorrectState(bets = bets.map { b -> b.copy(name = names[b.userId], avatarId = avatars[b.userId], legs = legs[b.betId] ?: emptyList()) })
         }
     }
 

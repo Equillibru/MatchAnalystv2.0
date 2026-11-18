@@ -5,12 +5,18 @@ package com.rk.betanalyst.v2
 /** Plain-language wording of the terms screen (COPY C2 and C28). Pure, so the banned-word test can read it. */
 object TermsText {
     const val HEADING = "Adults only"
-    const val STATEMENT = "Bet Analyst is a simulation. Every balance, stake, payout and prize in it is virtual. Nothing here can be bought, " +
+    const val STATEMENT = "Match Analyst is a simulation. Every balance, stake, payout and prize in it is virtual. Nothing here can be bought, " +
         "cashed out or exchanged for money or anything of value. The app does not place bets with any bookmaker and does not link to one. " +
         "Probabilities are estimates and are often wrong."
     const val AGE = "I am 18 or older."
     const val TERMS = "I accept the terms below."
-    const val UNDER_18 = "Bet Analyst is for adults. If you are under 18, please sign out."
+    const val UNDER_18 = "Match Analyst is for adults. If you are under 18, please sign out."
+    // Terms and age confirmation, reachable any time (profile menu, sign-in screens). Statement and points stay as approved in C28.
+    const val MENU_TITLE = "Terms and age confirmation"
+    const val MENU_HINT = "Read the terms and see whether you have accepted them"
+    const val SHORT_POINTS_HEADING = "The terms in short"
+    const val SIGN_IN_TO_ACCEPT = "Sign in to accept the terms. You can read them without signing in."
+    const val CHECK_FAILED = "We could not check whether you have accepted the terms. Read and accept below; this only records it again."
     const val OUTDATED = "The terms have changed since this version of the app was made. Update the app to continue."
     val POINTS = listOf(
         "Your name and avatar are shown to the people in your tournaments.",

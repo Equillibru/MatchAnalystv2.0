@@ -124,7 +124,7 @@ fun OnboardingOverlay(doneSteps: Set<OnboardingTarget>, onFinish: (OnboardingTar
             modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Bet Analyst", style = MaterialTheme.typography.titleLarge, color = cs.primary, modifier = Modifier.weight(1f))
+                Text("Match Analyst", style = MaterialTheme.typography.titleLarge, color = cs.primary, modifier = Modifier.weight(1f))
                 TextButton(onClick = { onFinish(null) }) { Text("Skip") }
             }
             Spacer(Modifier.height(24.dp))
