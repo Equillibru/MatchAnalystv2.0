@@ -63,11 +63,11 @@ class SupabaseStore:
 
 
 # ---------------------------------------------------------------------------------------------
-# Python re-implementation of private.grid_valid / private.grid_markets (0001_init.sql lines 225-280)
+# Python re-implementation of private.grid_valid / private.grid_markets (0001_init.sql; tail limit 0.02 since 0005)
 # ---------------------------------------------------------------------------------------------
 def sql_grid_valid(g):
     try:
-        if g["max_goals"] != 10 or abs(g["unit"] - 1e-9) > 1e-18 or not (0 <= g["tail_mass"] <= 0.005):
+        if g["max_goals"] != 10 or abs(g["unit"] - 1e-9) > 1e-18 or not (0 <= g["tail_mass"] <= 0.02):
             return False
         n = g["n"]
         if len(n) != 11 or any(len(r) != 11 for r in n):
@@ -97,7 +97,7 @@ def sql_close(expected, got, tol):
 
 
 class MemoryStore:
-    UNIQUE = {"fixtures": [("football_data_id",), ("odds_api_id",)], "teams": [("football_data_id",)],
+    UNIQUE = {"fixtures": [("football_data_id",), ("odds_api_id",), ("api_football_id",)], "teams": [("football_data_id",), ("api_football_id",)],
               "model_params": [("version",)],
               "forecasts": [("fixture_id", "kind", "odds_snapshot_id", "model_version", "params_version")]}
 

@@ -1,8 +1,11 @@
 """Club badges and national flags: read-only audit and a refresh that fills teams.image_url without spending Odds credits.
 The app (BadgeUrls.kt) loads only https images from crests.football-data.org with a png/svg/jpg/jpeg/webp path, URL <= 300 chars.
-The job accepts one more host (upload.wikimedia.org, see jobs.safe_crest); a URL on that host is stored but the app shows initials.
+The job accepts more hosts (upload.wikimedia.org, media.api-sports.io, see jobs.safe_crest); a URL on those hosts is stored but the app shows
+initials until the app's BadgeUrls.ALLOWED_HOSTS lists the host. When Mobile ships that, add the host to APP_HOSTS below (one line) and
+refresh_apif(overwrite=True) can move every team to the API-Football image.
 Provider calls here go to football-data.org only (free plan, paced). The audit also does one HEAD or GET per crest host."""
 import collections
+import datetime as dt
 import json
 import os
 import sys
@@ -17,7 +20,7 @@ from normalize import normalize  # noqa: E402
 APP_HOSTS = ("crests.football-data.org",)
 APP_EXT = ("png", "svg", "jpg", "jpeg", "webp")
 APP_MAX_LEN = 300
-PROBE_HOSTS = ("crests.football-data.org", "upload.wikimedia.org")     # the only hosts the audit may contact
+PROBE_HOSTS = ("crests.football-data.org", "upload.wikimedia.org", "media.api-sports.io")     # the only hosts the audit may contact
 EXTRA_NATIONAL_CODES = ("WC", "EC")      # football-data.org national-team competitions on the free plan (may answer 403)
 UA = "BetAnalystCrestAudit/1.0"
 
@@ -259,3 +262,62 @@ def refresh(ctx, plan_only=False):
     for t in left[:40]:
         log("  no source: id=%s fd=%s %s (%s)" % (t["id"], t.get("football_data_id"), t["name"], "national" if t.get("is_national") else "club"))
     return dict(counts, left=len(left))
+
+
+# ------------------------------------------------------------------------------------------------ refresh from API-Football (writes teams.image_url only)
+def refresh_apif(ctx, plan_only=False, overwrite=False):
+    """Logos from the API-Football fixtures payload (teams.home/away.logo; one /fixtures request per league, window -14 d .. +21 d) for teams
+    already bound to API-Football (teams.api_football_id; run apif-ingest fixtures first). Writes only teams.image_url, only a URL that passes
+    jobs.safe_crest, and never swaps a URL the app can load for one it cannot: a team gets the API-Football logo when it has no image, an unsafe
+    one, or one the app rejects while the new one is loadable; with overwrite=True also when the stored one is on another host and the new one is
+    loadable by the app (APP_HOSTS), which is the switch after Mobile adds the host. -> counts dict."""
+    from . import apifjobs, apifootball, jobs
+    log, store = ctx.log, ctx.store
+    teams = {t["api_football_id"]: t for t in store.select("teams", {"select": "id,name,api_football_id,image_url,is_national", "limit": "5000"})
+             if t.get("api_football_id") is not None}
+    counts = collections.Counter()
+    now = ctx.now()
+    d_from, d_to = (now - dt.timedelta(days=14)).strftime("%Y-%m-%d"), (now + dt.timedelta(days=21)).strftime("%Y-%m-%d")
+    log("apif crest refresh: %d teams carry an api_football_id%s%s" % (len(teams), " [plan only]" if plan_only else "", " [overwrite]" if overwrite else ""))
+    for c in store.select("competitions", {}):
+        lid = apifjobs.league_of(c)
+        if lid is None:
+            continue
+        try:
+            season = ctx.apif.season(lid)
+            items = ctx.apif.fixtures(lid, season, d_from, d_to) if season else []
+            counts["af_calls"] += 1
+        except Exception as e:
+            log("api-football %s: %s" % (c["name"], ctx.apif.scrub(e)))
+            counts["af_errors"] += 1
+            if isinstance(e, apifootball.BudgetGuard):
+                break
+            continue
+        for m in items:
+            for side in ("home", "away"):
+                t = teams.get(m[side]["af_id"])
+                good = jobs.safe_crest(m[side].get("logo"), log)
+                if t is None or not good or t.get("_done"):
+                    continue
+                cur = (t.get("image_url") or "").strip()
+                loadable_new = app_verdict(good) == "ok"
+                why = None
+                if not cur or jobs.safe_crest(cur) is None:
+                    why = "empty_or_unsafe"
+                elif app_verdict(cur) != "ok" and loadable_new:
+                    why = "app_rejected"
+                elif overwrite and loadable_new and host_of(cur) != host_of(good):
+                    why = "overwrite"
+                if why is None:
+                    counts["kept"] += 1
+                    t["_done"] = True
+                    continue
+                if not plan_only:
+                    store.update("teams", {"id": "eq.%s" % t["id"]}, {"image_url": good})
+                    t["image_url"] = good
+                t["_done"] = True
+                counts["set_" + why] += 1
+                counts["set_app_loadable" if loadable_new else "set_app_rejected"] += 1
+                log("  %s team %s (%s): %s%s" % ("would set" if plan_only else "set", t["id"], t["name"], why, "" if loadable_new else " [app will not load this host yet]"))
+    log("apif crest refresh: %s; logo hosts seen: %s" % (dict(counts), dict(collections.Counter(host_of(t["image_url"]) for t in teams.values() if t.get("image_url")))))
+    return dict(counts)
