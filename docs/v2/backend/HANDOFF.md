@@ -1,3 +1,28 @@
+# Backend — handoff (migration 0005, 18 Nov)
+
+Branch `v2/p1-backend-0005` from origin/main `fe3b2ca`. New `0005_api_football.sql` (additive, idempotent; 0001-0004 untouched). API_CONTRACT sections 4.2-4.4 and 4.10 rewritten to match the SQL, new 4.2a.
+**Tables 29 and policies 32 are unchanged** (no table, no policy added); apply.sh needed no edit.
+
+What it does
+- `competitions.api_football_league_id` (integer, unique where not null). 0001 already had `competitions.api_football_id` (the same league id; seeded 39, 61, ...), so the new name is a twin: backfilled both ways and kept equal by trigger `private.sync_competition_af_id` (SECURITY DEFINER, no grant; different values in one write are refused). The Model agent may write either.
+- `teams.api_football_id` and `fixtures.api_football_id` already exist (0001, unique, null allowed = "unique where not null"); fixtures stays bigint. Nothing added.
+- `odds_snapshots`: `source` already exists (not null, check `api_football | the_odds_api | derived`), so no new column and no `odds_api` default (the existing value is `the_odds_api`). `market` row rules unchanged. No unique key beyond `id` exists, so sources cannot collide; added index `(fixture_id, source, bookmaker, fetched_at desc)`. I deliberately did not add a unique key on `prices_hash`: price A, B, A again is legitimate.
+- `list_my_tournaments()` RPC (SECURITY DEFINER, authenticated only): flat tournament object with `member_count` plus `my_role`, `joined_at`, `my_final_rank`, newest first, own tournaments only. Reuses `private.tournament_json` (which already had `member_count`).
+- R2-7: `private.grid_valid` limit 0.02, `guard_forecast` error text updated (body otherwise identical). Widening only. `model_params` v2 = newest row + `max_tail 0.02`, inserted only when a row exists and v2 does not (on an empty table the Model seed inserts v1 afterwards and v2 would lose the "newest" race).
+- R2-9: `competitions.kind` (check league / club_cup / national), backfilled with the `seed.py comp_kind` rule. R2-8 (`ratings_status`) not asked, not done.
+
+Ran (local PostgreSQL 16.15, stub): 0001-0005 concatenated; suites 01-10 all green (86, 73, 34, 58, 62, 57, 51, 93, 22, 51). New `10_api_football.sql` (51 checks) re-runs 0005 itself inside the test (idempotency, kind backfill, v2 insert). `04_model_crs.sql` line 64 changed: the "tail above 0.005 is invalid" check now uses 0.021 (the old limit is the thing that changed).
+`deploy/apply.sh` simulated: DB with 0001-0004 recorded, then the real dir: skips 0001-0004, applies 0005, POST-CHECK PASSED (29 / 32), rerun skips all five.
+Not run: nothing against Supabase; PostgREST behaviour of `setof jsonb` (returns a JSON array) is from knowledge, not tested.
+
+Decisions and notes for others
+- Model: `model/server/store.py:70` and `forecast.py:109` still hard-code 0.005 as the grid limit; switch to `max_tail` from params v2 (0.02) when you want it. The database accepts both. The job reads the newest `model_params`, so after 0005 on a database with v1 the job will pick v2 by itself: its `max_tail` key is read with default 0.005, so behaviour changes only once forecast.py honours it.
+- Decision for the owner: keep both `api_football_id` and `api_football_league_id` on competitions (done, zero risk), or drop one in a later migration once the Model agent has moved (needs the deploy RESET or a drop in 0006).
+- Contract corrections the Mobile agent must know: `create_tournament` returns the flat object (not `{tournament}`); `join_tournament` returns `{tournament_id, already_member, joined_at, balance}`; `correct_bet` repeat has no `new_status`; no `RATE_LIMITED`/`BET_NOT_SETTLED`/`NO_CHANGE`.
+- Left out: API-Football request budget (7,500/day) is not enforced in the database; `api_spend_log` already accepts provider `api_football`. Rate limits, leaving a tournament, feed/share/copy, re-settle: still not built.
+
+---
+
 # Backend — handoff (migrations 0003 and 0004, 17 Nov)
 
 Branch `v2/p1-backend-0003`. `0003_tournaments_terms.sql`: `accept_terms`, `create_tournament`, `create_invite`, `revoke_invite`, `get_invite`,

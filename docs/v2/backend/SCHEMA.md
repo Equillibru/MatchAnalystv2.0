@@ -1,5 +1,11 @@
 # Bet Analyst v2 — database schema explained (draft)
 
+**Changed on 18 Nov, migration 0005** (additive; still 29 tables, 32 policies): `competitions.api_football_league_id` (mirrors `api_football_id` by trigger, unique when set),
+`competitions.kind` (league / club_cup / national, R2-9). `teams.api_football_id` and `fixtures.api_football_id` were already in 0001 (unique, nulls allowed);
+`odds_snapshots.source` was too (`api_football`, `the_odds_api`, `derived`), the `market` composite row rules are unchanged and no unique key spans sources.
+`private.grid_valid` allows `tail_mass` up to 0.02 (R2-7). `model_params` v2 (= newest version + `max_tail 0.02`) is inserted only if a version exists.
+New RPC `list_my_tournaments()`.
+
 **Changed on 17 Nov, round 3**: functions `price_builder`, `place_bet`, `join_tournament`, `settle_fixture`, `settle_bets`,
 `close_tournament`, `close_due_tournaments` (see HANDOFF and API_CONTRACT); `model_params` has no margin key (the margin is
 `app_config.model_margin`); `bet_legs.id` and `ledger_entries.id` are not readable by clients (F-11, column grants). Still 29 tables, 32 policies.

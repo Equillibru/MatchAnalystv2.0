@@ -61,7 +61,7 @@ select t.is('CR-2: over 1.5 and under 1.5 add to 1 and over 4.5 holds the 5-goal
 select t.is('CR-2: lines 0.5 to 4.5 all present', $$select count(*) from jsonb_object_keys(private.grid_markets(t.g1())->'total_goals')$$, '5');
 select t.is('CR-1: sum off by one is invalid', $$select private.grid_valid(t.grid('[[0,0,999999999]]'))::text$$, 'false');
 select t.is('CR-1: negative cell is invalid', $$select private.grid_valid(t.grid('[[0,0,1000000001],[1,1,-1]]'))::text$$, 'false');
-select t.is('CR-1: tail_mass above 0.005 is invalid', $$select private.grid_valid(t.grid('[[0,0,1000000000]]', 0.006))::text$$, 'false');
+select t.is('CR-1: tail_mass above 0.02 is invalid (R2-7: limit raised from 0.005 in 0005)', $$select private.grid_valid(t.grid('[[0,0,1000000000]]', 0.021))::text$$, 'false');
 select t.is('CR-1: 10 rows is invalid', $$select private.grid_valid(jsonb_set(t.g1(), '{n}', (t.g1()->'n') - 10))::text$$, 'false');
 select t.is('CR-1: a fractional cell is invalid', $$select private.grid_valid(jsonb_set(t.g1(), '{n,0,0}', '200000000.5'))::text$$, 'false');
 select t.is('CR-1: max_goals 11 is invalid', $$select private.grid_valid(jsonb_set(t.g1(), '{max_goals}', '11'))::text$$, 'false');

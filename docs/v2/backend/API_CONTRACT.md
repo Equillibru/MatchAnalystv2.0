@@ -1,18 +1,31 @@
 # Bet Analyst v2 — API contract (draft)
 
-Status: draft for review by the Mobile, Model and QA agents. Nothing here is deployed.
+Status: draft for review by the Mobile, Model and QA agents. Migrations 0001 to 0004 are deployed; 0005 is new.
+
+**Changed on 18 Nov, migration 0005** (details in sections 2, 4.2 to 4.4 and 4.10, which now match the SQL)
+
+- New RPC `list_my_tournaments()` (section 4.2a): the caller's tournaments as flat Tournament objects with `member_count`, `my_role`, `joined_at`, `my_final_rank`.
+- New columns, readable by every signed-in user like their tables: `competitions.api_football_league_id` (equal to `api_football_id`), `competitions.kind`
+  (`league` | `club_cup` | `national`). `teams.api_football_id` and `fixtures.api_football_id` already existed. `odds_snapshots.source` already existed and
+  allows `api_football` (primary), `the_odds_api` (fallback) and `derived` (the `market` row).
+- Scoreline grid `tail_mass` limit is 0.02 (was 0.005); every grid valid before is still valid.
+- Corrections to this contract: `create_tournament` returns the flat object plus `replayed` (no `{tournament, server_time}` wrapper); `join_tournament` returns
+  `{tournament_id, already_member, joined_at, balance}`; `correct_bet` returns `{bet_id, correction_id, balance_change, new_status, already_corrected}`;
+  `create_invite` takes `revoke_others`; error codes `NOT_CORRECTABLE` and `TOO_MANY_INVITES` exist; `RATE_LIMITED`, `BET_NOT_SETTLED`, `NO_CHANGE`, `resettle` do not.
+
 
 **Changed on 17 Nov, migrations 0003 and 0004** (RPC signatures, all `POST /rest/v1/rpc/<name>`, signed-in users only; each returns JSON)
 
 | Function | Parameters (JSON keys) | Returns |
 | --- | --- | --- |
 | `accept_terms` | `p_age_confirmed` bool, `p_terms_version` text | `{age_confirmed_at, terms_accepted_at, terms_version, server_time}`; errors `AGE_NOT_CONFIRMED`, `TERMS_VERSION_MISMATCH` |
-| `create_tournament` | `p_client_request_id` uuid, `p_name`, `p_starts_at`, `p_ends_at`, `p_competition_ids` int[], `p_starting_balance`, `p_allowed_markets` text[], optional `p_staking_rule` (`{"type":"none"}` or `{"type":"min_share_until_threshold","min_stake_share":0.5,"stake_threshold":2000}`), `p_odds_cap` (500), `p_prizes` (`[{"final_rank":1,"title":"..."}]`) | the Tournament object (`id, creator_id, name, starts_at, ends_at, status, starting_balance, allowed_markets, competition_ids, staking_rule, odds_cap, prizes, member_count, created_at, closed_at`) plus `replayed`; errors `INVALID_REQUEST` (detail `field`), `TOO_MANY_TOURNAMENTS` |
-| `create_invite` | `p_tournament_id`, optional `p_expires_at`, `p_max_uses` (1-100), `p_revoke_others` (true = "New code") | `{invite: {id, code, link, expires_at, max_uses, use_count, created_at}, server_time}`; errors `NOT_FOUND`, `NOT_CREATOR`, `TOURNAMENT_CLOSED`, `TOURNAMENT_ENDED` |
+| `list_my_tournaments` (0005) | none | array of the flat Tournament object plus `my_role`, `joined_at`, `my_final_rank`; see 4.2a |
+| `create_tournament` | `p_client_request_id` uuid, `p_name`, `p_starts_at`, `p_ends_at`, `p_competition_ids` int[], `p_starting_balance`, `p_allowed_markets` text[], optional `p_staking_rule` (`{"type":"none"}` or `{"type":"min_share_until_threshold","min_stake_share":0.5,"stake_threshold":2000}`), `p_odds_cap` (500), `p_prizes` (`[{"final_rank":1,"title":"..."}]`) | the flat Tournament object (`id, creator_id, name, starts_at, ends_at, status, starting_balance, allowed_markets, competition_ids, staking_rule, odds_cap, prizes, member_count, created_at, closed_at`) plus `replayed`; errors `INVALID_REQUEST` (detail `field`), `TOO_MANY_TOURNAMENTS` |
+| `create_invite` | `p_tournament_id`, optional `p_expires_at`, `p_max_uses` (1-100), `p_revoke_others` (true = "New code") | `{invite: {id, code, link, expires_at, max_uses, use_count, created_at}, server_time}`; errors `NOT_FOUND`, `NOT_CREATOR`, `TOURNAMENT_CLOSED`, `TOURNAMENT_ENDED`, `INVALID_REQUEST`, `TOO_MANY_INVITES` |
 | `revoke_invite` | `p_invite_id` | `{revoked_at}` |
 | `get_invite` | `p_tournament_id` (any member) | `{invite: {...} | null}`, the newest usable code |
 | `preview_invite` | `p_code` | `{tournament_id, already_member, tournament: {name, starts_at, ends_at, status, starting_balance, allowed_markets, competitions: [{id, name}], staking_rule, odds_cap, prizes, member_count}, creator_display_name, creator_avatar_id, server_time}`; wrong, revoked, expired code, deleted creator and a block all give `INVITE_NOT_FOUND` |
-| `correct_bet` | `p_bet_id`, `p_action` (only `void_bet`), `p_reason` (3-280 characters) | `{bet_id, correction_id, balance_change, new_status, already_corrected}`; creator only, tournament open, bet won or lost |
+| `correct_bet` | `p_bet_id`, `p_action` (only `void_bet`), `p_reason` (3-280 characters) | `{bet_id, correction_id, balance_change, new_status, already_corrected}` (a repeat has no `new_status`); creator only, tournament open, bet won or lost, else `NOT_CORRECTABLE` |
 | `join_tournament` (unchanged signature) | `p_code` | now also `TERMS_REQUIRED` when enforced, and a block gives `INVITE_NOT_FOUND` |
 
 - Terms: `app_config.terms_enforced` is **off** by default. When the owner sets it to true (`update public.app_config set terms_enforced = true`),
@@ -235,8 +248,8 @@ The app may `select` from these; row-level security decides the rows. Embedding
 
 | Table or view | What the caller gets | Req. |
 | --- | --- | --- |
-| `competitions`, `teams`, `fixtures` | All rows | M1, M6 |
-| `odds_snapshots` | All rows; `prices`, `bookmaker`, `source`, `fetched_at`, `last_seen_at` | M1, M2 |
+| `competitions`, `teams`, `fixtures` | All rows. `competitions.api_football_league_id` (= `api_football_id`), `competitions.kind`, `teams.api_football_id`, `fixtures.api_football_id` are readable (0005) | M1, M6 |
+| `odds_snapshots` | All rows; `prices`, `bookmaker`, `source` (`api_football` primary, `the_odds_api` fallback, `derived` for the `market` row), `fetched_at`, `last_seen_at` | M1, M2 |
 | `current_forecasts` (view) | Latest forecast per fixture and kind (`model`, `market`, `blend`); never `shadow` | M2, M5 |
 | `match_analyses` | All rows | M3 |
 | `app_config` | The single row of limits | B1, B5, B6 |
@@ -344,69 +357,94 @@ function here. There is no email-link or password sign-in.
 Errors: `400 AGE_NOT_CONFIRMED` (`age_confirmed` is not `true`), `409 TERMS_VERSION_MISMATCH`
 (`details.current_version`). Until this succeeds every other function returns `TERMS_REQUIRED`.
 
-### 4.2 `create_tournament` (T1, T2)
+### 4.2 `create_tournament` (T1, T2) — as implemented in 0003
+
+`POST /rest/v1/rpc/create_tournament`, parameters as in the table at the top of this file.
 
 ```jsonc
-// request
+// request (p_ prefix on the wire: p_client_request_id, p_name, ...)
 { "client_request_id": uuid,
   "name": "Winter Cup",                       // 3–40 characters
-  "starts_at": time, "ends_at": time,         // ends_at > starts_at, ends_at in the future, at most 366 days apart
-  "competition_ids": [3, 7],                  // 1..22, all active
-  "starting_balance": 1000.00,                // > 0, ≤ 1,000,000
-  "allowed_markets": ["match_result", "btts"],// at least one
-  "staking_rule": { "type": "none" },
+  "starts_at": time, "ends_at": time,         // ends_at > starts_at, ends_at in the future, at most 366 days apart; start at most a day in the past
+  "competition_ids": [3, 7],                  // 1..22 distinct, all active
+  "starting_balance": 1000.00,                // > 0, ≤ 1,000,000, 2 decimals
+  "allowed_markets": ["match_result", "btts"],// at least one valid market
+  "staking_rule": { "type": "none" },         // default
   //             or { "type": "min_share_until_threshold", "min_stake_share": 0.5, "stake_threshold": 2000.00 }
   //             meaning: while balance < stake_threshold, each stake must be ≥ min_stake_share × balance
-  "odds_cap": 500,                            // > 1, ≤ 10000; default 500 when omitted (B6)
+  "odds_cap": 500,                            // > 1, ≤ 10000; default 500 (B6)
   "prizes": [ { "final_rank": 1, "title": "Golden Boot" } ] } // 0..20 entries, title 1–40 characters, no balance value
-// response 201
-{ "tournament": Tournament, "server_time": time }
 
-// Tournament
+// response: ONE FLAT Tournament object plus `replayed` (not wrapped in {tournament: ...}, no server_time)
 { "id": uuid, "creator_id": uuid | null, "name": "Winter Cup", "starts_at": time, "ends_at": time,
   "status": "open",                           // open | closed
   "starting_balance": 1000.00, "allowed_markets": [Market], "competition_ids": [int],
-  "staking_rule": { … as above … }, "odds_cap": 500,
+  "staking_rule": { "type": "none" } | { "type": "min_share_until_threshold", "min_stake_share": 0.5, "stake_threshold": 2000.00 },
+  "odds_cap": 500,
   "prizes": [ { "final_rank": 1, "title": "Golden Boot" } ],
-  "member_count": 1, "created_at": time, "closed_at": null }
+  "member_count": 1, "created_at": time, "closed_at": null,
+  "replayed": false }                         // true when client_request_id was seen before: the original tournament is returned and nothing is written
 ```
-Effects: one transaction creates the tournament, its competitions and prizes, the creator's
-membership and the creator's `starting_balance` ledger entry. Rules cannot be changed afterwards
-(there is no update function, and a database trigger refuses changes).
-Errors: `400 INVALID_REQUEST`, `409 TOO_MANY_TOURNAMENTS` (a user may have 5 open tournaments they
-created). A repeated `client_request_id` returns the original tournament with 200.
+Effects: one transaction creates the tournament, its competitions and prizes, the creator's membership and the creator's `starting_balance` ledger
+entry. Rules cannot be changed afterwards (no update function; a trigger refuses changes). The same flat object (plus `my_role`, `joined_at`,
+`my_final_rank`) is what `list_my_tournaments` returns per tournament (section 4.2a).
+Errors: `INVALID_REQUEST` (`details.field` is one of `name`, `dates`, `competition_ids`, `starting_balance`, `allowed_markets`, `staking_rule`, `odds_cap`, `prizes`),
+`TOO_MANY_TOURNAMENTS` (5 open tournaments created per user), `TERMS_REQUIRED` (only when `app_config.terms_enforced`), `NOT_SIGNED_IN`.
 
-### 4.3 `create_invite` (T1)
+### 4.2a `list_my_tournaments` (T1) — new in 0005
+
+`POST /rest/v1/rpc/list_my_tournaments`, no parameters, signed-in users only (anon is refused, no session gives `NOT_SIGNED_IN`).
 
 ```jsonc
-// request
-{ "tournament_id": uuid, "expires_at": time | null, "max_uses": int | null }
-// response 201
+// response: a JSON array (one element per tournament the caller is a member of), newest first (created_at desc)
+[ { …the flat Tournament object of 4.2 without `replayed`…,
+    "member_count": 12,            // a count only; no other member is named
+    "my_role": "creator" | "member",
+    "joined_at": time,
+    "my_final_rank": int | null } ]  // set when the tournament is closed
+```
+Only the caller's own tournaments are returned, so other tournaments' member counts do not leak. A tournament the caller left or was never in is not listed.
+For a tournament's members use `get_leaderboard`; for one tournament's card the app can also read `tournaments` plus `tournament_members` directly (policies unchanged).
+
+### 4.3 `create_invite`, `revoke_invite`, `get_invite` (T1) — as implemented in 0003
+
+```jsonc
+// create_invite request
+{ "tournament_id": uuid, "expires_at": time | null, "max_uses": int | null /* 1-100 */, "revoke_others": false /* true = "New code" */ }
+// response
 { "invite": { "id": uuid, "code": "K7QW3MPA", "link": "betanalyst://join/K7QW3MPA",
               "expires_at": null, "max_uses": null, "use_count": 0, "created_at": time }, "server_time": time }
 ```
-Codes are 8 characters from `A–Z` and `2–9` without `I`, `O`, `0`, `1`. The link scheme is a
-placeholder for the Mobile agent to settle. Errors: `403 NOT_CREATOR`, `409 TOURNAMENT_CLOSED`.
-`revoke_invite { "invite_id": uuid }` → `{ "revoked_at": time }`, same errors.
+Codes are 8 characters from `A–Z` and `2–9` without `I`, `O`, `0`, `1` (40 random bits). The link scheme is a placeholder for the Mobile agent to settle.
+`revoke_others: true` revokes every other active code of the tournament first. At most 200 invites per tournament.
+Errors: `NOT_FOUND` (unknown tournament or the caller is not a member), `NOT_CREATOR`, `TOURNAMENT_CLOSED`, `TOURNAMENT_ENDED`,
+`INVALID_REQUEST` (`details.field` `expires_at` or `max_uses`), `TOO_MANY_INVITES` (200 reached), `TERMS_REQUIRED`.
+`revoke_invite { "invite_id": uuid }` → `{ "revoked_at": time }` (a repeat keeps the first time); errors `NOT_FOUND`, `NOT_CREATOR`.
+`get_invite { "tournament_id": uuid }` (any member) → `{ "invite": { same fields } | null, }` the newest usable code, without `server_time`; `NOT_FOUND` for a non-member.
 
-### 4.4 `preview_invite` and `join_tournament` (T1)
+### 4.4 `preview_invite` and `join_tournament` (T1) — as implemented in 0003
 
 ```jsonc
-// preview_invite request            // lets the join screen show the rules before joining
-{ "code": "K7QW3MPA" }
-// response 200
-{ "tournament": Tournament, "creator_display_name": "Alice" | null, "already_member": false, "server_time": time }
+// preview_invite request            // lets the join screen show the rules before joining; writes nothing
+{ "code": "K7QW3MPA" }               // case and spaces are ignored
+// response
+{ "tournament_id": uuid, "already_member": false,
+  "tournament": { "name", "starts_at", "ends_at", "status", "starting_balance", "allowed_markets",
+                  "competitions": [ { "id": int, "name": text } ],      // note: competitions, not competition_ids; no id and no creator_id inside
+                  "staking_rule", "odds_cap", "prizes": [...], "member_count": int },
+  "creator_display_name": "Alice", "creator_avatar_id": int, "server_time": time }
 
 // join_tournament request
 { "code": "K7QW3MPA" }
-// response 200
-{ "tournament": Tournament, "balance": 1000.00, "joined_at": time, "server_time": time }
+// response
+{ "tournament_id": uuid, "already_member": false, "joined_at": time, "balance": 1000.00 }   // no tournament object and no server_time: read the tournament afterwards
 ```
-Effects of join: membership row plus a `starting_balance` ledger entry, in one transaction.
-Joining twice returns the existing membership with 200 and does not credit again.
-Errors (both): `404 INVITE_NOT_FOUND` (wrong, revoked or expired code — never distinguished),
-`409 INVITE_USED_UP`, `409 TOURNAMENT_CLOSED`, `409 TOURNAMENT_ENDED` (now ≥ `ends_at`),
-`409 TOURNAMENT_FULL` (100 members), `429 RATE_LIMITED` (10 wrong codes per hour per user).
+Effects of join: membership row plus a `starting_balance` ledger entry, in one transaction. Joining twice returns `already_member: true` with the original `joined_at`
+and does not credit again.
+Errors (both): `INVITE_NOT_FOUND` (wrong, revoked or expired code, a creator who deleted their account, or a block between the caller and the creator: never distinguished),
+`INVITE_USED_UP`, `TOURNAMENT_CLOSED`, `TOURNAMENT_ENDED` (now ≥ `ends_at`), `TOURNAMENT_FULL` (100 members), `TERMS_REQUIRED`.
+For a caller who is already a member, preview and join skip the closed, ended, used-up and full checks. There is no `RATE_LIMITED` in the database (a rolled-back
+call cannot count attempts): limiting wrong codes is for an edge layer.
 
 ### 4.5 `price_builder` (B1–B6, P4)
 
@@ -569,29 +607,26 @@ neither copied nor listed in `dropped`; a bet with no visible leg is `404 NOT_FO
 Known limit accepted by the owner: a tournament leg appears at its own kickoff, when it can no
 longer be bet, so a copied tournament bet has nothing left to place; copying serves practice bets.
 
-### 4.10 `correct_bet` (T7)
+### 4.10 `correct_bet` (T7) — as implemented in 0003
 
 ```jsonc
 // request
-{ "bet_id": uuid, "action": "void_bet", "reason": "Wrong score in the feed" } // action: void_bet | resettle; reason 3–280 characters
-// response 200
-{ "correction": { "id": int, "tournament_id": uuid, "bet_id": uuid, "actor_id": uuid, "action": "void_bet",
-                  "reason": "…", "balance_change": -85.00, "created_at": time },
-  "bet": Bet, "server_time": time }
+{ "bet_id": uuid, "action": "void_bet", "reason": "Wrong score in the feed" } // action: only void_bet; reason 3–280 characters after trimming
+// response, first call
+{ "bet_id": uuid, "correction_id": int, "balance_change": 85.00, "new_status": "void", "already_corrected": false }
+// response, a repeat for a bet already voided by a correction: the first correction, nothing written
+{ "bet_id": uuid, "correction_id": int, "balance_change": 85.00, "already_corrected": true }   // no new_status key on a repeat
 ```
-`void_bet` re-settles the bet as void (stake returned). `resettle` re-runs automatic settlement
-against the results now in the database (for a score the feed corrected later). Either way a new
-`settlements` row with a higher version is added, one `reversal` ledger entry equal to
-new payout − old payout is written for the bet's owner, and a `corrections` row is logged that
-every member can read. Nothing is ever edited or deleted. A balance may go below zero as a result.
-**If the creator has deleted their account** the tournament carries on, but nobody holds the
-creator role: no member can call `correct_bet` in it (`403 NOT_CREATOR` for everyone). Draft
-position, **open question for the owner**: leave it so (a wrong settlement in such a tournament
-can only be fixed by the app's admin working on the server), or pass the creator role to the
-longest-standing remaining member.
-Errors: `403 NOT_CREATOR`, `409 BET_NOT_SETTLED`, `409 TOURNAMENT_CLOSED`,
-`409 NO_CHANGE` (the correction would leave the payout as it is), `404 NOT_FOUND` (practice bet,
-or not in the creator's tournament).
+`balance_change` is stake − old payout, the amount of the `reversal` ledger row for the bet's owner: a lost bet gives +stake, a won bet gives
+stake − payout (negative). Either way the member ends with exactly the stake back. In one transaction: a new `settlements` row (version + 1, trigger `correction`,
+outcome `void`, payout = stake), a `corrections` row that every member who may see the bet can read, the `reversal` ledger row, and the bet becomes `void`.
+Nothing is ever edited or deleted. A balance may go below zero as a result. The creator may correct their own bet. `resettle` does not exist (only `void_bet`;
+any other action is `INVALID_REQUEST`, `details.field = action`).
+**If the creator has deleted their account** the tournament carries on, but nobody holds the creator role: no member can call `correct_bet` in it (`NOT_CREATOR` for
+everyone). **Open question for the owner**: leave it so, or pass the creator role to the longest-standing remaining member.
+Errors: `NOT_FOUND` (unknown bet, practice bet, or not a member of the bet's tournament), `NOT_CREATOR`, `NOT_CORRECTABLE` (`details.status`: the bet is
+pending, void or cancelled; only won or lost bets can be corrected; this replaces the draft's `BET_NOT_SETTLED` and `NO_CHANGE`), `TOURNAMENT_CLOSED`
+(checked after the repeat test, so a repeat on a closed tournament still answers with the first correction), `INVALID_REQUEST` (`details.field` `action` or `reason`).
 
 ### 4.11 `report_user` (A4)
 
