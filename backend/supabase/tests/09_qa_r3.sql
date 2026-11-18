@@ -1,6 +1,8 @@
 -- LOCAL TESTING ONLY. Migration 0004 (QA round 3): goals lines, overflow at the odds cap, hidden ledger columns. Load 0001 to 0004 first.
 -- Run after the stub and the migration. Prints "RESULT: passed N, failed M"; rolls back.
 begin;
+-- 0006 turned terms enforcement on; this suite is about something else, so it switches it off inside its own (rolled back) transaction. 11_terms_order.sql covers enforcement.
+update public.app_config set terms_enforced = false;
 create schema t;
 grant usage on schema t to authenticated, anon, service_role;
 create table t.results (id serial, label text, ok boolean, note text);
