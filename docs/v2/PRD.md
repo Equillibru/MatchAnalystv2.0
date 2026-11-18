@@ -180,3 +180,11 @@ The owner now has a 1-year API-Football Pro subscription. The pilot-before-payin
 
 ## Updated 18 Nov: name, profile, themes
 Product name is **Match Analyst** (user-visible; package, scheme and keys unchanged). Themes now: Pitch (default), Midnight, Graphite, Ocean, Violet, Daylight, Sky, Cocoa, Sand, Rose, Follow phone; Ember, Terracotta and Sunrise removed (saved choices migrate: Ember to Cocoa, Terracotta to Rose, Sunrise to Daylight). The Theme picker lives on the Profile screen (tap the account circle), not in Settings. A2 is implemented as 64 preset avatars (ids 1..64 = `profiles.avatar_id`; id 1, the default, shows the person's initials); still no uploads, camera or gallery.
+
+---
+## 18 Nov 17:38 — Owner decisions (Matches screen, profile, terms)
+- PRIMARY_SOURCE variable set to api_football (repository variable); legacy remains the fallback (set the value back to `legacy`).
+- Matches screen: 'Tips of the day' section at the top = AI model picks. A pick qualifies only if the bookmaker quote is >= 1.35; pick types: match winner (1, 2) or double chance (1X, X2, 12). Source: My model where it covers the match, else the shared forecast.
+- Matches are grouped by competition by default in this order: LaLiga, Premier League, Serie A, Bundesliga, Ligue 1, Primeira Liga, Eredivisie, Belgian Pro League (Jupiler), Turkish Super Lig, Greek Super League, Romanian SuperLiga, then all others; on days when Champions League / Europa League / Conference League are played they are listed first (CL, EL, ECL).
+- Profile: 'Personalise' button (picture + name), compact theme picker. Photo from the device is allowed for THIS phone only (not uploaded; others see the preset avatar). This is a deliberate, narrow exception to A2 'no uploads'.
+- Terms: confirmed at the first login (gate, accept_terms), afterwards Terms and Disclaimer are available in Profile. Server terms_enforced is switched ON (migration 0006).
