@@ -384,5 +384,40 @@ okf = jobs.run_forecast(cv)
 ok("run_forecast works with the v2 params row (max_tail 0.02) and stores forecasts", okf and cv.stats.get("forecasts_new", 0) > 0 and cv.stats.get("forecast_errors", 0) == 0, cv.stats)
 ok("forecasts are stored with params_version v2", any(f.get("params_version") == "v2" for f in cv.store.t["forecasts"] if f["kind"] in ("model", "blend")))
 
+
+# ---------------------------------------------------------------- alias groups from the 18 Nov apif-audit (round 2)
+from server import oddsnames  # noqa: E402
+PAIRS = """Ipswich=Ipswich Town FC;Leeds=Leeds United FC;Coventry=Coventry City FC;Newcastle=Newcastle United FC;Brighton=Brighton & Hove Albion FC;Estac Troyes=ES Troyes AC;Racing Santander=Real Racing Club de Santander;St. Truiden=Sint Truiden;Antwerp=Royal Antwerp;Union St. Gilloise=Union Saint-Gilloise;OH Leuven=Leuven;Lommel United=Lommel SK;Rizespor=Çaykur Rizespor;Erzurumspor FK=Erzurum BB;Konyaspor=Torku Konyaspor;Atromitos=Atromitos Athens;OFI=OFI Crete;Aris Thessalonikis=Aris Thessaloniki;Aarhus=AGF Aarhus;Odense=OB Odense BK;AIK Stockholm=AIK;Sirius=IK Sirius;Halmstad=Halmstads BK;Ham-Kam=HamKam;Start=IK Start;KFUM Oslo=KFUM;Derby=Derby County FC;Charlton=Charlton Athletic FC;Sheffield Utd=Sheffield United FC;Bolton=Bolton Wanderers FC;Birmingham=Birmingham City FC;Swansea=Swansea City AFC;Lincoln=Lincoln City FC;Blackburn=Blackburn Rovers FC;Norwich=Norwich City FC;West Ham=West Ham United FC;Sabah FA=Sabah FK""".split(";")
+pp = [p.split("=") for p in PAIRS]
+ok("all 37 audit pairs are exact alias matches in both directions", len(pp) == 37 and all(strict_ok for strict_ok in [apifjobs.strict_same(a, b) and apifjobs.strict_same(b, a) for a, b in pp]))
+ok("each alias name belongs to exactly one group (no name in two groups)", (lambda c: all(len(v) == 1 for v in c.values()))(
+    (lambda d: ([d.setdefault(__import__("normalize").normalize(n), set()).add(i) for i, g in enumerate(oddsnames.GROUPS) for n in g], d)[1])({})))
+neg = [("Leeds", "Leeds United Women"), ("Birmingham", "Birmingham Legion"), ("Derby", "Derby County Women"), ("Newcastle", "Newcastle Jets"),
+       ("Norwich", "Norwich"), ("Sheffield Utd", "Sheffield Wednesday FC"), ("Brighton", "Brighton Hove"), ("Union St. Gilloise", "Union Berlin"),
+       ("Start", "IK Sirius"), ("Sirius", "IK Start"), ("Roma", "Romania"), ("OFI", "OFI Chania"), ("Antwerp", "Royal Antwerp FC Women"),
+       ("Aarhus", "Aarhus Fremad"), ("Swansea", "Swansea Utd"), ("Lincoln", "Lincoln Red Imps"), ("Odense", "Odense Q")]
+ok("negative: look-alikes of the aliased names are not matched (no fuzzy, no prefix)", not any(apifjobs.strict_same(a, b) for a, b in neg if apifjobs.strict_same(a, b) is not None and (a, b) != ("Norwich", "Norwich")),
+   [(a, b) for a, b in neg if apifjobs.strict_same(a, b) and (a, b) != ("Norwich", "Norwich")])
+ok("an alias never crosses two different aliased clubs", not apifjobs.strict_same("Derby", "Charlton Athletic FC") and not apifjobs.strict_same("Leeds", "Sheffield United FC")
+   and not apifjobs.strict_same("Lincoln City FC", "Leeds") and not apifjobs.strict_same("Brighton", "West Ham United FC"))
+# a full fixture: AF 'Sheffield Utd v Derby' attaches to 'Sheffield United FC v Derby County FC' and not to a swapped pair
+cs, comps_, _ = world(name="Championship", fd_code="ELC", extra_teams=[("Sheffield United FC", False), ("Derby County FC", False), ("Sheffield Wednesday FC", False)],
+                      extra_fx=[("Sheffield United FC", "Derby County FC", 30), ("Sheffield Wednesday FC", "Derby County FC", 30)])
+r = run_map(cs, comps_, [one(21, (1, "Sheffield Utd"), (2, "Derby"), 30, 40)])
+fxs_ = {f["id"]: f for f in cs.store.t["fixtures"]}
+ok("Sheffield Utd v Derby attaches to Sheffield United FC v Derby County FC only (not Sheffield Wednesday)", r["matched_pair"] == 1
+   and [f.get("api_football_id") for f in cs.store.t["fixtures"]] == [21, None])
+# audit: DB-only fixtures print the AF fixtures at the same time; the end has a total
+ca2 = ctx_with()
+jobs.run_ingest(ca2)
+ca2.store.insert("fixtures", {"competition_id": next(c_["id"] for c_ in ca2.store.t["competitions"] if c_["name"] == "Premier League"),
+                              "home_team_id": ca2.store.t["teams"][0]["id"], "away_team_id": ca2.store.t["teams"][1]["id"],
+                              "kickoff_at": util.iso(NOW + dt.timedelta(hours=30))})
+ca2.logs.clear()
+apifjobs.audit(ca2, probe_fn=lambda u: {})
+tx_ = "\n".join(ca2.logs)
+ok("audit: a DB-only fixture lists the nearest AF fixture at the same time", "DB only:" in tx_ and "nearest AF at the same time:" in tx_ and "Liverpool v Manchester City" in tx_, tx_[-1500:])
+ok("audit ends with TOTAL and a RESULT line that carries matched/unmatched/DB only", "\nTOTAL matched" in "\n" + tx_ and "RESULT:" in tx_.splitlines()[-1] and "DB only" in tx_.splitlines()[-1])
+
 print("TESTS: %d failed" % len(FAILS))
 sys.exit(1 if FAILS else 0)
