@@ -17,9 +17,13 @@ FRESH_MATCH_SIM = 0.6
 
 
 class Ctx:
-    def __init__(self, store, now, fd=None, odds=None, engine=None, aliases=None, log=util.log, full=False):
+    def __init__(self, store, now, fd=None, odds=None, engine=None, aliases=None, log=util.log, full=False, apif=None, primary="legacy"):
         self.store, self.now, self.fd, self.odds = store, now, fd, odds
         self.engine, self.aliases, self.log, self.full = engine, aliases, log, full
+        self.apif = apif                 # apifootball.Client or None (no key)
+        self.primary = primary           # "legacy" (default) or "api_football": which source leads (PRIMARY_SOURCE)
+        self.attach_only = set()         # competition ids whose fixtures API-Football owns: Odds API events attach to them, never create
+        self.manual = []                 # MANUAL lines: identity cases the job did not decide (ambiguous or conflicting)
         self.stats = {}
         self.miss = {}           # Odds API sport key -> [(home, away, kickoff)] of events no fixture matched (football-data.org leagues)
 
@@ -28,7 +32,7 @@ class Ctx:
 
 
 # --------------------------------------------------------------------------------------------- teams / fixtures
-CREST_HOSTS = ("crests.football-data.org", "upload.wikimedia.org")   # exact hosts; football-data.org serves its own crests and some from Wikimedia (QA M-3)
+CREST_HOSTS = ("crests.football-data.org", "upload.wikimedia.org", "media.api-sports.io")   # exact hosts; football-data.org serves its own crests and some from Wikimedia (QA M-3); API-Football serves team images from media.api-sports.io (ASSUMED host, the apif-audit prints the real one)
 
 
 def safe_crest(url, log=None):
@@ -65,7 +69,7 @@ class Teams:
 
     def __init__(self, store, log=lambda x: None):
         self.store, self.log = store, log
-        self.rows = store.select("teams", {"select": "id,name,football_data_id,odds_api_name,image_url,is_national"})
+        self.rows = store.select("teams", {"select": "id,name,football_data_id,api_football_id,odds_api_name,image_url,is_national"})
         self.unsafe = 0
 
     def find(self, name, fd_id=None, odds_name=None, national=False):
@@ -180,9 +184,11 @@ def score_state(m):
 def upsert_fd(ctx, comp, matches, teams):
     """Upsert football-data.org matches. A finished match is written as finished only with a score classified as the
     90-minute score (regularTime, or fullTime of a REGULAR-duration match); anything else is left untouched and counted."""
-    fixtures = {f["football_data_id"]: f for f in ctx.store.select(
+    fixtures = [f for f in ctx.store.select(
         "fixtures", {"competition_id": "eq.%s" % comp["id"],
-                     "select": "id,football_data_id,kickoff_at,status,home_goals,away_goals"}) if f.get("football_data_id")}
+                     "select": "id,football_data_id,kickoff_at,status,home_goals,away_goals,home_team_id,away_team_id"})]
+    orphans = [f for f in fixtures if f.get("football_data_id") is None]          # fixtures made by another source (API-Football, Odds API)
+    fixtures = {f["football_data_id"]: f for f in fixtures if f.get("football_data_id")}
     new_rows = []
     now = util.iso(ctx.now())
     for m in matches:
@@ -199,11 +205,22 @@ def upsert_fd(ctx, comp, matches, teams):
         if state == "final":
             row.update({"home_goals": m["hg"], "away_goals": m["ag"], "result_source": "football_data",
                         "score_basis": "regular_time", "finished_at": now, "result_fetched_at": now})
+        h = a = None
         if cur is None:
             h = teams.get_or_create(m["home"]["name"], m["home"]["fd_id"], m["home"]["crest"], national=seed.comp_is_national(comp))
             a = teams.get_or_create(m["away"]["name"], m["away"]["fd_id"], m["away"]["crest"], national=seed.comp_is_national(comp))
             if h["id"] == a["id"]:
                 continue
+            # a fixture another source already made for the same two teams within 2 h gets this football-data.org id instead of a twin row
+            twin = next((f for f in orphans if f["home_team_id"] == h["id"] and f["away_team_id"] == a["id"]
+                         and abs(util.parse_iso(f["kickoff_at"]) - m["kickoff"]) <= 2 * HOUR), None)
+            if twin is not None:
+                ctx.store.update("fixtures", {"id": "eq.%s" % twin["id"]}, {"football_data_id": m["fd_id"]})
+                twin["football_data_id"] = m["fd_id"]
+                orphans.remove(twin)
+                fixtures[m["fd_id"]] = cur = twin
+                ctx.count("fixtures_attached_fd")
+        if cur is None:
             full = {"home_goals": None, "away_goals": None, "result_source": None, "score_basis": None,
                     "finished_at": None, "result_fetched_at": None}
             full.update(row)
@@ -252,7 +269,7 @@ def event_fixture(ctx, comp, ev, teams, fixtures, pool):
         fixtures[ev["id"]] = best
         ctx.count("events_attached")
         return best
-    if comp.get("football_data_code"):
+    if comp.get("football_data_code") or comp["id"] in ctx.attach_only:
         ctx.count("events_unmatched")
         ctx.miss.setdefault(comp.get("odds_api_sport_key"), []).append((ev["home"], ev["away"], util.iso(ev["kickoff"])))
         return None
@@ -332,7 +349,11 @@ def ingest_fd(ctx, comps, teams):
 
 
 def write_market(ctx, fx, ev):
-    mk = markets.build_market(ev)
+    return write_market_built(ctx, fx, markets.build_market(ev))
+
+
+def write_market_built(ctx, fx, mk):
+    """Store a built market (markets.build_market or build_market_books): one odds row, bookmaker 'market', moved on only when prices change."""
     if mk is None:
         return None
     now = util.iso(ctx.now())
@@ -345,9 +366,9 @@ def write_market(ctx, fx, ev):
                                                 "prices": mk["prices"], "prices_hash": mk["hash"], "basis": mk["basis"],
                                                 "fetched_at": now, "last_seen_at": now})[0]
     ctx.count("snapshots_new")
-    probs = mk["probs"]
-    rounded = {m: ({k: round(v, 9) for k, v in d.items()} if m == "match_result" else
-                   {ln: {s: round(v, 9) for s, v in ou.items()} for ln, ou in d.items()}) for m, d in probs.items()}
+    rounded = markets.round_probs(mk["probs"])
+    if not ("match_result" in rounded or "total_goals" in rounded):
+        return snap["id"]          # the database stores a market forecast only with a 1X2 or a goal line
     try:
         ctx.store.insert("forecasts", {"fixture_id": fx["id"], "kind": "market", "model_version": "market-1",
                                        "market_probabilities": rounded, "basis": None, "odds_snapshot_id": snap["id"]},
@@ -572,6 +593,16 @@ def run_backfill(ctx, date_from, date_to):
     return ok
 
 
+def primary_active(ctx):
+    """PRIMARY_SOURCE=api_football and a working client. Anything else is the legacy path (football-data.org + The Odds API), the default."""
+    if ctx.primary != "api_football":
+        return False
+    if ctx.apif is None:
+        ctx.log("PRIMARY_SOURCE=api_football but API_FOOTBALL_KEY is not set: using the legacy path")
+        return False
+    return True
+
+
 def run_results(ctx):
     """Hourly: football-data.org results for competitions with an unfinished match past kickoff, then closing odds.
     Makes no call at all (and no odds or forecast work) when nothing is due."""
@@ -579,7 +610,12 @@ def run_results(ctx):
     ok, err = True, None
     try:
         comps = ctx.store.select("competitions", {"is_active": "eq.true"})
-        ingest_fd(ctx, comps, Teams(ctx.store, ctx.log))
+        if primary_active(ctx):
+            from . import apifjobs
+            need_fd = apifjobs.primary_results(ctx, comps)
+            ingest_fd(ctx, [c for c in comps if c["id"] in need_fd or not apifjobs.league_of(c)], Teams(ctx.store, ctx.log))
+        else:
+            ingest_fd(ctx, comps, Teams(ctx.store, ctx.log))
         attach_closing(ctx)
     except Exception as e:
         ok, err = False, util.SECRETS.redact("%s: %s" % (type(e).__name__, e))
@@ -597,8 +633,15 @@ def run_ingest(ctx):
         seed.seed(ctx.store, ctx.log)
         comps = ctx.store.select("competitions", {"is_active": "eq.true"})
         teams = Teams(ctx.store, ctx.log)
-        ingest_fd(ctx, comps, teams)
-        ingest_odds(ctx, comps, teams)
+        if primary_active(ctx):
+            from . import apifjobs, apifootball
+            fx_ok, odds_ok = apifjobs.primary_ingest(ctx, comps, teams)
+            ctx.attach_only |= fx_ok
+            ingest_fd(ctx, [c for c in comps if c["id"] not in fx_ok], teams)          # fallback: only where API-Football did not answer
+            ingest_odds(ctx, [c for c in comps if not (c["id"] in odds_ok and c.get("name") in apifootball.ODDS_COMPETITIONS)], teams)
+        else:
+            ingest_fd(ctx, comps, teams)
+            ingest_odds(ctx, comps, teams)
         attach_closing(ctx)
     except Exception as e:
         ok, err = False, util.SECRETS.redact("%s: %s" % (type(e).__name__, e))

@@ -778,3 +778,19 @@ balances sharing a rank; store `final_rank` and `final_balance` on each membersh
 rank that has a prize title insert a `trophies` row for each member at that rank who has not
 deleted their account (a deleted member keeps the rank, shown as "Deleted user"); set `status` =
 `closed`, `closed_at` = now. **No balance is credited** — a prize is a title shown as a trophy.
+
+## Proposal from Model and Data (18 Nov): the `market` odds row built from API-Football (for Backend to confirm, nothing to migrate)
+
+Reasons and rules: `docs/v2/model/API_FOOTBALL_PLAN.md` section 4. The row semantics do not change (`bookmaker = 'market'`, `source = 'derived'`, `basis` pinnacle or median; `prices` are payout odds; the `kind = 'market'` forecast holds de-vigged probabilities). What changes is that, for the 15 competitions API-Football quotes, the row now usually holds all four markets:
+
+```json
+{ "match_result":   { "1": 2.60, "X": 3.70, "2": 2.60 },
+  "double_chance":  { "1X": 1.50, "12": 1.30, "X2": 1.50 },
+  "btts":           { "yes": 1.80, "no": 2.00 },
+  "total_goals":    { "0.5": {"over": 1.07, "under": 8.5}, "1.5": {...}, "2.5": {"over": 1.85, "under": 2.02}, "3.5": {...}, "4.5": {...} } }
+```
+
+- Key names are exactly those already used by `price_legs`; line keys are the decimal text of the line (`"2.5"`), only 0.5, 1.5, 2.5, 3.5, 4.5. A key is absent when there is no price (the app must treat a missing market or line as "no bookmaker quote, model price").
+- `match_result` and `total_goals` may come from Pinnacle while `double_chance` or `btts` come from the median of at least 3 bookmakers (the rule is applied market by market); `basis` describes the 1X2.
+- Market forecast `market_probabilities` carry the same keys; `double_chance` values sum to 2, not 1 (overlapping outcomes). The blend reads only `match_result` and `total_goals["2.5"]`.
+- Backend: nothing required. Optional: the app may show a real quote for double chance and BTTS whenever `prices` has the key.
