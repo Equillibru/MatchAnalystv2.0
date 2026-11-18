@@ -26,7 +26,7 @@ FIX_BACK_D, FIX_AHEAD_D = 3, 14   # fixtures window of the ingest (same as footb
 ODDS_HORIZON_H = 72              # quotes are read for fixtures kicking off within this many hours
 RESULT_AFTER = dt.timedelta(minutes=110)   # a match is asked for a result this long after kickoff
 RESULT_LOOKBACK_D = 4
-MANUAL_LOG_CAP = 60
+MANUAL_LOG_CAP = 200
 
 
 # ---------------------------------------------------------------------------------------------------------- helpers
@@ -566,8 +566,15 @@ def audit(ctx, probe_fn=crests.probe, days=7):
             "(%d of them could be created), ambiguous %d, database fixtures not in API-Football %d" % (
                 days, len(items), len(mine), res["matched_id"] + res["matched_pair"], res["matched_id"], res["matched_pair"],
                 res["unmatched"] + res["would_create"], res["would_create"], res["ambiguous"], len(db_unmatched)))
-        for f in db_unmatched[:8]:
-            log("   DB only: %s v %s @ %s [fixture %s]" % (f["_home"], f["_away"], f["kickoff_at"], f["id"]))
+        for f in db_unmatched[:25]:
+            near = sorted((m for m in items if abs(m["kickoff"] - util.parse_iso(f["kickoff_at"])) <= MATCH_WINDOW),
+                          key=lambda m: (not (strict_same(f["_home"], m["home"]["name"]) or strict_same(f["_away"], m["away"]["name"])),
+                                         abs(m["kickoff"] - util.parse_iso(f["kickoff_at"]))))
+            log("   DB only: %s v %s @ %s [fixture %s] -> nearest AF at the same time: %s" % (
+                f["_home"], f["_away"], f["kickoff_at"], f["id"],
+                "; ".join("%s v %s @ %s [af %s%s]" % (m["home"]["name"], m["away"]["name"], util.iso(m["kickoff"]), m["af_id"],
+                                                      ", bound to fixture %s" % mp.by_apid[m["af_id"]]["id"] if m["af_id"] in mp.by_apid else "")
+                          for m in near[:3]) or "none within 2 h"))
         for k in ("matched_id", "matched_pair", "unmatched", "would_create", "ambiguous"):
             tot[k] += res[k]
         tot["af_fixtures"] += len(items)
@@ -621,7 +628,12 @@ def audit(ctx, probe_fn=crests.probe, days=7):
     log("== bookmakers seen (fixtures): %s" % dict(all_books.most_common(15)))
     log("== requests used by this run: %d %s; provider says %s of %s remaining today; guard %d" % (
         ctx.apif.requests, dict(sorted(ctx.apif.by_purpose.items())), ctx.apif.remaining, ctx.apif.limit, ctx.apif.guard))
-    log("RESULT: %s; %d MANUAL lines" % ("every API-Football call worked" if healthy else "some API-Football calls failed", ctx.stats.get("af_manual", 0)))
+    log("TOTAL matched %d (by api id %d, by teams+kickoff %d); AF fixtures without a database fixture %d (creatable %d); ambiguous %d; database fixtures not in API-Football %d" % (
+        tot["matched_id"] + tot["matched_pair"], tot["matched_id"], tot["matched_pair"], tot["unmatched"] + tot["would_create"], tot["would_create"],
+        tot["ambiguous"], tot["db_only"]))
+    log("RESULT: %s; %d MANUAL lines; matched %d, unmatched AF %d, DB only %d, ambiguous %d" % (
+        "every API-Football call worked" if healthy else "some API-Football calls failed", ctx.stats.get("af_manual", 0),
+        tot["matched_id"] + tot["matched_pair"], tot["unmatched"] + tot["would_create"], tot["db_only"], tot["ambiguous"]))
     return healthy
 
 
