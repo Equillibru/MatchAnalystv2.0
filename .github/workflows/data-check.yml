@@ -60,6 +60,8 @@ jobs:
         run: |
           if [ -f datacheck-out/coverage_report.md ]; then
             cat datacheck-out/coverage_report.md >> "$GITHUB_STEP_SUMMARY"
+            echo "== coverage report (also printed here so it can be read from the log) =="
+            cat datacheck-out/coverage_report.md
           else
             echo "No report was produced." >> "$GITHUB_STEP_SUMMARY"
           fi
