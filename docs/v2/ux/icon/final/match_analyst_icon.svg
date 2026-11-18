@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Match Analyst launcher icon (merge of C and D)</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#04252B"/><stop offset="1" stop-color="#0B4F5C"/></linearGradient>
+    <linearGradient id="curve" gradientUnits="userSpaceOnUse" x1="318" y1="0" x2="706" y2="0"><stop offset="0" stop-color="#22D3EE"/><stop offset="1" stop-color="#A7F3D0"/></linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <g fill="none" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="10"><circle cx="512" cy="512" r="300"/><circle cx="512" cy="512" r="230"/><circle cx="512" cy="512" r="160"/></g>
+  <path d="M382,272 L642,272 A110,110 0 0 1 752,382 L752,642 A110,110 0 0 1 642,752 L382,752 A110,110 0 0 1 272,642 L272,382 A110,110 0 0 1 382,272 Z" fill="#FFFFFF" fill-opacity="0.10"/>
+  <path d="M335,560 L335,382 L411,492 L487,382 L487,560 M543,560 L617,382 L691,560 M595,506 L639,506" fill="none" stroke="#FFFFFF" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M318,702 C408,702 444,622 512,622 C580,622 616,702 706,702" fill="none" stroke="url(#curve)" stroke-width="30" stroke-linecap="round"/>
+  <circle cx="706" cy="702" r="22" fill="#FDE68A"/>
+</svg>
