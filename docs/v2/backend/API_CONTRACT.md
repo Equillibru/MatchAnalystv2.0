@@ -1,6 +1,8 @@
 # Bet Analyst v2 — API contract (draft)
 
-Status: draft for review by the Mobile, Model and QA agents. Migrations 0001 to 0004 are deployed; 0005 is new.
+Status: draft for review by the Mobile, Model and QA agents. Migrations 0001 to 0005 are deployed; 0006 is new.
+
+**Changed on 18 Nov, migration 0006**: terms are now **enforced** (`app_config.terms_enforced = true`), and `competitions.display_order` exists (section 2). No function changed.
 
 **Changed on 18 Nov, migration 0005** (details in sections 2, 4.2 to 4.4 and 4.10, which now match the SQL)
 
@@ -28,8 +30,7 @@ Status: draft for review by the Mobile, Model and QA agents. Migrations 0001 to 
 | `correct_bet` | `p_bet_id`, `p_action` (only `void_bet`), `p_reason` (3-280 characters) | `{bet_id, correction_id, balance_change, new_status, already_corrected}` (a repeat has no `new_status`); creator only, tournament open, bet won or lost, else `NOT_CORRECTABLE` |
 | `join_tournament` (unchanged signature) | `p_code` | now also `TERMS_REQUIRED` when enforced, and a block gives `INVITE_NOT_FOUND` |
 
-- Terms: `app_config.terms_enforced` is **off** by default. When the owner sets it to true (`update public.app_config set terms_enforced = true`),
-  `place_bet`, `join_tournament`, `create_tournament` and `create_invite` answer `TERMS_REQUIRED` until `accept_terms` has succeeded for the current version.
+- Terms (0006): `app_config.terms_enforced` is **on** (and its default is on). `place_bet`, `join_tournament`, `create_tournament` and `create_invite` answer `TERMS_REQUIRED` until `accept_terms(true, <current terms_version>)` has succeeded. `accept_terms`, `preview_invite`, `get_invite`, `list_my_tournaments` and all table reads work without acceptance. **What the app must do on `TERMS_REQUIRED`**: show the terms screen (age 18+ and terms, version from `app_config.terms_version`), call `accept_terms`, then repeat the original call once (it is safe to retry: `place_bet` and `create_tournament` use `client_request_id`). Also call `accept_terms` after every sign-in where `profile_settings.terms_version` differs from `app_config.terms_version` (a new terms version asks everyone again). Accounts created before 0003 are asked once as well. Emergency switch: `update public.app_config set terms_enforced = false`.
 - Goals lines (0004): `total_goals` accepts only the lines 0.5, 1.5, 2.5, 3.5, 4.5 (else `INVALID_REQUEST`, detail `leg_no`). Odds that would overflow are limited, not an error.
 - 0004 also hides `idempotency_key`, `settlement_id` and `correction_id` of `ledger_entries` from clients.
 - Not built: re-settle (only `void_bet`), rate limit on codes and on `create_invite` (needs an edge layer), leaving a tournament, `list_feed`, share and copy.
@@ -248,7 +249,7 @@ The app may `select` from these; row-level security decides the rows. Embedding
 
 | Table or view | What the caller gets | Req. |
 | --- | --- | --- |
-| `competitions`, `teams`, `fixtures` | All rows. `competitions.api_football_league_id` (= `api_football_id`), `competitions.kind`, `teams.api_football_id`, `fixtures.api_football_id` are readable (0005) | M1, M6 |
+| `competitions`, `teams`, `fixtures` | All rows. `competitions.api_football_league_id` (= `api_football_id`), `competitions.kind`, `competitions.display_order` (0006: ascending sort position for the Matches list, -3/-2/-1 for Champions/Europa/Conference League, 1-11 for the top leagues, 20 for the rest; null = 20; the app decides when to show the European cups first), `teams.api_football_id`, `fixtures.api_football_id` are readable (0005) | M1, M6 |
 | `odds_snapshots` | All rows; `prices`, `bookmaker`, `source` (`api_football` primary, `the_odds_api` fallback, `derived` for the `market` row), `fetched_at`, `last_seen_at` | M1, M2 |
 | `current_forecasts` (view) | Latest forecast per fixture and kind (`model`, `market`, `blend`); never `shadow` | M2, M5 |
 | `match_analyses` | All rows | M3 |
@@ -355,7 +356,7 @@ function here. There is no email-link or password sign-in.
 { "age_confirmed_at": time, "terms_accepted_at": time, "terms_version": "1", "server_time": time }
 ```
 Errors: `400 AGE_NOT_CONFIRMED` (`age_confirmed` is not `true`), `409 TERMS_VERSION_MISMATCH`
-(`details.current_version`). Until this succeeds every other function returns `TERMS_REQUIRED`.
+(`details.current_version`). Until this succeeds `place_bet`, `join_tournament`, `create_tournament` and `create_invite` return `TERMS_REQUIRED` (enforced since 0006).
 
 ### 4.2 `create_tournament` (T1, T2) — as implemented in 0003
 
@@ -389,7 +390,7 @@ Effects: one transaction creates the tournament, its competitions and prizes, th
 entry. Rules cannot be changed afterwards (no update function; a trigger refuses changes). The same flat object (plus `my_role`, `joined_at`,
 `my_final_rank`) is what `list_my_tournaments` returns per tournament (section 4.2a).
 Errors: `INVALID_REQUEST` (`details.field` is one of `name`, `dates`, `competition_ids`, `starting_balance`, `allowed_markets`, `staking_rule`, `odds_cap`, `prizes`),
-`TOO_MANY_TOURNAMENTS` (5 open tournaments created per user), `TERMS_REQUIRED` (only when `app_config.terms_enforced`), `NOT_SIGNED_IN`.
+`TOO_MANY_TOURNAMENTS` (5 open tournaments created per user), `TERMS_REQUIRED` (enforced since 0006), `NOT_SIGNED_IN`.
 
 ### 4.2a `list_my_tournaments` (T1) — new in 0005
 

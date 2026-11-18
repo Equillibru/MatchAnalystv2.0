@@ -1,6 +1,8 @@
 -- LOCAL TESTING ONLY. price_builder and place_bet (round 3, task 1), the single margin (app_config wins) and review F-11.
 -- Run after the stub and the migration. Prints "RESULT: passed N, failed M"; rolls back.
 begin;
+-- 0006 turned terms enforcement on; this suite is about something else, so it switches it off inside its own (rolled back) transaction. 11_terms_order.sql covers enforcement.
+update public.app_config set terms_enforced = false;
 create schema t;
 grant usage on schema t to authenticated, anon, service_role;
 create table t.results (id serial, label text, ok boolean, note text);

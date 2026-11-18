@@ -1,5 +1,10 @@
 # Bet Analyst v2 — database schema explained (draft)
 
+**Changed on 18 Nov, migration 0006** (additive; still 29 tables, 32 policies): `competitions.display_order` smallint, nullable (sort position of a competition in the
+Matches list, ascending; -3 Champions League, -2 Europa League, -1 Conference League, 1 LaLiga, 2 Premier League, 3 Serie A, 4 Bundesliga, 5 Ligue 1, 6 Primeira Liga,
+7 Eredivisie, 8 Belgian Pro League, 9 Turkish Super Lig, 10 Greek Super League, 11 Romanian SuperLiga, 20 everything else; null is read as 20). Readable by `authenticated`
+through the existing table grant, written by the server only. `app_config.terms_enforced` is now `true` (the column default is `true` too).
+
 **Changed on 18 Nov, migration 0005** (additive; still 29 tables, 32 policies): `competitions.api_football_league_id` (mirrors `api_football_id` by trigger, unique when set),
 `competitions.kind` (league / club_cup / national, R2-9). `teams.api_football_id` and `fixtures.api_football_id` were already in 0001 (unique, nulls allowed);
 `odds_snapshots.source` was too (`api_football`, `the_odds_api`, `derived`), the `market` composite row rules are unchanged and no unique key spans sources.

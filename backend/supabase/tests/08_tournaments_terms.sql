@@ -71,10 +71,11 @@ set local role anon;
 select t.refused('anon cannot accept terms', $$select public.accept_terms(true, '1')$$);
 reset role;
 
--- ---- the terms switch is off by default, and works when on
+-- ---- the terms switch works when off, and when on (0006 made on the default: switched off explicitly here)
+update public.app_config set terms_enforced = false;
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
-select t.is('terms switch off: B (no terms accepted) can create a tournament', $$select (t.mk('40000000-0000-0000-0000-0000000000b1', 'B cup')->>'name')$$, 'B cup');
+select t.is('terms switch off (set explicitly): B (no terms accepted) can create a tournament', $$select (t.mk('40000000-0000-0000-0000-0000000000b1', 'B cup')->>'name')$$, 'B cup');
 reset role;
 update public.app_config set terms_enforced = true;
 set local role authenticated;

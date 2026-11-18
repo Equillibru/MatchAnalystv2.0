@@ -1,3 +1,16 @@
+# Backend — handoff (migration 0006, 18 Nov)
+
+Branch `v2/p1-backend-0006` from origin/main `84a1b2b`. New `0006_terms_order.sql` (additive, idempotent; 0001-0005 untouched). No table, policy or function added or changed: **29 tables and 32 policies unchanged**; apply.sh needed no edit.
+- Terms enforcement ON: `app_config.terms_enforced` set to true, column default now true. `private.require_terms` (0003) is unchanged. Owner decision: terms screen version '1' accepted, app calls `accept_terms`. Emergency off: `update public.app_config set terms_enforced = false`.
+- `competitions.display_order smallint` (nullable): -3 Champions League, -2 Europa League, -1 Conference League, 1 LaLiga, 2 Premier League, 3 Serie A, 4 Bundesliga, 5 Ligue 1, 6 Primeira Liga, 7 Eredivisie, 8 Belgian Pro League, 9 Turkish Super Lig, 10 Greek Super League, 11 Romanian SuperLiga, 20 everything else. Backfill touches only null rows: by `api_football_id` where set, else by exact-name regex (international flag must fit cups vs leagues); remaining null rows get 20 and a NOTICE lists each one (apply.sh output). Competitions added later are null: the app reads null as 20. Authenticated can read, nobody but the server writes.
+
+Ran (local PostgreSQL 16, stub, cluster under /tmp/be0006): 0001-0006 concatenated, suites 01-11 green (86, 73, 34, 58, 62, 57, 51, 93, 22, 51, 37). New `11_terms_order.sql` (37 checks): TERMS_REQUIRED for place_bet / join_tournament / create_tournament / create_invite without acceptance; passes after accept_terms; accept_terms and reads work without it; a terms_version bump asks again; switch off still works; display_order column, grants, backfill on the 22 seed rows plus decoys, idempotent re-run keeps hand-set values.
+Existing suites adapted: 05, 06, 09, 10 now run `update public.app_config set terms_enforced = false;` right after `begin;` (inside their rolled-back transaction, they test other things); 08 sets it false explicitly before its "switch off" check. 01-04 and 07 needed no change.
+`deploy/apply.sh` simulated: DB with 0001-0005 recorded, then the real dir: skips 0001-0005, applies 0006, POST-CHECK PASSED (29 / 32).
+Not run: nothing against Supabase; the backfill on the live competitions rows was not run (names and ids taken from seed.py and 0005). Read the apply.sh NOTICE lines after deploy to see which rows got 20 by default.
+
+---
+
 # Backend — handoff (migration 0005, 18 Nov)
 
 Branch `v2/p1-backend-0005` from origin/main `fe3b2ca`. New `0005_api_football.sql` (additive, idempotent; 0001-0004 untouched). API_CONTRACT sections 4.2-4.4 and 4.10 rewritten to match the SQL, new 4.2a.

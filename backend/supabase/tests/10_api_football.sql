@@ -1,6 +1,8 @@
 -- LOCAL TESTING ONLY. Migration 0005: API-Football keys, odds sources, list_my_tournaments, grid tail 0.02, competitions.kind. Load 0001 to 0005 first.
 -- Run after the stub and the migrations. Prints "RESULT: passed N, failed M"; rolls back.
 begin;
+-- 0006 turned terms enforcement on; this suite is about something else, so it switches it off inside its own (rolled back) transaction. 11_terms_order.sql covers enforcement.
+update public.app_config set terms_enforced = false;
 create schema t;
 grant usage on schema t to authenticated, anon, service_role;
 create table t.results (id serial, label text, ok boolean, note text);
