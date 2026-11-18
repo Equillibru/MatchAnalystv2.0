@@ -7,13 +7,16 @@ import okhttp3.Response
 import java.io.IOException
 
 /**
- * The only images the app will load (QA M-3). Team crests and national flags come from football-data.org, which serves
- * them from the one host below, over https, as PNG or SVG. Anything else (http, another host, a login in the address, an odd
+ * The only images the app will load (QA M-3). Team crests and national flags come from football-data.org
+ * (crests.football-data.org), and, once the server stores API-Football logos in teams.image_url, team logos come from the single
+ * host media.api-sports.io (live audit: https, .png, e.g. https://media.api-sports.io/football/teams/50.png). Both hosts are listed
+ * exactly: never a wildcard such as *.api-sports.io, so api-sports.io, cdn.api-sports.io and media.api-sports.io.evil.com stay refused.
+ * Every host serves them over https, as PNG or SVG. Anything else (http, another host, a login in the address, an odd
  * port, an unknown file type, a very long address) is treated as "no image" and the initials circle is shown.
  * SVG decoding therefore only ever sees files from this host. Add a host here only after checking what the server stores.
  */
 object BadgeUrls {
-    val ALLOWED_HOSTS = setOf("crests.football-data.org")
+    val ALLOWED_HOSTS = setOf("crests.football-data.org", "media.api-sports.io")
     val ALLOWED_EXTENSIONS = setOf("png", "svg", "jpg", "jpeg", "webp")
     const val MAX_URL_LENGTH = 300
     const val MAX_BYTES = 1_000_000L // a crest is a few kilobytes; one megabyte is far more than any real one

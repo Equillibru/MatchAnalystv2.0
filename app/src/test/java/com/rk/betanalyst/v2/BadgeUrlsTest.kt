@@ -13,6 +13,36 @@ class BadgeUrlsTest {
         assertEquals("https://crests.football-data.org/758.svg", BadgeUrls.accept(" https://crests.football-data.org/758.svg "))
     }
 
+    @Test fun acceptsApiFootballLogosFromTheOneMediaHost() {
+        assertEquals("https://media.api-sports.io/football/teams/50.png", BadgeUrls.accept("https://media.api-sports.io/football/teams/50.png"))
+        assertEquals(setOf("crests.football-data.org", "media.api-sports.io"), BadgeUrls.ALLOWED_HOSTS)
+        assertTrue(BadgeUrls.hostAllowed("https://media.api-sports.io/football/teams/50.png".toHttpUrl()))
+        assertNull(BadgeUrls.refusal("https://media.api-sports.io/football/teams/50.png".toHttpUrl(), 5_000))
+        assertNotNull(BadgeUrls.refusal("https://media.api-sports.io/football/teams/50.png".toHttpUrl(), BadgeUrls.MAX_BYTES + 1))
+    }
+
+    @Test fun apiSportsLookAlikesAndOtherRulesStayRefused() {
+        listOf(
+            "https://media.api-sports.io.evil.com/football/teams/50.png", // look-alike host
+            "https://api-sports.io/football/teams/50.png",                // parent domain, not listed
+            "https://cdn.api-sports.io/football/teams/50.png",            // sibling subdomain, not listed
+            "https://v3.football.api-sports.io/football/teams/50.png",    // api host, not the media host
+            "https://evilmedia.api-sports.io/football/teams/50.png",
+            "http://media.api-sports.io/football/teams/50.png",           // not https
+            "https://user:pass@media.api-sports.io/football/teams/50.png",// login in the address
+            "https://media.api-sports.io:8443/football/teams/50.png",     // other port
+            "https://media.api-sports.io:443@evil.example/football/teams/50.png",
+            "https://media.api-sports.io/football/teams/50.gif",          // type not allowed
+            "https://media.api-sports.io/football/teams/50",              // no file type
+            "https://media.api-sports.io/" + "a".repeat(400) + ".png",    // too long
+            "https://evil.example/media.api-sports.io/football/teams/50.png",
+        ).forEach { assertNull(it, BadgeUrls.accept(it)) }
+        listOf(
+            "https://api-sports.io/a.png", "https://cdn.api-sports.io/a.png", "http://media.api-sports.io/a.png",
+            "https://media.api-sports.io:8443/a.png", "https://u:p@media.api-sports.io/a.png",
+        ).forEach { assertTrue(it, !BadgeUrls.hostAllowed(it.toHttpUrl())) }
+    }
+
     @Test fun refusesHttpOtherHostsAndTricks() {
         listOf(
             "http://crests.football-data.org/57.png",              // not https

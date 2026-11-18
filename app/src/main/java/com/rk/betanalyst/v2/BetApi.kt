@@ -167,19 +167,39 @@ object BetParsers {
     fun joinedTournamentId(body: String): String? = str(json.parseToJsonElement(body).jsonObject["tournament_id"])
 
     fun tournaments(body: String, balances: Map<String, Double> = emptyMap()): List<ServerTournament> =
-        json.parseToJsonElement(body).jsonArray.map { e ->
-            val o = e.jsonObject
-            val id = str(o["id"]) ?: ""
-            ServerTournament(
-                id = id, name = str(o["name"]) ?: "Tournament", startsAt = str(o["starts_at"]) ?: "", endsAt = str(o["ends_at"]) ?: "",
-                startingBalance = dbl(o["starting_balance"]) ?: 0.0,
-                allowedMarkets = (o["allowed_markets"] as? JsonArray)?.mapNotNull { str(it) } ?: emptyList(),
-                stakingRule = str(o["staking_rule"]) ?: "none", minStakeShare = dbl(o["min_stake_share"]),
-                stakeThreshold = dbl(o["stake_threshold"]), oddsCap = dbl(o["odds_cap"]) ?: 500.0,
-                status = str(o["status"]) ?: "open", balance = balances[id], creatorId = str(o["creator_id"]),
-                memberCount = (o["member_count"] as? JsonPrimitive)?.intOrNull,
-            )
-        }
+        json.parseToJsonElement(body).jsonArray.map { e -> tournament(e.jsonObject, balances) }
+
+    /**
+     * One tournament object. The plain table read has staking_rule as text with min_stake_share / stake_threshold beside it;
+     * list_my_tournaments (contract 4.2a) has staking_rule as an object {type, min_stake_share, stake_threshold}. Both are read.
+     */
+    private fun tournament(o: JsonObject, balances: Map<String, Double>): ServerTournament {
+        val id = str(o["id"]) ?: ""
+        val rule = o["staking_rule"] as? JsonObject
+        val ruleType = if (rule != null) str(rule["type"]) ?: "none" else str(o["staking_rule"]) ?: "none"
+        val minShare = if (rule != null) dbl(rule["min_stake_share"]) else dbl(o["min_stake_share"])
+        val threshold = if (rule != null) dbl(rule["stake_threshold"]) else dbl(o["stake_threshold"])
+        return ServerTournament(
+            id = id, name = str(o["name"]) ?: "Tournament", startsAt = str(o["starts_at"]) ?: "", endsAt = str(o["ends_at"]) ?: "",
+            startingBalance = dbl(o["starting_balance"]) ?: 0.0,
+            allowedMarkets = (o["allowed_markets"] as? JsonArray)?.mapNotNull { str(it) } ?: emptyList(),
+            stakingRule = ruleType, minStakeShare = minShare, stakeThreshold = threshold, oddsCap = dbl(o["odds_cap"]) ?: 500.0,
+            status = str(o["status"]) ?: "open", balance = balances[id], creatorId = str(o["creator_id"]),
+            memberCount = (o["member_count"] as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 },
+        )
+    }
+
+    /**
+     * list_my_tournaments answer: a JSON array of flat tournaments. Only open tournaments are kept (the bet builder and the
+     * Tournaments tab list open ones), in the order of the plain read: start date, earliest first. Rows without an id are dropped.
+     * Null when the body is not an array, so the caller can fall back to the plain read.
+     */
+    fun myTournaments(body: String, balances: Map<String, Double> = emptyMap()): List<ServerTournament>? = try {
+        val arr = json.parseToJsonElement(body) as? JsonArray
+        arr?.mapNotNull { (it as? JsonObject)?.let { o -> tournament(o, balances) } }
+            ?.filter { it.id.isNotEmpty() && it.status == "open" }
+            ?.sortedBy { t -> runCatching { java.time.OffsetDateTime.parse(t.startsAt).toInstant().toEpochMilli() }.getOrDefault(Long.MAX_VALUE) }
+    } catch (e: Exception) { null }
 
     fun balances(body: String): Map<String, Double> = json.parseToJsonElement(body).jsonArray.mapNotNull {
         val o = it.jsonObject

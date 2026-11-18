@@ -94,15 +94,16 @@ object OddsText {
         return "No bookmaker odds are stored for this match yet. They are looked up a few times a week."
     }
 
-    /** Why one market has no quote when the match does have odds (the provider call carries only 1X2 and goal lines). */
+    /**
+     * Why one market has no quote when the match does have a stored odds row: the row has no price under that key (the contract
+     * says a key is absent when there is no price; double chance and BTTS keys appear once the server builds the row from API-Football).
+     */
     const val MARKET_NOT_QUOTED = "Not quoted for this market."
-
-    fun marketHasProviderQuote(market: String): Boolean = market == "match_result" || market == "total_goals"
 
     /** The reason line under a market tile that has no quote, or null when the quote is there. */
     fun tileReason(r: MarketRow, f: FixtureWithForecast, nowMs: Long, readFailed: Boolean): String? = when {
         r.odds != null -> null
-        f.odds != null && !marketHasProviderQuote(r.market) -> MARKET_NOT_QUOTED
+        f.odds != null -> MARKET_NOT_QUOTED
         else -> missingReason(f, nowMs, readFailed)
     }
 
