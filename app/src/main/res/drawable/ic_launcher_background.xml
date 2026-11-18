@@ -1,24 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- pitch -->
-    <path
-        android:fillColor="#15803D"
-        android:pathData="M0,0 h108 v108 h-108 Z" />
-    <!-- mowing stripes -->
-    <path
-        android:fillColor="#16A34A"
-        android:pathData="M0,0 h18 v108 h-18 Z M36,0 h18 v108 h-18 Z M72,0 h18 v108 h-18 Z" />
-    <!-- centre circle -->
+    <!-- deep teal field (Option D) -->
+    <path android:pathData="M0,0 h108 v108 h-108 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="108" android:endY="108">
+                <item android:offset="0" android:color="#04252B" />
+                <item android:offset="1" android:color="#0B4F5C" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- faint forecast rings (Option D) -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="1.5"
         android:strokeAlpha="0.12"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M54,54 m-30,0 a30,30 0 1,0 60,0 a30,30 0 1,0 -60,0" />
+        android:strokeWidth="1.05"
+        android:pathData="M54.01,22.36a31.65,31.65,0,1,0,0,63.29a31.65,31.65,0,1,0,0,-63.29Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeAlpha="0.12"
+        android:strokeWidth="1.05"
+        android:pathData="M54.01,29.75a24.26,24.26,0,1,0,0,48.52a24.26,24.26,0,1,0,0,-48.52Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeAlpha="0.12"
+        android:strokeWidth="1.05"
+        android:pathData="M54.01,37.13a16.88,16.88,0,1,0,0,33.76a16.88,16.88,0,1,0,0,-33.76Z" />
 </vector>
