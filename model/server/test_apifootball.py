@@ -419,5 +419,19 @@ tx_ = "\n".join(ca2.logs)
 ok("audit: a DB-only fixture lists the nearest AF fixture at the same time", "DB only:" in tx_ and "nearest AF at the same time:" in tx_ and "Liverpool v Manchester City" in tx_, tx_[-1500:])
 ok("audit ends with TOTAL and a RESULT line that carries matched/unmatched/DB only", "\nTOTAL matched" in "\n" + tx_ and "RESULT:" in tx_.splitlines()[-1] and "DB only" in tx_.splitlines()[-1])
 
+
+# ---------------------------------------------------------------- alias groups, second audit round
+PAIRS2 = [("Cardiff", "Cardiff City FC"), ("Preston", "Preston North End FC"), ("Cercle Brugge", "Cercle Brugge KSV"), ("KVC Westerlo", "Westerlo"),
+          ("Gençlerbirliği S.K.", "Genclerbirligi SK"), ("Gaziantep FK", "Gazişehir Gaziantep"), ("Panetolikos", "Panetolikos Agrinio"),
+          ("Volos NFC", "Volos FC"), ("PAOK", "PAOK Thessaloniki"), ("Kifisia", "AE Kifisia FC")]
+ok("round 2: the 10 audit pairs are exact alias matches both ways", all(apifjobs.strict_same(a, b) and apifjobs.strict_same(b, a) for a, b in PAIRS2))
+ok("Turkish letters normalise without a special case: Gençlerbirliği/Beşiktaş/İstanbul/ı", (lambda n: n("Gençlerbirliği") == "genclerbirligi" and n("Beşiktaş JK") == "besiktas"
+   and n("İstanbul") == "istanbul" and n("Kırklarelispor") == "kirklarelispor")(__import__("normalize").normalize))
+ok("round 2 negatives: Cardiff v Cardiff Met, Preston v Preston Lions, Volos v Volos NFC Women, PAOK v PAOK II, Westerlo v Westerlo Women, Gaziantep v Gaziantep BB, Kifisia v Kifisia Women, Cercle v Cercle Brugge Women",
+   not any(apifjobs.strict_same(a, b) for a, b in [("Cardiff", "Cardiff Metropolitan"), ("Preston", "Preston Lions"), ("Volos NFC", "Volos NFC Women"), ("PAOK", "PAOK II"),
+        ("KVC Westerlo", "Westerlo Women"), ("Gaziantep FK", "Gaziantep BB"), ("Kifisia", "Kifisia Women"), ("Cercle Brugge", "Cercle Brugge Women"),
+        ("Cardiff", "Preston North End FC"), ("PAOK", "Panetolikos Agrinio"), ("Volos NFC", "Panetolikos Agrinio")]))
+ok("each name still in one group only", (lambda d: ([d.setdefault(__import__("normalize").normalize(n), set()).add(i) for i, g in enumerate(oddsnames.GROUPS) for n in g], all(len(v) == 1 for v in d.values()))[1])({}))
+
 print("TESTS: %d failed" % len(FAILS))
 sys.exit(1 if FAILS else 0)
