@@ -95,6 +95,41 @@ class BetApiTest {
         assertEquals(0.5, t.minStakeShare!!, 1e-9)
     }
 
+    @Test fun listMyTournamentsRowsGiveMemberCountAndTheObjectStakingRule() {
+        val body = """[
+          {"id":"t2","creator_id":"u1","name":"Winter Cup","starts_at":"2026-12-01T00:00:00+00:00","ends_at":"2027-01-01T00:00:00+00:00","status":"open",
+           "starting_balance":1000.00,"allowed_markets":["match_result","btts"],"competition_ids":[3,7],
+           "staking_rule":{"type":"min_share_until_threshold","min_stake_share":0.5,"stake_threshold":2000.00},"odds_cap":500,
+           "prizes":[],"member_count":12,"created_at":"2026-11-01T00:00:00+00:00","closed_at":null,"my_role":"creator","joined_at":"2026-11-01T00:00:00+00:00","my_final_rank":null},
+          {"id":"t1","creator_id":"u2","name":"Friends Cup","starts_at":"2026-11-01T00:00:00+00:00","ends_at":"2026-12-01T00:00:00+00:00","status":"open",
+           "starting_balance":500,"allowed_markets":["match_result"],"staking_rule":{"type":"none"},"odds_cap":100,"member_count":1,"my_role":"member"},
+          {"id":"t0","name":"Old Cup","starts_at":"2026-01-01T00:00:00+00:00","ends_at":"2026-02-01T00:00:00+00:00","status":"closed","member_count":4,"my_final_rank":2}
+        ]"""
+        val list = BetParsers.myTournaments(body, mapOf("t1" to 480.0))!!
+        assertEquals(listOf("t1", "t2"), list.map { it.id })          // closed one dropped, earliest start first
+        assertEquals(1, list[0].memberCount); assertEquals(12, list[1].memberCount)
+        assertEquals("none", list[0].stakingRule); assertNull(list[0].minStakeShare)
+        assertEquals("min_share_until_threshold", list[1].stakingRule)
+        assertEquals(0.5, list[1].minStakeShare!!, 1e-9); assertEquals(2000.0, list[1].stakeThreshold!!, 1e-9)
+        assertEquals(480.0, list[0].balance!!, 0.0); assertNull(list[1].balance)
+        assertEquals("u1", list[1].creatorId)
+        assertEquals("12 members", DeclutterText.members(list[1].memberCount)); assertEquals("1 member", DeclutterText.members(list[0].memberCount))
+    }
+
+    @Test fun listMyTournamentsEmptyMissingFieldsAndBadBodies() {
+        assertEquals(emptyList<ServerTournament>(), BetParsers.myTournaments("[]"))
+        // missing fields: defaults, no member count (no "N members" text), no crash
+        val t = BetParsers.myTournaments("""[{"id":"x"}]""")!!.single()
+        assertNull(t.memberCount); assertEquals("Tournament", t.name); assertEquals("open", t.status); assertEquals("none", t.stakingRule)
+        assertEquals(500.0, t.oddsCap, 0.0); assertNull(DeclutterText.members(t.memberCount))
+        // an element without an id, a non-object element and a negative or text count are dropped or ignored
+        val l = BetParsers.myTournaments("""[{"name":"no id"}, 5, {"id":"y","member_count":-3}, {"id":"z","member_count":"many"}]""")!!
+        assertEquals(listOf("y", "z"), l.map { it.id }); assertNull(l[0].memberCount); assertNull(l[1].memberCount)
+        // not an array (an error object, empty text, garbage): null so the caller falls back to the plain read
+        assertNull(BetParsers.myTournaments("""{"code":"P0001","message":"NOT_SIGNED_IN"}"""))
+        assertNull(BetParsers.myTournaments("")); assertNull(BetParsers.myTournaments("<html>"))
+    }
+
     @Test fun parsesBetsWithLegsInOrder() {
         val bets = """[{"id":"b1","tournament_id":null,"status":"pending","stake":10.00,"odds_at_placement":4.2,"payout":null,"placed_at":"2026-11-17T10:00:00Z","cancelled_at":null}]"""
         val legs = """[{"bet_id":"b1","leg_no":2,"fixture_label":"X v Y","kickoff_at_placement":"2026-11-20T20:00:00Z","market":"btts","selection":"yes","line":null,"odds_at_placement":1.9,"result":null},

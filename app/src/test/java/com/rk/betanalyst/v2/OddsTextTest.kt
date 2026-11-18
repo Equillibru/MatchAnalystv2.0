@@ -1,5 +1,9 @@
 package com.rk.betanalyst.v2
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -139,6 +143,54 @@ class OddsTextTest {
         assertEquals(1.85, rows.first { it.key == "o25" }.odds!!, 0.0)
         assertNull(rows.first { it.key == "1X" }.odds)
         assertEquals(0.45, f.forecast!!.under25!!, 1e-9); assertEquals(0.75, f.forecast!!.dc1X!!, 1e-9)
+    }
+
+    private val fxBody = """[{"id":5,"kickoff_at":"2026-11-21T19:45:00+00:00","competition":{"name":"PL"},"home":{"name":"A"},"away":{"name":"B"}}]"""
+    private val fcBody = """[{"fixture_id":5,"basis":"blend","market_probabilities":{"match_result":{"1":0.5,"X":0.25,"2":0.25},"total_goals":{"2.5":{"over":0.55,"under":0.45}},"btts":{"yes":0.6,"no":0.4},"double_chance":{"1X":0.75,"X2":0.5,"12":0.75}}}]"""
+
+    @Test fun doubleChanceAndBttsQuotesFromTheContractRowShowAndBecomeLegs() {
+        val body = """[{"fixture_id":5,"fetched_at":"2026-11-20T09:00:00+00:00","last_seen_at":"2026-11-20T11:00:00+00:00","prices":{
+          "match_result":{"1":2.60,"X":3.70,"2":2.60},"double_chance":{"1X":1.50,"12":1.30,"X2":1.55},"btts":{"yes":1.80,"no":2.00},
+          "total_goals":{"0.5":{"over":1.07,"under":8.5},"2.5":{"over":1.85,"under":2.02},"4.5":{"over":6.0,"under":1.1}}}}]"""
+        val o = SupabaseParsers.parseMarketOdds(body)[5L]!!
+        assertEquals(1.50, o.dc1X!!, 0.0); assertEquals(1.30, o.dc12!!, 0.0); assertEquals(1.55, o.dcX2!!, 0.0)
+        assertEquals(1.80, o.bttsYes!!, 0.0); assertEquals(2.00, o.bttsNo!!, 0.0); assertEquals(2.02, o.under25!!, 0.0)
+        val f = SupabaseParsers.parseFixtures(fxBody, fcBody, mapOf(5L to o)).single()
+        val rows = MarketRows.of(f)
+        fun row(k: String) = rows.first { it.key == k }
+        assertEquals("1.50", OddsText.tile(row("1X").odds)); assertEquals("1.55", OddsText.tile(row("X2").odds))
+        assertEquals("1.30", OddsText.tile(row("12").odds)); assertEquals("1.80", OddsText.tile(row("btts").odds))
+        rows.forEach { assertNull(it.key, OddsText.tileReason(it, f, now, false)) } // every tile has its real quote: no reason line
+        // the leg carries the server market/selection names and the stored quote; the server prices the slip itself
+        val leg = MarketRows.leg(f, row("1X"))
+        assertEquals("double_chance", leg.market); assertEquals("1X", leg.selection); assertNull(leg.line); assertEquals(1.50, leg.odds, 0.0)
+        val bt = MarketRows.leg(f, row("btts"))
+        assertEquals("btts", bt.market); assertEquals("yes", bt.selection); assertEquals(1.80, bt.odds, 0.0)
+        val sent = Json.parseToJsonElement(BetRequests.priceBuilder(listOf(leg, bt), null)).jsonObject["p_legs"]!!.jsonArray
+        assertEquals("double_chance", sent[0].jsonObject["market"]!!.jsonPrimitive.content)
+        sent.forEach { assertTrue(it.jsonObject.keys.all { k -> k in setOf("fixture_id", "market", "selection", "line") }) }
+    }
+
+    @Test fun absentOrBadDoubleChanceAndBttsKeysAreNotQuotedAndNothingIsMadeUp() {
+        // an older row (1X2 and goals only) or a row with only some keys: the missing ones read No quote yet / Not quoted
+        val body = """[{"fixture_id":5,"fetched_at":"2026-11-20T09:00:00+00:00","last_seen_at":"2026-11-20T11:00:00+00:00","prices":{
+          "match_result":{"1":2.1,"X":3.4,"2":3.6},"double_chance":{"1X":1.4,"X2":0.0,"12":"n/a"},"btts":{"yes":1.0}}}]"""
+        val o = SupabaseParsers.parseMarketOdds(body)[5L]!!
+        assertEquals(1.4, o.dc1X!!, 0.0)
+        val f = SupabaseParsers.parseFixtures(fxBody, fcBody, mapOf(5L to o)).single()
+        val rows = MarketRows.of(f)
+        // 0.0 is read as a number but is not a quote (must be above 1); a text value or a missing key is no number at all
+        listOf("X2", "12", "btts").forEach { k ->
+            val r = rows.first { it.key == k }
+            assertNull(k, r.odds); assertEquals("No quote yet", OddsText.tile(r.odds))
+            assertEquals(OddsText.MARKET_NOT_QUOTED, OddsText.tileReason(r, f, now, false))
+        }
+        assertEquals("1.40", OddsText.tile(rows.first { it.key == "1X" }.odds))
+        // no stored row at all: a match-level reason, not "Not quoted for this market"
+        val none = SupabaseParsers.parseFixtures(fxBody, fcBody, emptyMap()).single()
+        assertTrue(MarketRows.of(none).all { val why = OddsText.tileReason(it, none, now, false); why != null && why != OddsText.MARKET_NOT_QUOTED })
+        // a leg of a tile without a quote has no price (the screen keeps that tile disabled)
+        assertEquals(0.0, MarketRows.leg(f, rows.first { it.key == "btts" }).odds, 0.0)
     }
 
     @Test fun wordingHasNoBannedWords() {

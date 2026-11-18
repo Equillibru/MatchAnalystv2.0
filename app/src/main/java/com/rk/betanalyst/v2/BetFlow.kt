@@ -69,12 +69,16 @@ object BetFlow {
         val api = api(context)
         if (api == null) { _state.value = _state.value.copy(signedIn = false, tournaments = emptyList(), tournamentsLoaded = true); return }
         try {
-            val t = api.read("tournaments", listOf(
+            val b = try { BetParsers.balances(api.read("my_balances", listOf("select" to "tournament_id,balance"))) } catch (e: Exception) { emptyMap() }
+            // list_my_tournaments gives the member count (contract 4.2a). If it fails for any reason, the plain read is used (no count).
+            val fromRpc = try {
+                val r = api.rpc("list_my_tournaments", "{}")
+                if (r.code in 200..299) BetParsers.myTournaments(r.body, b) else null
+            } catch (e: Exception) { null }
+            val list = fromRpc ?: BetParsers.tournaments(api.read("tournaments", listOf(
                 "select" to "id,creator_id,name,starts_at,ends_at,starting_balance,allowed_markets,staking_rule,min_stake_share,stake_threshold,odds_cap,status",
                 "status" to "eq.open", "order" to "starts_at.asc",
-            ))
-            val b = try { BetParsers.balances(api.read("my_balances", listOf("select" to "tournament_id,balance"))) } catch (e: Exception) { emptyMap() }
-            val list = BetParsers.tournaments(t, b)
+            )), b)
             val cur = _state.value
             val sel = if (cur.selectedTournamentId != null && list.any { it.id == cur.selectedTournamentId }) cur.selectedTournamentId
                 else if (!cur.tournamentsLoaded) list.firstOrNull()?.id else cur.selectedTournamentId?.takeIf { id -> list.any { it.id == id } }
