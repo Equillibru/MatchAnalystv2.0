@@ -609,3 +609,33 @@ Branch `v2/p1-mobile-apif` (from origin/main 02677b1). The server flips its sour
 - Ran: pure parsers (`BetParsers.myTournaments`, `tournaments`) compiled with the Kotlin 2.0.21 compiler from the Gradle distribution and run on sample bodies (empty list, missing fields, bad bodies, object staking rule). Read only: `BadgeUrlsTest`, `OddsTextTest`, `BetApiTest` additions (not run: no Android SDK or Gradle download here), `BetFlow` (Android, network); CI is the first full compile. Never seen on a phone.
 - Decisions: show BTTS No / Under 2.5 / other goal lines as tiles now that the server can hold them? Show closed tournaments from `list_my_tournaments` (with `my_final_rank`) in a past-tournaments list?
 - Phone test after the server flips: (1) Matches tab, open a match of a club that had no crest before: the api-sports logo shows, else initials. (2) Tournaments tab: each card reads `N members` under the name; in airplane mode or with the RPC missing the card shows no count and no error. (3) Open a match in one of the 15 quoted competitions: Both teams to score, `1X`, `X2`, `12` tiles show prices (e.g. 1.50) and can be added; a match without them shows `No quote yet` and `Not quoted for this market.` with the tile not addable. (4) Add `1X` and Both teams to score to a slip: the server price is shown and the bet places.
+
+
+---
+
+# Brand, terms visibility, preset avatars, Profile screen, themes (18 Nov)
+
+Branch `v2/p1-mobile-brand` (from origin/main c5b82a8). Owner requests of 18 Nov. Terms finding: `docs/v2/mobile/TERMS_FINDING.md`.
+
+1. **Terms.** Cause and fix in TERMS_FINDING.md. The gate no longer skips silently while the server is reachable; the terms are
+   reachable from Profile > "Terms and age confirmation" (read-only text, "Accepted on <date>" or "Not accepted yet", Accept button),
+   from Settings > About, and as a "Read the terms" link on the first-run and Account sign-in screens. A one-line diagnostic is shown in small print.
+2. **Name.** User-visible name is Match Analyst (manifest label via `app_name`, Welcome, title fallback, onboarding, notification, scan diagnostics,
+   share text C13, terms text, docs/COPY). `applicationId`, package, deep link `betanalyst://`, prefs keys and signing are unchanged.
+3. **Icon mock-ups.** `docs/v2/ux/icon/` (four SVG concepts, `ICON_SHEET.html`, README with the adaptive-icon plan). Launcher icon not changed.
+4. **Avatars.** `v2/AvatarCatalog.kt` (pure: ids 1..64, fallback, glyph and colourway mapping, initials, name rules, PATCH body),
+   `v2/ProfileStore.kt` (read profile, optimistic save, revert with a plain sentence), `ui/profile/AvatarView.kt` (Canvas, 16 original glyphs in 4 colourways, no image files),
+   `ui/profile/ProfileScreen.kt` (picker sheet: scrollable grid of 56 dp tiles). `SupabaseApi.patchProfile` is `PATCH /rest/v1/profiles?id=eq.<me>`
+   with `Prefer: return=representation` (the column grant allows only `display_name` and `avatar_id`); a 200 with no row is treated as failure.
+   Decision: **preset 1 is the initials avatar** (it is the database default, so "unset" and "chose 1" cannot be told apart); presets 2..64 are glyphs.
+   Shown in the title-row account circle (Matches header and app bar), on the Profile screen, on the join preview (creator) and next to member names in the void list.
+   `get_leaderboard` returns `avatar_id`, but the app has no leaderboard screen yet, so nothing there; `CorrectionApi.parseAvatars` is the reusable reader.
+   No upload, camera, gallery or storage permission was added. An on-device-only photo would be a separate owner decision (it would need a picker or camera permission and would not be seen by other players).
+5. **Profile and Theme.** Tapping the account circle opens Profile: avatar, name, Theme (tiles grouped Dark / Light / Warm / Automatic, one tap applies),
+   then Account, Terms and age confirmation, Settings. Settings keeps a link ("Choose a theme") to it. The picker code moved from `ui/settings/AppearanceSection.kt` to `ui/profile/ThemePicker.kt`.
+6. **Themes.** Removed Ember, Terracotta, Sunrise. Added Ocean (dark teal-navy, cyan), Violet (dark aubergine, lilac), Sky (light blue-white, cobalt, My model deep plum),
+   Rose (light rose-white, deep rose, My model deep teal). Reason: the old set was mostly brown; the new accents are at hues 187, 275, 217 and 343 degrees, and
+   `ThemeContrastTest` requires accents of the same mode to be at least 25 degrees apart. Saved ids migrate (`AppThemes.migrated`: Ember to Cocoa, Terracotta to Rose,
+   Sunrise to Daylight; the stored value is rewritten once); unknown ids fall back to Pitch. Contrast test extended (11 choices, 10 palettes, hue spread, migration);
+   every palette: body, muted and both accents 4.5:1 on bg, card, inner and nav; button text 4.5:1; badge initials 4.5:1; accent on bg at least 3:1.
+   Earlier text in this file that lists Ember, Terracotta or Sunrise is history.

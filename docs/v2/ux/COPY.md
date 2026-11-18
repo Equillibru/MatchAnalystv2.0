@@ -1,4 +1,4 @@
-# Bet Analyst v2 — key wording
+# Match Analyst v2 — key wording
 
 Owner: Product and UX agent. Phase 0 document, revised in phase 1.
 
@@ -53,7 +53,7 @@ bet after kickoff.
 
 Full version (Welcome, age and terms screen, Settings > Legal):
 
-> Bet Analyst is a simulation. Every balance, stake, payout and prize in it is virtual. Nothing
+> Match Analyst is a simulation. Every balance, stake, payout and prize in it is virtual. Nothing
 > here can be bought, cashed out or exchanged for money or anything of value. The app does not
 > place bets with any bookmaker and does not link to one. Probabilities are estimates and are
 > often wrong.
@@ -78,7 +78,7 @@ Checkbox 2:
 
 Line under the checkboxes:
 
-> Bet Analyst is for adults. If you are under 18, please sign out.
+> Match Analyst is for adults. If you are under 18, please sign out.
 
 Button: `Continue`. Secondary: `Sign out`.
 
@@ -237,7 +237,7 @@ Share sheet, "Post to feed" help:
 
 Share sheet, "Share link" help:
 
-> Anyone you send the link to can open it if they have a Bet Analyst account.
+> Anyone you send the link to can open it if they have a Match Analyst account.
 
 Placeholder card in the feed and by link (no pick shown yet; no time is given):
 
@@ -395,7 +395,7 @@ Confirm button: `Create tournament`
 
 Text placed in the Android share sheet:
 
-> Join my Bet Analyst tournament "{name}". Code: {CODE}. {link}
+> Join my Match Analyst tournament "{name}". Code: {CODE}. {link}
 > Virtual money only, adults only.
 
 Invite card help:
@@ -577,7 +577,7 @@ With a prize:
 | Welcome button | `Continue with Google` |
 | Google sign-in failed | `Could not sign in with Google. Try again.` |
 | Account not on the test-users list (C22b) | `This app is by invitation. Ask the person who invited you to add your Google account, then try again.` |
-| Upgrade notice from v1.3 | `Bet Analyst now runs as a shared service. Matches, predictions and tournaments come from the server, so the app no longer needs your API keys. The keys stored on this phone have been deleted. Scheduled scans and their alerts are gone.` |
+| Upgrade notice from v1.3 | `Match Analyst now runs as a shared service. Matches, predictions and tournaments come from the server, so the app no longer needs your API keys. The keys stored on this phone have been deleted. Scheduled scans and their alerts are gone.` |
 | Delete account, heading | `Delete your account` |
 | Delete account, what stays (shown first) | `Your bets in tournaments stay. Other members will still see your picks, stakes, results and your place on the leaderboard, under the name "Deleted user" instead of yours. They stay because other members' standings depend on them.` |
 | Delete account, open bets | `Bets that have not settled keep running and settle as normal. After deletion nobody can cancel them. If you want to cancel one, do it before you delete your account.` |
@@ -731,7 +731,7 @@ Terms screen: heading `Adults only` (C2); body is the full C1 statement; then `T
 > Do not use another person's name or post anything abusive. Members can block and report each other.
 > You can delete your account from the app. Your tournament bets stay under the name "Deleted user".
 
-Boxes: `I am 18 or older.` and `I accept the terms below.` Line: C2 "Bet Analyst is for adults. If you are under 18, please sign out." Buttons: `Continue`, `Sign out`.
+Boxes: `I am 18 or older.` and `I accept the terms below.` Line: C2 "Match Analyst is for adults. If you are under 18, please sign out." Buttons: `Continue`, `Sign out`.
 
 | Situation | Wording |
 | --- | --- |
@@ -775,7 +775,7 @@ Rule: one primary thing per screen, 3 to 4 pieces of information above the fold,
 | Create, step 3, field labels | `Starting balance`, `Bet types`, `Minimum stake`, `Odds limit` (help: `One bet pays at most this many times its stake (2 to 500)`), `Rule stops above this balance` | `Threshold: balance above which the rule stops`, `One bet can pay at most this many times its stake` |
 | Create, review | heading = tournament name; three lines `Runs from 20 Nov to 20 Dec.` / `12 competitions.` / `Everyone starts with 100 of virtual money.`; `Rules cannot be changed after you create the tournament.`; row `All the rules` (full C12 sentences, the C12 "nobody can change them, including you" line, time zone, "Virtual money only.") | the full list and two notes shown at once |
 | Create, buttons | `Next`, `Review`, `Create tournament` (one primary per step) | `Review`, `Back to edit` |
-| Terms, top | `Bet Analyst is a game. All money in it is virtual and cannot be exchanged for anything real. The app does not place bets with any bookmaker.` Row `Read the terms` opens the C1 statement and the five points | C1 statement and the five points shown at once |
+| Terms, top | `Match Analyst is a game. All money in it is virtual and cannot be exchanged for anything real. The app does not place bets with any bookmaker.` Row `Read the terms` opens the C1 statement and the five points | C1 statement and the five points shown at once |
 | Join, before Find | C14 intro; after Find the intro is hidden | intro stayed on screen |
 | Join, preview | `Created by {name}  ·  {n} members`, `You start with 1,000 of virtual money.` (or `You are already in {name}.`); row `See the rules` opens the C12 sentences and `These rules cannot change.` | rules list always open |
 | Tournament card (server) | name; `{n} members  ·  Open` (members only when the server sends the count); the code; row `Details` (ends date, your balance, Copy code, Share link, New code, Stop this code, creator tools). No code yet: `No invite code yet.` | all of that open on the card |
@@ -868,3 +868,33 @@ Reasoning: `docs/v2/mobile/SORTING.md`. Replaces the single `Sort / filter` butt
 | Buttons | `Show 12 matches` / `Show 1 match`; `Reset` (TalkBack `Reset sort` / `Reset filter`) |
 | Sorted list line | `1 · Home win, My model  ·  12 matches`, `Over 2.5 goals, Shared, lowest first, at least 60%  ·  12 matches`; button `Kickoff order` |
 | Row cell, ranked | label `1`, `X`, `2`, `1X`, `X2`, `12`, `Over 2.5`, `Under 2.5`, `Both score` over the percentage |
+
+
+## C34 — Match Analyst, terms always reachable, profile and themes (18 Nov, Mobile, owner approved the C28 wording)
+
+**App name.** The product is now **Match Analyst** wherever a person sees it: launcher label, sign-in screen, title bar fallback,
+About, notification title, share text (C13), terms text (C1, C2, C28), scan diagnostics. Unchanged on purpose: application id and
+package `com.rk.betanalyst`, deep-link scheme `betanalyst://`, prefs keys, signing (so it installs over the old app).
+All earlier C-entries that said "Bet Analyst" were renamed in place.
+
+| Where | Wording |
+| --- | --- |
+| Profile entry (title, hint) | `Terms and age confirmation` / `Read the terms and see whether you have accepted them` |
+| Status line | `Accepted on 17 Nov 2026` / `Not accepted yet` / `Checking...` / `Sign in to see whether you have accepted the terms.` |
+| Signed out, bottom | `Sign in to accept the terms. You can read them without signing in.` |
+| Sign-in screens, small link | `Read the terms` |
+| Gate: check failed (server reachable) | `We could not check whether you have accepted the terms. Read and accept below; this only records it again.` |
+| Small print (diagnostic) | `Terms check: accepted 17 Nov 2026, version 1, server version 1.` / `Terms check: not accepted (age ..., terms ..., accepted version ..., server version ...).` / `Terms check could not finish: <reason>.` |
+| Accept button on the read-only screen | `Accept` (boxes: C28) |
+| Profile: picture | `Choose a picture`, sheet title `Choose a picture`, line `Pictures are presets. Your first one shows your initials. People in your tournaments see the one you pick.` |
+| Profile: name | `Edit name`, field `Display name`, help `2 to 24 characters. Shown to people in your tournaments.`, button `Save name` |
+| Profile, signed out | `Sign in to choose a picture and a name. Themes work without signing in.` |
+| Profile: save errors | `No connection. Nothing was changed. Try again when you are online.` / `You are signed out. Sign in and try again.` / `That could not be saved. Check the name and try again.` / `Something went wrong. Nothing was changed. Try again.` |
+| Name rules | `Use at least 2 characters.` / `Use at most 24 characters.` / `That name is not available.` |
+| Profile: theme section | heading `Theme`; group labels `Dark`, `Light`, `Warm`, `Automatic`; line `Stored on this phone only.` |
+| Settings, appearance | `Choose a theme (on your Profile screen)` |
+
+Theme names and blurbs (replaces the C33 list): `Pitch` Green on black; `Midnight` Deep navy, soft blue accent; `Graphite` Neutral grey,
+white accent; `Ocean` Deep teal-navy, cyan accent; `Violet` Dark aubergine, lilac accent; `Daylight` Light, green accent; `Sky` Light
+blue-white, blue accent; `Cocoa` Dark chocolate, soft gold; `Sand` Warm light, terracotta accent; `Rose` Soft rose-white, deep rose
+accent; `Follow phone` Pitch at night, Daylight by day. Removed: Ember, Terracotta, Sunrise.

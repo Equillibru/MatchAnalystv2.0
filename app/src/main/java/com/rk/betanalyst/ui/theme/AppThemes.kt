@@ -91,9 +91,9 @@ object AppThemes {
     /** Soft rose-white with a deep rose accent, My model in deep teal. Replaces the old Sunrise and Terracotta. */
     val rose = ThemeSpec(
         ThemeId.ROSE, false,
-        bg = 0xFFFFF4F5, card = 0xFFFFFFFF, inner = 0xFFFCE4E8, line = 0xFFEFC7CF,
+        bg = 0xFFFFF4F5, card = 0xFFFFFCFC, inner = 0xFFFCE4E8, line = 0xFFEFC7CF,
         text = 0xFF2B1218, muted = 0xFF6E4650, accent = 0xFFB4234F, accent2 = 0xFF123A47, onAccent = 0xFFFFFFFF,
-        nav = 0xFFFFFFFF, badges = listOf(0xFFA3294F, 0xFF7A3E8A, 0xFF8A4B2A, 0xFF2F5E6B, 0xFF5E4A2E),
+        nav = 0xFFFFFCFC, badges = listOf(0xFFA3294F, 0xFF7A3E8A, 0xFF8A4B2A, 0xFF2F5E6B, 0xFF5E4A2E),
     )
 
     private val warmBadges = listOf(0xFF8A4B2A, 0xFF6B4A2E, 0xFF7A3E3E, 0xFF5E5A2E, 0xFF4F5E4A)
