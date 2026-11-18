@@ -33,7 +33,7 @@ import com.rk.betanalyst.v2.TermsText
 import kotlinx.coroutines.launch
 
 /**
- * "Terms and age confirmation": the same terms text as the first-sign-in gate (COPY C28, wording unchanged), always reachable.
+ * "Terms and disclaimer": the same terms text as the first-sign-in gate (COPY C28, wording unchanged), always reachable.
  * Shows the acceptance state ("Accepted on <date>" or "Not accepted yet"); when not accepted and signed in, the two boxes and an
  * Accept button that calls accept_terms. Signed out, the text can still be read.
  * [onClose] non-null draws its own header with a Close button (used as an overlay on the sign-in screen); null when the
@@ -72,6 +72,9 @@ fun TermsInfoScreen(onClose: (() -> Unit)?) {
                 Text(TermsText.SHORT_POINTS_HEADING, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 TermsText.POINTS.forEach { Text("•  $it", color = c.muted, fontSize = 15.sp) }
                 Text(TermsText.UNDER_18, color = c.muted, fontSize = 13.sp)
+                Text(TermsText.DISCLAIMER_HEADING, color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                Text(TermsText.DISCLAIMER_LEAD, color = c.text, fontSize = 15.sp)
+                TermsText.DISCLAIMER_POINTS.forEach { Text("•  $it", color = c.muted, fontSize = 15.sp) }
                 st.diagnostic?.let { Text(it, color = c.muted, fontSize = 12.sp) }
             }
             if (signedIn && !st.accepted) {

@@ -83,16 +83,7 @@ object TermsGate {
             val api = SupabaseApi(store)
             val ps = api.read("profile_settings", listOf("select" to "age_confirmed_at,terms_accepted_at,terms_version", "user_id" to "eq.${session.userId}"))
             val cfg = api.read("app_config", listOf("select" to "terms_version"))
-            val rec = TermsLogic.evaluate(ps, cfg)
-            if (rec == null) {
-                val why = TermsLogic.unreadableReason(ps, cfg)
-                _state.value = State(Status.Needed, unreadable = true, message = TermsText.CHECK_FAILED, diagnostic = TermsLogic.unreadableDiagnostic(why))
-                return
-            }
-            _state.value = if (rec.needed) _state.value.copy(
-                status = Status.Needed, outdated = TermsLogic.outdated(rec.serverVersion), accepted = false, acceptedAt = rec.acceptedAt,
-                unreadable = false, diagnostic = TermsLogic.diagnostic(rec),
-            ) else State(Status.Ok, accepted = true, acceptedAt = rec.acceptedAt, diagnostic = TermsLogic.diagnostic(rec))
+            _state.value = TermsLogic.stateFor(ps, cfg)
         } catch (e: SupabaseException) {
             if (e.code == 401) {
                 _state.value = _state.value.copy(diagnostic = TermsLogic.unreadableDiagnostic("your sign-in has expired; sign in again"))

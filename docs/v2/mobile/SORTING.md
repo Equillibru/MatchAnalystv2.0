@@ -53,3 +53,12 @@ With an outcome ranked the list is flat (no day headers) under one sticky line `
 ## Code
 
 `v2/MatchSort.kt` (pure: `SortSource`, `SortMarket`, `SortOrder`, `MinPercent`, `MatchSort`, `MatchSortPref`, `MatchSortLogic.apply/valueFor/sortLabel/filterLabel/rankingBy/flipSource/resetSort/resetFilter/...`), `ui/redesign/SortFilterSheet.kt` (`SortSheet`, `FilterSheet`), `ui/redesign/CompactMatchRow.kt` (`CompactTopBar`, `SortFilterButtons`, `TopButton`, `SortedHeader`, `MatchSortStore`, right cell), `ui/redesign/MatchesScreen.kt` (wiring). Tests: `MatchSortTest` (every market ascending and descending for both sources, owner flow, ties and missing numbers, minimum, covered switch, persistence and migration, button and sheet wording, resets, banned words, row always has time and teams).
+
+
+## Filter sheet: Group by competition (18 Nov)
+
+The Filter sheet gains one switch, `Group by competition` (default on), under `Only matches My model covers`. On, with the list sorted by kickoff time, each day shows
+competition headers in the owner's order (`GROUPING.md`). It does nothing while a forecast sort ranks the list (the list is flat, and the
+competition is in the opened row, as before); the sheet says so. Stored separately on this phone (`ui_group`), so the five-field Sort value
+and its tests are unchanged, and `Reset` in the Filter sheet does not touch it. `Show N matches` counts are unaffected (grouping does not hide matches).
+The Tips section above the list is independent of Sort and Filter except that it follows the chosen day (`TIPS.md`).

@@ -99,3 +99,17 @@ Estimate (layout arithmetic, S22 Ultra about 412 x 883 dp, app area about 755 dp
 | 360 x 780 dp (app area about 656) | (656 - 140) / 65 = 7.9, about 7 | (656 - 92) / 65 = 8.7, about 8 |
 
 At font scale 1.15 and above, or under 360 dp, the two buttons wrap to a second row (48 dp), so the old cost returns only there. While an outcome is ranked the flat list has one 44 dp sticky line instead of day headers (unchanged).
+
+
+## Tips and competition headers (18 Nov, branch `v2/p1-mobile-tips`)
+
+Two additions above and inside the list. Estimates by layout arithmetic (S22 Ultra, app area about 755 dp, 65 dp rows), not measured on a device:
+
+| State | Fixed top (title 56 + sections) | Rows visible |
+| --- | --- | --- |
+| Before (day header 36) | 92 dp | 10.2 |
+| Grouped (day header + one competition header 36) | 128 dp | 9.6 |
+| Grouped + Tips collapsed (52 dp) | 180 dp | 8.8 |
+| Grouped + Tips open (120 dp) | 248 dp | 7.8 |
+
+Tips scroll away with the list (first list item, not sticky). Competition header: 28 dp plus 8 dp spacing, scrolls with the content; the day header stays sticky. `Group by competition` off gives the earlier density. Details: `TIPS.md`, `GROUPING.md`.

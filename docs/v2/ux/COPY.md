@@ -898,3 +898,27 @@ Theme names and blurbs (replaces the C33 list): `Pitch` Green on black; `Midnigh
 white accent; `Ocean` Deep teal-navy, cyan accent; `Violet` Dark aubergine, lilac accent; `Daylight` Light, green accent; `Sky` Light
 blue-white, blue accent; `Cocoa` Dark chocolate, soft gold; `Sand` Warm light, terracotta accent; `Rose` Soft rose-white, deep rose
 accent; `Follow phone` Pitch at night, Daylight by day. Removed: Ember, Terracotta, Sunrise.
+
+## C35 — Personalise, theme row, disclaimer, Tips of the day, competition groups (18 Nov, Mobile; owner requested, wording for owner review)
+
+Supersedes the Profile rows of C34 (`Choose a picture`, `Edit name`, theme section heading and group labels on the screen). Terms text (C28) is unchanged.
+
+| Where | Wording |
+| --- | --- |
+| Profile, button | `Personalise` (TalkBack: `Personalise: choose a picture or photo and change your name`) |
+| Profile, theme row | `Theme: Midnight` (TalkBack: `Theme: Midnight. Tap to change.`); sheet title `Theme`, line `Stored on this phone only.` |
+| Profile entries | `Account` / `Sign in with Google, sign out`; `Terms and disclaimer` / `Read the terms and the disclaimer`; `Settings` / `Keys, notifications and preferences` |
+| Personalise sheet | title `Personalise`; photo button `Use a photo from this phone`; line `Only you see this photo, on this phone. It is not uploaded. Other players keep seeing the preset picture.`; `Remove photo`; `Your photo is shown on this phone.`; `Photo saved on this phone.`; `Photo removed.`; failure `That photo could not be used. Try another one.` |
+| Personalise sheet, sections | `Name` (field and help as C34); `Picture other players see` with `Your first one shows your initials. People in your tournaments see the one you pick.`; button `Done` |
+| Terms and disclaimer screen | the C28 terms as before, then heading `Disclaimer` |
+| Disclaimer, lead | `Match Analyst is a game played with virtual money. It is not a bookmaker and it gives no betting advice.` |
+| Disclaimer, points | `Virtual money only. Nothing in the app can be bought, cashed out or exchanged for money or anything of value.` · `Match Analyst is not a bookmaker. It takes no real bets and does not link to a bookmaker.` · `Probabilities are estimates. They are often wrong, and a high number is not a promise.` · `The quotes shown come from bookmakers, for information only. They may be out of date or wrong.` · `Tips of the day and every forecast are not betting advice. Please do not use them to place real bets.` · `There is no guarantee of any result, and no guarantee that the app is free of mistakes or always available.` |
+| Tips, heading | `Tips of the day  ·  Today` (or `Tomorrow`, `Sat 21 Nov`); fold arrow `Show tips` / `Hide tips` |
+| Tips, source chip | `Source: Auto` / `Source: My model` / `Source: Shared` (tap to change) |
+| Tips, card | pick `Arsenal to win`, `1X · Home or draw`, `X2 · Draw or away`, `12 · Home or away`; line `62%  ·  1.45  ·  My model` (or `Shared`) |
+| Tips, none | `No tips today` / `No tips tomorrow` / `No tips for Sat 21 Nov`, then one of: `No matches left to play.` · `No bookmaker quotes are stored for these matches yet.` · `No outcome has a quote of 1.35 or more.` · `My model has no numbers for these matches. Try Source: Auto.` |
+| Tips, info dialog | `How tips are chosen`: `A tip is the outcome the model rates most likely for a match, out of: either team to win (1 or 2) or a double chance (1X, X2, 12). Only outcomes with a bookmaker quote of 1.35 or more count. We show the 5 most likely, from matches that have not started. Tips use My model where it covers the match, otherwise the Shared forecast. Tips are estimates and often wrong. They are not betting advice, and all money in this app is virtual.` |
+| Filter sheet, switch | `Group by competition` / `Matches stay in kickoff order inside each competition. Applies when the list is sorted by kickoff time.` (while a forecast sort is on: `Off while the list is ranked by a forecast number.`) |
+| Competition header | flag, competition name, number of matches (TalkBack: `LaLiga, 3 matches`); no name: `Other matches` |
+
+House rules check: `Tips of the day` and `tip` are the owner's words (the C-list bans the phrase "hot tip" and "tip of the day"; this is the plural heading the owner asked for). "Odds" is not used in the tips strings; "quote" is.

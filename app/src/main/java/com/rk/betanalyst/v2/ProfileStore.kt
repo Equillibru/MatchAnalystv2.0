@@ -32,8 +32,9 @@ object ProfileStore {
     suspend fun refresh(context: Context) {
         val store = SessionStore(context)
         val session = store.load()
-        if (session == null) { _state.value = State(); return }
+        if (session == null) { _state.value = State(); LocalPhotoStore.clear(context); return }
         _state.value = _state.value.copy(signedIn = true, email = session.email)
+        LocalPhotoStore.load(context)
         try {
             val p = SupabaseApi(store).myProfile(session.userId)
             if (p != null) _state.value = _state.value.copy(displayName = p.displayName, avatarId = AvatarCatalog.normalise(p.avatarId))

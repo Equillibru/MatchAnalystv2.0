@@ -1,6 +1,12 @@
 package com.rk.betanalyst.ui.profile
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import com.rk.betanalyst.v2.LocalPhotoStore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -32,11 +38,14 @@ import kotlin.math.sin
  * stay crisp at any size and need no image files. Unknown ids are drawn as preset 1. Decorative unless the caller adds a description.
  */
 @Composable
-fun AvatarView(avatarId: Int?, initials: String, size: Dp = 44.dp, modifier: Modifier = Modifier) {
+fun AvatarView(avatarId: Int?, initials: String, size: Dp = 44.dp, modifier: Modifier = Modifier, photo: ImageBitmap? = null) {
     val cw = AvatarCatalog.colours(avatarId)
     val bg = Color(cw.bg); val fg = Color(cw.fg)
     Box(modifier.size(size).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
-        if (AvatarCatalog.isInitials(avatarId)) {
+        if (photo != null) {
+            // The person's own photo, for this phone only (never uploaded). Already circular; the clip keeps the edge clean.
+            Image(photo, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size))
+        } else if (AvatarCatalog.isInitials(avatarId)) {
             // Constant physical size: the circle is fixed, so the letters must not grow with the font scale.
             val sp = with(LocalDensity.current) { (size * 0.38f).toSp() }
             Text(initials.take(2), color = fg, fontWeight = FontWeight.Bold, fontSize = sp, maxLines = 1)
@@ -45,6 +54,13 @@ fun AvatarView(avatarId: Int?, initials: String, size: Dp = 44.dp, modifier: Mod
             Canvas(Modifier.size(size)) { drawGlyph(glyph, fg, bg) }
         }
     }
+}
+
+/** The signed-in person's own circle: their photo when this phone has one, otherwise the chosen preset (or initials). */
+@Composable
+fun MyAvatar(avatarId: Int?, initials: String, size: Dp = 44.dp, modifier: Modifier = Modifier) {
+    val photo by LocalPhotoStore.bitmap.collectAsState()
+    AvatarView(avatarId, initials, size, modifier, photo)
 }
 
 private fun DrawScope.drawGlyph(glyph: Int, f: Color, b: Color) {

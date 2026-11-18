@@ -639,3 +639,42 @@ Branch `v2/p1-mobile-brand` (from origin/main c5b82a8). Owner requests of 18 Nov
    Sunrise to Daylight; the stored value is rewritten once); unknown ids fall back to Pitch. Contrast test extended (11 choices, 10 palettes, hue spread, migration);
    every palette: body, muted and both accents 4.5:1 on bg, card, inner and nav; button text 4.5:1; badge initials 4.5:1; accent on bg at least 3:1.
    Earlier text in this file that lists Ember, Terracotta or Sunrise is history.
+
+---
+
+# Phase 1, task: Tips of the day, competition groups, Personalise, photo, disclaimer (18 Nov 2026)
+
+Branch `v2/p1-mobile-tips` (from origin/main 0438d08). Owner requests A to F of 18 Nov (after testing the latest build).
+
+## What changed
+
+| Request | Change | Where |
+| --- | --- | --- |
+| A Profile | One `Personalise` button (sheet: photo, name, 64 presets) replaces `Choose a picture` and `Edit name`; the Theme section is one row `Theme: Midnight` with a small swatch, opening a sheet of 3-per-row swatches (one tap applies and closes). Entries: Account, Terms and disclaimer, Settings | `ui/profile/ProfileScreen.kt`, `ThemePicker.kt`, `v2/ProfileText.kt` |
+| B Photo | Photo Picker, 256 x 256 circle PNG in the private no-backup folder, shown in the title circle and the Profile; never uploaded; `Remove photo`; cleared on sign-out. See `PHOTO.md` | `v2/LocalPhotoStore.kt`, `v2/PhotoMath.kt`, `AvatarView.kt` |
+| C Terms | Gate unchanged. Disclaimer section added to the screen behind Profile > `Terms and disclaimer` (also Settings > About). `TERMS_REQUIRED` now opens the gate from every authenticated path (reads, database functions, profile update), not only `rpc`. The gate's start-up decision is a pure function (`TermsLogic.stateFor`) with tests | `v2/TournamentCopy.kt`, `TermsInfoScreen.kt`, `SupabaseApi.kt`, `TournamentApi.kt` |
+| D Groups | Competition headers inside each day, owner order, European cups first on their days, server `display_order` with built-in fallback, switch in Filter. See `GROUPING.md` | `v2/CompetitionOrder.kt`, `MatchesScreen.kt`, `SortFilterSheet.kt` |
+| E Tips | Collapsible `Tips of the day`, top 5, quote >= 1.35, 1/2/1X/X2/12, source chip. See `TIPS.md` | `v2/Tips.kt`, `ui/redesign/TipsSection.kt` |
+
+Profile height (default font, layout arithmetic, not measured): about **400 dp** (12 + avatar row 64 + 12 + button 48 + 12 + theme row 56 + 12 + three entries 3 x 56 + 4 + 12), against about 1070 dp before; it fits a 360 x 640 dp phone (content area about 476 dp) without scrolling. At large text rows grow and the screen scrolls; nothing is cut (buttons and tiles wrap, `heightIn(min)` everywhere).
+
+Matches screen space (S22 Ultra, app area about 755 dp, 65 dp rows): before 10.2 rows; with grouping (one competition header, 36 dp) 9.6; Tips open (120 dp) plus one header 7.8; Tips collapsed (52 dp) plus one header 8.8. Each further competition on screen costs about 0.55 row; the Filter switch gives the old density back.
+
+## Re-verification of TERMS_REQUIRED (request C)
+
+`SupabaseApi.rpc` used to be the only caller of `TermsGate.markNeeded()`. The check is now in `authedRaw` (used by `rpc` and `patchProfile`) and in `authed` (all table reads), through `TermsLogic.isTermsRequired(code, body)`. Test: `ProfileTextTest.termsRequiredIsRecognisedOnEveryFailedAnswerShape` (403, 400, 409, plain and wrapped bodies; never on 2xx or another code), `markNeededOpensTheGate`. "Very next app start": `AppRoot` calls `TermsGate.refresh` on every start; `TermsLogic.stateFor` returns Needed for an account whose `profile_settings` has empty timestamps, an older version, no row, or an unreadable answer (tests `aSignedInAccountWithNoAcceptanceSeesTheGateAtTheNextStart`, `noRowOrAnUnreadableAnswer...`). Limits: the OkHttp call itself is not unit-tested (no mock server dependency; `SessionStore` needs Android); a phone that is offline or whose token expired at start still sees no gate until a call answers (unchanged, documented in TERMS_FINDING.md).
+
+## Not changed
+
+v1.3 scan code, engine, themes and tokens (ThemeContrastTest untouched), Sort sheet, Filter content (one switch added), image hosts, manifest and permissions, server calls (one select gains `display_order` with automatic fallback), My model numbers (never leave the phone), the terms gate screen and its wording (C28).
+
+## Decisions for the owner
+
+1. Tips section height: open 1.8 rows, collapsed 0.8 row. You asked for about 1 to 1.5; say if the open state must also be 1.5 (drop the first card line, 56 dp).
+2. Source chip is three-way (Auto, My model, Shared), default Auto. A two-way toggle would lose "My model where it covers, else Shared".
+3. Tips follow the Filter day (Tomorrow, Weekend); Today and All use today else the next day with matches.
+4. A match with a quote but no Shared double-chance number cannot be tipped as 1X, X2 or 12 from Shared (never derived). Backend could store the server's double-chance probabilities for all matches.
+5. Others in the competition list are A to Z; Comfortable cards are not grouped (they have no day headers).
+6. Photo: confirm local-only. Shared photos need the server and moderation work in `PHOTO.md`.
+7. Competition flags are emoji (no host). If you want real emblems, that is a new image-host decision.
+8. No account-deletion screen exists in the app yet; when it is built it must call `LocalPhotoStore.clear(context)`.
