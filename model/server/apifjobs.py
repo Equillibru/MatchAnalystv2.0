@@ -284,8 +284,12 @@ def process_fixtures(ctx, comp, items, teams, fixtures, commit=True):
             f2 = mp.create(m)
             if f2 is None:
                 res["unmatched"] += 1
-                for s in mp.suggestions(m)[:2]:
+                sug = mp.suggestions(m)[:2]
+                for s in sug:
                     manual(ctx, "%s: %s" % (fx_label(m), s))
+                if not sug:
+                    manual(ctx, "%s [%s]: no database fixture and no same-time candidate (teams not in the database, or not resolvable by id or exact name)" % (
+                        fx_label(m), comp["name"]))
                 continue
             res["created" if commit else "would_create"] += 1
             if commit:

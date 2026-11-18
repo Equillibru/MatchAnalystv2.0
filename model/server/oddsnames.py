@@ -17,7 +17,7 @@ GROUPS = [
     # Premier League, Championship
     ("Brighton & Hove Albion FC", "Brighton and Hove Albion", "Brighton"), ("Wolverhampton Wanderers FC", "Wolverhampton Wanderers", "Wolves"),
     ("West Bromwich Albion FC", "West Brom"), ("Queens Park Rangers FC", "Queens Park Rangers", "QPR"), ("Tottenham Hotspur FC", "Tottenham"),
-    ("Leeds United FC", "Leeds United", "Leeds"), ("Sheffield Wednesday FC", "Sheffield Wednesday"), ("Preston North End FC", "Preston North End"),
+    ("Leeds United FC", "Leeds United", "Leeds"), ("Sheffield Wednesday FC", "Sheffield Wednesday"), ("Preston North End FC", "Preston North End", "Preston"),
     # Bundesliga
     ("FC Bayern München", "Bayern Munich"), ("Borussia Mönchengladbach", "Borussia Monchengladbach"), ("1. FC Köln", "FC Cologne", "FC Koln"),
     ("1. FSV Mainz 05", "Mainz 05", "FSV Mainz 05"), ("TSG 1899 Hoffenheim", "TSG Hoffenheim", "Hoffenheim"), ("FC St. Pauli 1910", "St. Pauli", "FC St. Pauli"),
@@ -53,6 +53,10 @@ GROUPS = [
     ("Bolton", "Bolton Wanderers FC"), ("Birmingham", "Birmingham City FC"), ("Swansea", "Swansea City AFC"),
     ("Lincoln", "Lincoln City FC"), ("Blackburn", "Blackburn Rovers FC"), ("Norwich", "Norwich City FC"),
     ("West Ham", "West Ham United FC"), ("Sabah FA", "Sabah FK"),
+    # second apif-audit round (18 Nov): AF name first, then the database name
+    ("Cardiff", "Cardiff City FC"), ("Cercle Brugge", "Cercle Brugge KSV"), ("KVC Westerlo", "Westerlo"),
+    ("Gençlerbirliği S.K.", "Genclerbirligi SK"), ("Gaziantep FK", "Gazişehir Gaziantep"), ("Panetolikos", "Panetolikos Agrinio"),
+    ("Volos NFC", "Volos FC"), ("PAOK", "PAOK Thessaloniki"), ("Kifisia", "AE Kifisia FC"),
     ("LASK", "LASK Linz"), ("AEK Athens", "PAE AEK", "AEK Athens FC"), ("BSC Young Boys", "Young Boys"), ("FK Crvena Zvezda", "Red Star Belgrade"),
     ("Ferencvárosi TC", "Ferencvaros"), ("FC Red Bull Salzburg", "Red Bull Salzburg"), ("FC Shakhtar Donetsk", "Shakhtar Donetsk"), ("FC Barcelona", "Barcelona"), ("Real Madrid CF", "Real Madrid"),
 ]
