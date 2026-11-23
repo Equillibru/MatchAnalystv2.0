@@ -4,7 +4,11 @@ import android.content.Context
 import com.rk.betanalyst.ai.AiSettings
 import com.rk.betanalyst.core.AppContainer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -86,7 +90,19 @@ object AgentFlow {
 
     fun hasKey(container: AppContainer): Boolean = !container.settings.keys().anthropic.isNullOrBlank()
 
+    /** The agent keeps working when the user switches tab; only New chat stops it. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var job: Job? = null
+
+    fun start(context: Context, container: AppContainer, text: String) {
+        if (_state.value.running) return
+        val app = context.applicationContext
+        job = scope.launch { send(app, container, text) }
+    }
+
     fun clear() {
+        job?.cancel()
+        job = null
         messages = ArrayList()
         _state.value = State()
     }
@@ -123,6 +139,7 @@ object AgentFlow {
             trim()
             runLoop(container, key, ai)
         } catch (e: CancellationException) {
+            dropDanglingTurn()
             throw e
         } catch (e: IOException) {
             dropDanglingTurn()

@@ -33,7 +33,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,7 +52,6 @@ import com.rk.betanalyst.v2.AgentData
 import com.rk.betanalyst.v2.AgentFlow
 import com.rk.betanalyst.v2.AgentItem
 import com.rk.betanalyst.v2.ServerBetStore
-import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
@@ -65,7 +63,6 @@ import java.util.Locale
 fun AgentScreen(container: AppContainer, onOpenBuilder: () -> Unit, onOpenSettings: () -> Unit) {
     val c = rd()
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val st by AgentFlow.state.collectAsState()
     val slip by ServerBetStore.legs.collectAsState()
     var input by rememberSaveable { mutableStateOf("") }
@@ -74,7 +71,7 @@ fun AgentScreen(container: AppContainer, onOpenBuilder: () -> Unit, onOpenSettin
     val send: (String) -> Unit = { text ->
         if (text.isNotBlank() && !st.running) {
             input = ""
-            scope.launch { AgentFlow.send(context, container, text) }
+            AgentFlow.start(context, container, text)
         }
     }
     LaunchedEffect(st.items.size, st.running) {
