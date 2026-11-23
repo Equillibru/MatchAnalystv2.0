@@ -73,6 +73,7 @@ fun TournamentsScreen(
     modifier: Modifier = Modifier,
     onCreateServer: () -> Unit = {},
     onJoinServer: () -> Unit = {},
+    onOpenBuilder: () -> Unit = {},
 ) {
     val vm: TournamentsViewModel = viewModel(factory = AppVmFactory(container) { TournamentsViewModel(it) })
     val ui by vm.state.collectAsStateWithLifecycle()
@@ -94,10 +95,10 @@ fun TournamentsScreen(
         when {
             ui.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
             ui.rows.isEmpty() -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                com.rk.betanalyst.ui.redesign.ServerTournamentsSection(onCreateServer, onJoinServer)
+                com.rk.betanalyst.ui.redesign.ServerTournamentsSection(onCreateServer, onJoinServer, onOpenBuilder)
                 EmptyState(
                     title = "No tournaments on this phone",
-                    body = "Create one with your start balance (can be \$0) and goal.",
+                    body = "Create one with your start balance (can be €0) and goal.",
                     actionLabel = "New on this phone",
                     onAction = { creating = true },
                     icon = Icons.Filled.EmojiEvents,
@@ -108,7 +109,7 @@ fun TournamentsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                item(key = "server") { com.rk.betanalyst.ui.redesign.ServerTournamentsSection(onCreateServer, onJoinServer) }
+                item(key = "server") { com.rk.betanalyst.ui.redesign.ServerTournamentsSection(onCreateServer, onJoinServer, onOpenBuilder) }
                 ui.error?.let { msg -> item { ErrorCard(msg, "Dismiss") { vm.clearError() } } }
                 home?.let { h ->
                     item(key = "home") {
@@ -250,8 +251,8 @@ private fun TournamentEditorDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NumberField(start, { start = it }, "Start \$", Modifier.weight(1f))
-                    NumberField(goal, { goal = it }, "Goal \$", Modifier.weight(1f))
+                    NumberField(start, { start = it }, "Start €", Modifier.weight(1f))
+                    NumberField(goal, { goal = it }, "Goal €", Modifier.weight(1f))
                 }
                 SectionHeader("Rules")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -260,7 +261,7 @@ private fun TournamentEditorDialog(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     NumberField(stakePct, { stakePct = it }, "Min stake %", Modifier.weight(1f))
-                    NumberField(threshold, { threshold = it }, "Until \$", Modifier.weight(1f))
+                    NumberField(threshold, { threshold = it }, "Until €", Modifier.weight(1f))
                 }
                 NumberField(
                     abovePct, { abovePct = it }, "Stake % above threshold",

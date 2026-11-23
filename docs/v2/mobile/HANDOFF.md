@@ -706,3 +706,19 @@ Branch `v2/agent-filter-betfix`.
 
 Verified: GitHub Actions "Android build" compiles and passes unit tests (BUILD SUCCESSFUL). Not verified: anything on the
 phone; a live Claude tool-use round trip; the artifact upload failed because the repository's artifact storage quota is full.
+
+# 23 Nov 2026 (afternoon): tournament feed with Copy bet, euros, pull to refresh, tab order
+
+- **Owner decision (23 Nov), replaces the 15 Nov S2 rule:** members of a tournament see each other's bets in full as soon as
+  they are placed, so a bet can be copied before kickoff. Server: `migrations/0007_open_tournament_bets.sql` (only
+  `private.bet_visibility` changes; every policy and `get_visible_bets` follow). Backend tests: the checks that encoded the
+  leg-by-leg reveal (01: 2 checks, 02: 15, 03: 1, 05: 1) now expect the new rule and are labelled `[0007: ...]`; all 11 files
+  pass on local PostgreSQL 16. **Needs the "Deploy database" workflow run once** (reset = no) before others' open bets appear.
+- App: Tournaments tab, each tournament card has "Bets in this tournament" (`v2/TournamentFeed.kt`,
+  `ui/redesign/TournamentFeedBlock.kt`): member name (from `get_leaderboard`), picks, odds, stake, state; another member's
+  open bet has **Copy bet** (open legs replace the slip, the tournament is selected, the Builder opens and the server prices it).
+- Placing in a tournament: stake buttons follow the tournament's minimum and balance, the stake field starts at the minimum;
+  ODDS_STALE names the match and says why. Known server cause seen today: no odds had been fetched since 18 Nov (see the
+  model-job fix f08b73d), so every fixture was refused as ODDS_STALE until the manual full run of 23 Nov 12:55 UTC.
+- Money shown in euros (`BetErrors.num`, `Fmt.money`, field labels). Claude API costs stay in US dollars.
+- Matches: drag down to refresh (`PullToRefreshBox`). Bottom bar: Matches, My bets, Agent, Tournaments, Stats.

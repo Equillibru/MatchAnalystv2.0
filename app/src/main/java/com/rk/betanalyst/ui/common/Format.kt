@@ -16,11 +16,11 @@ object Fmt {
     private val dayFormat: DateTimeFormatter =
         DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
 
-    /** "$12.50", "-$3.00". */
+    /** "€12.50", "-€3.00" (tournament money is in euros). */
     fun money(v: Double?): String {
         if (v == null || v.isNaN() || v.isInfinite()) return "—"
         val s = String.format(Locale.US, "%,.2f", abs(v))
-        return if (v < 0) "-\$$s" else "\$$s"
+        return if (v < 0) "-€$s" else "€$s"
     }
 
     fun signedMoney(v: Double): String = if (v > 0.0) "+" + money(v) else money(v)
@@ -59,9 +59,9 @@ object Fmt {
 
     fun hhmm(hour: Int, minute: Int): String = String.format(Locale.US, "%02d:%02d", hour, minute)
 
-    /** Lenient number parser for text fields ("1,5", "$20"). */
+    /** Lenient number parser for text fields ("1,5", "€20"). */
     fun parseNum(s: String): Double? =
-        s.trim().replace("$", "").replace(" ", "").replace(',', '.').toDoubleOrNull()
+        s.trim().replace("$", "").replace("€", "").replace(" ", "").replace(',', '.').toDoubleOrNull()
 
     /** Value for pre-filling an input field. */
     fun plain(v: Double?): String {

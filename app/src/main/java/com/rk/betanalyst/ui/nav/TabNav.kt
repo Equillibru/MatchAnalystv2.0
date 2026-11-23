@@ -6,7 +6,7 @@ package com.rk.betanalyst.ui.nav
  */
 object TabNav {
     /** The five top-level tabs, in order. */
-    val TAB_ROUTES = listOf(Routes.MATCHES, Routes.TOURNAMENTS, Routes.AGENT, Routes.TRACKER, Routes.STATS)
+    val TAB_ROUTES = listOf(Routes.MATCHES, Routes.TRACKER, Routes.AGENT, Routes.TOURNAMENTS, Routes.STATS)
 
     /** Screens that are not tabs and are reached from a profile button or a link: Settings, Account, the profile list. */
     val SECONDARY = setOf(Routes.SETTINGS, Routes.ACCOUNT, Routes.PROFILE, Routes.TERMS)

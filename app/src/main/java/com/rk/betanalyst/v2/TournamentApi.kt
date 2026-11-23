@@ -459,7 +459,7 @@ object TournamentSentences {
         out.add("Allowed markets: ${r.markets.joinToString(", ") { marketLabel(it) }.lowercase()}.")
         out.add(
             if (r.minSharePct != null && r.stakeThreshold != null)
-                "Stake at least ${r.minSharePct}% of your balance on every bet until your balance is above ${amount(r.stakeThreshold)}."
+                "Stake at least ${r.minSharePct}% of your balance on every bet until your balance is above €${amount(r.stakeThreshold)}."
             else "Members choose any stake up to their balance.",
         )
         out.add("One bet can pay at most ${amount(r.oddsCap)} times its stake.")
@@ -586,8 +586,8 @@ object CorrectionApi {
     fun effectText(who: String, b: CorrectableBet): String {
         val change = b.balanceChange
         val move = when {
-            change > 0.004 -> "goes up by ${TournamentSentences.amount(change)}"
-            change < -0.004 -> "goes down by ${TournamentSentences.amount(-change)}"
+            change > 0.004 -> "goes up by €${TournamentSentences.amount(change)}"
+            change < -0.004 -> "goes down by €${TournamentSentences.amount(-change)}"
             else -> "does not change"
         }
         return "The stake of ${BetErrors.num(b.stake)} is returned and the payout of ${BetErrors.num(b.payout ?: 0.0)} is taken back. " +

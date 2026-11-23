@@ -427,15 +427,15 @@ private fun SettleDialog(
                     }
                 }
                 when (status) {
-                    BetStatus.WON -> NumberField(payout, { payout = it }, "Payout incl. stake \$", Modifier.fillMaxWidth())
-                    BetStatus.CASHED_OUT -> NumberField(payout, { payout = it }, "Cash-out amount \$", Modifier.fillMaxWidth())
-                    BetStatus.LOST -> Text("Return \$0.00", style = MaterialTheme.typography.bodyMedium)
+                    BetStatus.WON -> NumberField(payout, { payout = it }, "Payout incl. stake €", Modifier.fillMaxWidth())
+                    BetStatus.CASHED_OUT -> NumberField(payout, { payout = it }, "Cash-out amount €", Modifier.fillMaxWidth())
+                    BetStatus.LOST -> Text("Return €0.00", style = MaterialTheme.typography.bodyMedium)
                     BetStatus.VOID -> Text("Stake returned: ${Fmt.money(bet.stake)}", style = MaterialTheme.typography.bodyMedium)
                     BetStatus.PENDING -> Text("Back to pending.", style = MaterialTheme.typography.bodyMedium)
                 }
                 if (status != BetStatus.PENDING) {
                     NumberField(
-                        balanceAfter, { balanceAfter = it }, "Balance after (optional) \$",
+                        balanceAfter, { balanceAfter = it }, "Balance after (optional) €",
                         Modifier.fillMaxWidth(), supportingText = "Use the tournament's real balance if it differs",
                     )
                 }
@@ -515,7 +515,7 @@ private fun BetEditorDialog(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     NumberField(odds, { odds = it }, "Odds", Modifier.weight(1f))
-                    NumberField(stake, { stake = it }, "Stake \$", Modifier.weight(1f))
+                    NumberField(stake, { stake = it }, "Stake €", Modifier.weight(1f))
                 }
                 NumberField(prob, { prob = it }, "Predicted chance % (optional)", Modifier.fillMaxWidth(), decimal = false)
                 OutlinedTextField(

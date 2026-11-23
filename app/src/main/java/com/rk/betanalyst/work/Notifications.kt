@@ -132,5 +132,5 @@ object Notifications {
 
     fun pct(p: Double): String = String.format(Locale.US, "%.0f%%", p * 100.0)
     fun fmt(d: Double): String = String.format(Locale.US, "%.2f", d)
-    fun money(d: Double): String = String.format(Locale.US, "\$%.2f", d)
+    fun money(d: Double): String = String.format(Locale.US, "€%.2f", d)
 }

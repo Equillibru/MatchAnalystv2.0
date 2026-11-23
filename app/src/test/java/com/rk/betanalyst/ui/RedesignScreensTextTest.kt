@@ -18,7 +18,7 @@ class RedesignScreensTextTest {
     @Test fun rulesReadAsSentences() {
         val t = Tournament(1, "Europe", 1000.0, 5000.0, 0L, rules = TournamentRules(minSingleOdds = 1.5, maxSingleOdds = 500.0))
         val r = TournamentText.rules(t)
-        assertTrue(r, r.startsWith("Start with \$1,000.00. Goal \$5,000.00. Odds between 1.50 and 500.00."))
+        assertTrue(r, r.startsWith("Start with €1,000.00. Goal €5,000.00. Odds between 1.50 and 500.00."))
         assertTrue(r.contains("One bet at a time."))
     }
 }

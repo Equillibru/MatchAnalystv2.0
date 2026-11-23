@@ -52,7 +52,7 @@ import java.util.Locale
  * the settled bets that can be voided. The older tournaments on this phone stay below it, untouched.
  */
 @Composable
-fun ServerTournamentsSection(onCreate: () -> Unit, onJoin: () -> Unit) {
+fun ServerTournamentsSection(onCreate: () -> Unit, onJoin: () -> Unit, onOpenBuilder: () -> Unit = {}) {
     val c = rd()
     val context = LocalContext.current
     val st by BetFlow.state.collectAsState()
@@ -68,14 +68,14 @@ fun ServerTournamentsSection(onCreate: () -> Unit, onJoin: () -> Unit) {
             if (st.tournamentsLoaded && st.tournaments.isEmpty())
                 Text("No tournaments yet. Create one, or join a friend's with their code.", color = c.muted, fontSize = 14.sp)
         }
-        st.tournaments.forEach { t -> ServerTournamentCard(t, creator = me != null && t.creatorId == me) }
+        st.tournaments.forEach { t -> ServerTournamentCard(t, creator = me != null && t.creatorId == me, onOpenBuilder = onOpenBuilder) }
     }
 }
 
 private val dayFmt = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 
 @Composable
-private fun ServerTournamentCard(t: ServerTournament, creator: Boolean) {
+private fun ServerTournamentCard(t: ServerTournament, creator: Boolean, onOpenBuilder: () -> Unit) {
     val c = rd()
     val context = LocalContext.current
     val flow by TournamentFlow.state.collectAsState()
@@ -93,6 +93,7 @@ private fun ServerTournamentCard(t: ServerTournament, creator: Boolean) {
             inv == null || !inv.loaded -> Text("Loading...", color = c.muted, fontSize = 14.sp)
             else -> Text(DeclutterText.NO_CODE_SHORT, color = c.muted, fontSize = 14.sp)
         }
+        TournamentFeedBlock(t, onOpenBuilder)
         RdMore(DeclutterText.DETAILS) {
             Text(
                 "Invite-only" + (ends?.let { "  ·  ends $it" } ?: "") + if (creator) "  ·  you created it" else "",
