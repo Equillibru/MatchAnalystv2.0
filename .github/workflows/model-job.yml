@@ -122,7 +122,9 @@ jobs:
           # legacy (default) or api_football: set the variable PRIMARY_SOURCE (Settings > Variables, repository or production environment) to flip, no code change
           PRIMARY_SOURCE: ${{ vars.PRIMARY_SOURCE || 'legacy' }}
           STEP: ${{ inputs.step || (github.event.schedule == '40 16,18 * * *' && 'results' || 'all') }}
-          FULL: ${{ inputs.full && '--full' || '' }}
+          # A run started by the 11:10/14:10 cron is a full run whatever the clock says: GitHub starts scheduled runs hours late
+          # (observed 18-22 Nov: 17:56-19:28 UTC), so run.py's FULL_HOURS clock test never matched and no quotes were fetched.
+          FULL: ${{ (inputs.full || github.event.schedule == '10 11,14 * * *') && '--full' || '' }}
         run: python3 -B -I model/server/run.py "$STEP" $FULL
 
   backfill:
