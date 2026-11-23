@@ -237,7 +237,7 @@ object TipsText {
     const val CARD_LINES = 4
     const val CARD_PEEK_DP = 44
     const val CARD_MIN_DP = 240
-    const val CARD_MAX_DP = 340
+    const val CARD_MAX_DP = 360
 
     /** Same for every card: the screen width less the list padding and a peek of the next card. */
     fun cardWidthDp(screenDp: Int): Int = (screenDp - 16 - CARD_PEEK_DP - 8).coerceIn(CARD_MIN_DP, CARD_MAX_DP)

@@ -52,7 +52,7 @@ Every card has the **same width and height** and the **same four lines**, each o
 1. kickoff and both crests; 2. `home v away`; 3. the pick (`Le Havre AC to win`, `1X · Home or draw`); 4. `62%  ·  1.45  ·  My model`.
 Names are folded to single spaces first (`TipsText.oneLine`), so a name can never add a line. TalkBack still reads the full names.
 
-- Width: screen width - 16 (list padding) - 44 (peek of the next card) - 8, between 240 and 340 dp (`TipsText.cardWidthDp`): 344 dp on a 412 dp phone, so the next card shows as a 44 dp peek (its time and first crest), never as half a text.
+- Width: screen width - 16 (list padding) - 44 (peek of the next card) - 8, between 240 and 360 dp (`TipsText.cardWidthDp`): 344 dp on a 412 dp phone, so the next card shows as a 44 dp peek (its time and first crest), never as half a text.
 - Height: `TipsText.cardHeightDp(fontScale)` = 22 + 62 x font scale (85 dp at normal text, 146 dp at 200%); depends on the font scale only, so all cards grow together.
 - The row is a `LazyRow` with a snap fling (one card at a time).
 - Space: open section = 4 + 44 + 85 + 4 = 137 dp (about 2.1 rows) at normal text; was 120 dp. Collapsed is unchanged (52 dp). Decision for the owner: the card is taller because the match line now has its own row;
