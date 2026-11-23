@@ -678,3 +678,31 @@ v1.3 scan code, engine, themes and tokens (ThemeContrastTest untouched), Sort sh
 6. Photo: confirm local-only. Shared photos need the server and moderation work in `PHOTO.md`.
 7. Competition flags are emoji (no host). If you want real emblems, that is a new image-host decision.
 8. No account-deletion screen exists in the app yet; when it is built it must call `LocalPhotoStore.clear(context)`.
+
+---
+
+# 23 Nov 2026: tournament bet fix, competition filter, Agent tab
+
+Branch `v2/agent-filter-betfix`.
+
+- **Bug (owner report): a bet could not be placed in a tournament.** The Builder's pricing `LaunchedEffect` was keyed on
+  `price is Idle`. `reprice()` set `Loading`, which recomposed, cancelled the effect and with it the `price_builder` call still
+  in flight; the new effect saw "not Idle" and returned. The slip stayed on "Pricing…" and Place bet stayed disabled. Practice
+  had the same path. Fix (`BetFlow`): every price carries the slip it is for (`pricedKey` = legs + tournament); the screen
+  keys its effect on legs, tournament, `tournamentsLoaded` and `priceNonce` (bumped whenever a price is thrown away); answers
+  for a slip that changed are dropped; a cancelled call resets to Idle. This also fixes a second bug: adding a leg after a price
+  arrived kept showing (and placing at) the old slip's price.
+- **Filter sheet: Competitions.** Grouped list (European club cups, Domestic leagues, National teams, Other competitions) with
+  radio marks, flag and match count for the chosen day; more than one can be chosen, "All competitions" clears. Built from the
+  matches already loaded (no network), saved on the phone (`ui_competitions`), applied to the list and the tips. The day chip
+  "All leagues" is now "All dates". Logic: `v2/CompetitionFilter.kt`, tests `CompetitionFilterTest`.
+- **Agent tab** (bottom bar, between Tournaments and My bets). Chat with Claude using the Anthropic key and model from
+  Settings. Tools over the loaded Shared forecast: `list_competitions`, `scan_competition`, `find_match`, `propose_bet`.
+  `propose_bet` is checked on the phone (known fixture, not started, pick exists, no contradictory result picks, one match for a
+  single-match builder, two or more for multi-match) and shown as a card with "Add to slip"; the server prices it in the
+  Builder. Combined chance: product across matches; inside one match exact only for result/double-chance legs, otherwise left
+  to the server (no guessed product). Spend is added to the AI monthly budget; over budget the agent refuses. Logic:
+  `v2/AgentData.kt` (tests `AgentDataTest`), `v2/AgentFlow.kt`; screen `ui/redesign/AgentScreen.kt`.
+
+Verified: GitHub Actions "Android build" compiles and passes unit tests (BUILD SUCCESSFUL). Not verified: anything on the
+phone; a live Claude tool-use round trip; the artifact upload failed because the repository's artifact storage quota is full.

@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CancellationException
 import java.io.IOException
 import java.util.UUID
 
@@ -37,6 +38,10 @@ object BetFlow {
         val betsLoading: Boolean = false,
         val betsError: String? = null,
         val betsNotice: String? = null,
+        /** Which slip ([priceKey]) the current price, or the call in flight, belongs to. A price for another slip is never shown or used. */
+        val pricedKey: String = "",
+        /** Bumped whenever the price is thrown away, so the Builder asks the server again (the screen keys its pricing effect on it). */
+        val priceNonce: Int = 0,
     ) {
         val selected: ServerTournament? get() = tournaments.firstOrNull { it.id == selectedTournamentId }
         val isPractice: Boolean get() = selected == null
@@ -53,8 +58,16 @@ object BetFlow {
     fun clear() { _state.value = State() }
 
     fun select(id: String?) {
-        _state.value = _state.value.copy(selectedTournamentId = id, price = PriceState.Idle, notice = null, reconfirmFrom = null)
+        val cur = _state.value
+        _state.value = cur.copy(selectedTournamentId = id, price = PriceState.Idle, notice = null, reconfirmFrom = null, priceNonce = cur.priceNonce + 1)
     }
+
+    /** The identity of a slip for pricing: its legs and the tournament (null = Practice). */
+    fun priceKey(legs: List<ServerLeg>, tournamentId: String?): String = legs.joinToString("|") { it.key } + "#" + (tournamentId ?: "practice")
+
+    /** The server price for exactly this slip, or null while it is being priced (or was priced for another slip). */
+    fun priceFor(st: State, legs: List<ServerLeg>): ServerPrice? =
+        (st.price as? PriceState.Ready)?.price?.takeIf { st.pricedKey == priceKey(legs, st.selected?.id) }
 
     fun dismissNotice() { _state.value = _state.value.copy(notice = null) }
     fun dismissReceipt() { _state.value = _state.value.copy(receipt = null) }
@@ -112,17 +125,28 @@ object BetFlow {
 
     private fun unavailable() = PriceState.Failed("Price unavailable. Check your connection and try again.", true)
 
+    /**
+     * Asks the server to price [legs] for the selected tournament (or Practice). Safe to call again at any time: an answer that
+     * arrives for a slip that has since changed is dropped, and a cancelled call never leaves the screen stuck on "Pricing…".
+     */
     suspend fun reprice(context: Context, legs: List<ServerLeg>) {
-        if (legs.isEmpty()) { _state.value = _state.value.copy(price = PriceState.Idle); return }
-        val api = api(context)
-        if (api == null) { _state.value = _state.value.copy(price = PriceState.Failed("Sign in to place a bet.", false)); return }
-        _state.value = _state.value.copy(price = PriceState.Loading)
         val tid = _state.value.selected?.id
-        val r = try { api.rpc("price_builder", BetRequests.priceBuilder(legs, tid)) } catch (e: IOException) {
-            _state.value = _state.value.copy(price = unavailable()); return
+        val key = priceKey(legs, tid)
+        if (legs.isEmpty()) { _state.value = _state.value.copy(price = PriceState.Idle, pricedKey = key); return }
+        val api = api(context)
+        if (api == null) { _state.value = _state.value.copy(price = PriceState.Failed("Sign in to place a bet.", false), pricedKey = key); return }
+        _state.value = _state.value.copy(price = PriceState.Loading, pricedKey = key)
+        fun current() = _state.value.pricedKey == key
+        val r = try { api.rpc("price_builder", BetRequests.priceBuilder(legs, tid)) } catch (e: CancellationException) {
+            // The screen asked again (new pick, other tournament) or closed: let the next call take over.
+            if (current() && _state.value.price is PriceState.Loading) _state.value = _state.value.copy(price = PriceState.Idle)
+            throw e
+        } catch (e: IOException) {
+            if (current()) _state.value = _state.value.copy(price = unavailable()); return
         } catch (e: SupabaseException) {
-            _state.value = _state.value.copy(price = PriceState.Failed("Sign in to place a bet.", false)); return
+            if (current()) _state.value = _state.value.copy(price = PriceState.Failed("Sign in to place a bet.", false)); return
         }
+        if (!current()) return
         if (r.code in 200..299) {
             val p = try { BetParsers.priceBuilder(r.body) } catch (e: Exception) { _state.value = _state.value.copy(price = unavailable()); return }
             _state.value = _state.value.copy(price = PriceState.Ready(p))
@@ -148,7 +172,7 @@ object BetFlow {
     suspend fun place(context: Context, legs: List<ServerLeg>, stake: Double) {
         val st = _state.value
         if (st.placing) return
-        val price = (st.price as? PriceState.Ready)?.price ?: return
+        val price = priceFor(st, legs) ?: return
         val api = api(context) ?: run { _state.value = st.copy(notice = "Sign in to place a bet."); return }
         val tid = st.selected?.id
         val key = slipKey(legs, tid, stake)
@@ -182,13 +206,14 @@ object BetFlow {
                 placing = false,
                 reconfirmFrom = price.odds,
                 price = if (np != null) PriceState.Ready(np.copy(limits = price.limits)) else PriceState.Idle,
+                priceNonce = if (np != null) _state.value.priceNonce else _state.value.priceNonce + 1,
                 notice = BetErrors.text(e, ctx(legs, price.odds)),
             )
             return
         }
         val text = BetErrors.text(e, ctx(legs, price.odds))
         if (BetErrors.removesLeg(e)) legs.getOrNull((e.int("leg_no") ?: 0) - 1)?.let { ServerBetStore.remove(it.key) }
-        _state.value = _state.value.copy(placing = false, notice = text, reconfirmFrom = null, price = PriceState.Idle)
+        _state.value = _state.value.copy(placing = false, notice = text, reconfirmFrom = null, price = PriceState.Idle, priceNonce = _state.value.priceNonce + 1)
     }
 
     private suspend fun checkPlaced(context: Context, api: SupabaseApi, requestId: String, legs: List<ServerLeg>) {
@@ -217,7 +242,7 @@ object BetFlow {
         else "Practice bet saved. It uses no balance, settles by itself after the match, and is not counted in your record. Only you can see it unless you share it."
         ServerBetStore.clear()
         _state.value = _state.value.copy(
-            placing = false, receipt = text, notice = null, reconfirmFrom = null, price = PriceState.Idle,
+            placing = false, receipt = text, notice = null, reconfirmFrom = null, price = PriceState.Idle, priceNonce = _state.value.priceNonce + 1,
             requestId = UUID.randomUUID().toString(), requestKey = "", bets = null,
         )
         loadTournaments(context) // new balance, read from the server

@@ -63,7 +63,7 @@ object ServerMatches {
 }
 
 /** Filters of the Matches list (mockup chips). */
-enum class MatchFilter(val label: String) { TODAY("Today"), TOMORROW("Tomorrow"), WEEKEND("Weekend"), ALL("All leagues") }
+enum class MatchFilter(val label: String) { TODAY("Today"), TOMORROW("Tomorrow"), WEEKEND("Weekend"), ALL("All dates") }
 
 object MatchFilters {
     private fun day(iso: String, zone: ZoneId): LocalDate? = try {

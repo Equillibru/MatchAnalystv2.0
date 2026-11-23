@@ -5,8 +5,8 @@ package com.rk.betanalyst.ui.nav
  * or any other secondary screen a tap on any bottom tab must leave it, and system back must work).
  */
 object TabNav {
-    /** The four top-level tabs, in order. */
-    val TAB_ROUTES = listOf(Routes.MATCHES, Routes.TOURNAMENTS, Routes.TRACKER, Routes.STATS)
+    /** The five top-level tabs, in order. */
+    val TAB_ROUTES = listOf(Routes.MATCHES, Routes.TOURNAMENTS, Routes.AGENT, Routes.TRACKER, Routes.STATS)
 
     /** Screens that are not tabs and are reached from a profile button or a link: Settings, Account, the profile list. */
     val SECONDARY = setOf(Routes.SETTINGS, Routes.ACCOUNT, Routes.PROFILE, Routes.TERMS)
@@ -23,6 +23,7 @@ object TabNav {
     fun selectedTab(route: String?): String? = when (route) {
         Routes.MATCHES, Routes.DETAIL, Routes.MATCH, Routes.SCAN, Routes.SUGGESTIONS, Routes.SERVER_MATCH, Routes.BUILDER -> Routes.MATCHES
         Routes.TOURNAMENTS, Routes.CREATE_TOURNAMENT, Routes.JOIN -> Routes.TOURNAMENTS
+        Routes.AGENT -> Routes.AGENT
         Routes.TRACKER -> Routes.TRACKER
         Routes.STATS -> Routes.STATS
         else -> null

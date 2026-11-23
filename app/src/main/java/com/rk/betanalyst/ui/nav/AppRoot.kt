@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -104,6 +105,7 @@ object Routes {
     fun serverMatch(id: Long) = "smatch/$id"
     const val PROFILE = "profile"
     const val TERMS = "terms"
+    const val AGENT = "agent"
     fun detail(id: Long) = "suggestion/$id"
     /** Fixture ids contain ':' (e.g. "fd:123"), so they are URL-encoded; navigation decodes the argument. */
     fun match(suggestionId: Long, fixtureId: String) = "match/$suggestionId/${Uri.encode(fixtureId)}"
@@ -114,6 +116,7 @@ private data class Tab(val route: String, val label: String, val icon: ImageVect
 private val TABS = listOf(
     Tab(Routes.MATCHES, "Matches", Icons.Filled.Home),
     Tab(Routes.TOURNAMENTS, "Tournaments", Icons.Filled.EmojiEvents),
+    Tab(Routes.AGENT, "Agent", Icons.Filled.AutoAwesome),
     Tab(Routes.TRACKER, "My bets", Icons.Filled.Receipt),
     Tab(Routes.STATS, "Stats", Icons.Filled.Analytics),
 )
@@ -131,6 +134,7 @@ private fun titleFor(route: String?): String = when (route) {
     Routes.SETTINGS -> "Settings"
     Routes.ACCOUNT -> "Account"
     Routes.TERMS -> "Terms"
+    Routes.AGENT -> "Agent"
     else -> "Match Analyst"
 }
 
@@ -157,7 +161,7 @@ private fun NavHostController.goTab(route: String) {
 }
 
 /**
- * Root UI: top bar (title, active tournament switcher, settings), bottom navigation with 4 tabs.
+ * Root UI: top bar (title, active tournament switcher, settings), bottom navigation with 5 tabs.
  * [openSuggestionId] opens a suggestion (e.g. from a notification); [onSuggestionOpened] clears it.
  */
 @Composable
@@ -197,7 +201,8 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
 
     // Redesigned screens draw their own header (title, subtitle, avatar); the others keep the app bar.
     val ownHeader = route == Routes.MATCHES || route == Routes.TOURNAMENTS || route == Routes.STATS ||
-        route == Routes.SERVER_MATCH || route == Routes.BUILDER || route == Routes.CREATE_TOURNAMENT || route == Routes.JOIN
+        route == Routes.SERVER_MATCH || route == Routes.BUILDER || route == Routes.CREATE_TOURNAMENT || route == Routes.JOIN ||
+        route == Routes.AGENT
     val rdc = com.rk.betanalyst.ui.redesign.rd()
     Box(Modifier.fillMaxSize()) {
     Scaffold(
@@ -343,6 +348,13 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
                 val sid = entry.arguments?.getLong("sid") ?: 0L
                 val fid = entry.arguments?.getString("fid") ?: ""
                 MatchDetailScreen(container, sid, fid)
+            }
+            composable(Routes.AGENT) {
+                com.rk.betanalyst.ui.redesign.AgentScreen(
+                    container,
+                    onOpenBuilder = { nav.navigate(Routes.BUILDER) { launchSingleTop = true } },
+                    onOpenSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } },
+                )
             }
             composable(Routes.TRACKER) {
                 com.rk.betanalyst.ui.redesign.MyBetsScreen(container, onGoTournaments = { nav.goTab(Routes.TOURNAMENTS) })

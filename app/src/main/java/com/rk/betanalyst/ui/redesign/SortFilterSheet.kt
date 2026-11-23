@@ -17,6 +17,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -34,6 +36,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rk.betanalyst.v2.CompetitionFilter
 import com.rk.betanalyst.v2.FoldText
 import com.rk.betanalyst.v2.GroupText
 import com.rk.betanalyst.v2.MatchFilter
@@ -86,7 +89,7 @@ fun SortSheet(sort: MatchSort, onChange: (MatchSort) -> Unit, count: (MatchSort)
 }
 
 /**
- * The Filter sheet: WHAT to show. When (Today, Tomorrow, Weekend, All leagues), Forecast source (Shared forecast / My model), the
+ * The Filter sheet: WHAT to show. When (Today, Tomorrow, Weekend, All dates), Competitions (grouped list with radio marks), Forecast source (Shared forecast / My model), the
  * switch "Only matches My model covers", and the minimum chance for the outcome chosen in Sort.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -95,19 +98,27 @@ fun FilterSheet(
     sort: MatchSort, onChange: (MatchSort) -> Unit, day: MatchFilter, onDay: (MatchFilter) -> Unit, tournamentName: String?,
     count: (MatchSort, MatchFilter) -> Int, onResetDay: () -> Unit, onDismiss: () -> Unit,
     grouped: Boolean = true, onGrouped: (Boolean) -> Unit = {},
+    competitionSections: List<CompetitionFilter.Section> = emptyList(),
+    competitions: Set<String> = emptySet(),
+    onCompetitions: (Set<String>) -> Unit = {},
     /** Competitions currently in the list (keys), for "Collapse all / Expand all"; empty when the list is flat or ungrouped. */
     foldKeys: List<String> = emptyList(), onFoldAll: (List<String>, Boolean) -> Unit = { _, _ -> },
 ) {
     val c = rd()
     SheetFrame(
-        MatchSortLogic.FILTER_TITLE, showReset = MatchSortLogic.filterActive(sort), resetSpoken = "Reset filter",
-        onReset = { onChange(MatchSortLogic.resetFilter(sort)); onResetDay() }, onDismiss = onDismiss,
+        MatchSortLogic.FILTER_TITLE, showReset = MatchSortLogic.filterActive(sort) || competitions.isNotEmpty(), resetSpoken = "Reset filter",
+        onReset = { onChange(MatchSortLogic.resetFilter(sort)); onResetDay(); onCompetitions(emptySet()) }, onDismiss = onDismiss,
     ) {
         Section(MatchSortLogic.SECTION_WHEN) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MatchFilter.values().forEach { f -> SheetChip(f.label, f == day) { onDay(f) } }
             }
             if (tournamentName != null) Text("Active tournament: $tournamentName", color = c.muted, fontSize = 12.sp)
+        }
+        if (competitionSections.isNotEmpty()) {
+            Section(CompetitionFilter.SECTION) {
+                CompetitionList(competitionSections, competitions, onCompetitions)
+            }
         }
         Section(MatchSortLogic.SECTION_SOURCE) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -152,6 +163,52 @@ fun FilterSheet(
             Text(MatchSortLogic.PICK_MARKET_FIRST, color = c.muted, fontSize = 13.sp)
         }
         ShowButton(count(sort, day), onDismiss)
+    }
+}
+
+/**
+ * The competitions, as one card: "All competitions" first, then a small heading per group (European club cups, Domestic leagues,
+ * National teams, Other competitions) and one row per competition with a radio mark, its flag, its name and its number of matches.
+ * More than one competition can be chosen; "All competitions" clears the choice.
+ */
+@Composable
+private fun CompetitionList(sections: List<CompetitionFilter.Section>, selected: Set<String>, onChange: (Set<String>) -> Unit) {
+    val c = rd()
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.inner).padding(vertical = 4.dp)) {
+        CompetitionRow("", CompetitionFilter.ALL, null, selected.isEmpty(), "${CompetitionFilter.ALL}, ${if (selected.isEmpty()) "selected" else "not selected"}") {
+            onChange(emptySet())
+        }
+        sections.forEach { sec ->
+            Text(
+                sec.group.title, color = c.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 2.dp).semantics { heading() },
+            )
+            sec.choices.forEach { ch ->
+                val on = ch.key in selected
+                CompetitionRow(ch.flag, ch.name, ch.count, on, CompetitionFilter.spokenRow(ch, on)) {
+                    onChange(CompetitionFilter.toggle(selected, ch.key))
+                }
+            }
+        }
+    }
+    Text(CompetitionFilter.NOTE, color = c.muted, fontSize = 12.sp)
+}
+
+@Composable
+private fun CompetitionRow(flag: String, name: String, count: Int?, on: Boolean, spoken: String, onClick: () -> Unit) {
+    val c = rd()
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) { role = Role.RadioButton; contentDescription = spoken; stateDescription = if (on) "Selected" else "Not selected" }
+            .padding(start = 4.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        RadioButton(selected = on, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = c.green, unselectedColor = c.muted),
+            modifier = Modifier.padding(start = 8.dp, end = 4.dp))
+        if (flag.isNotEmpty()) Text(flag, fontSize = 16.sp)
+        Text(name, color = c.text, fontSize = 15.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f))
+        if (count != null) Text("$count", color = c.muted, fontSize = 13.sp)
     }
 }
 
