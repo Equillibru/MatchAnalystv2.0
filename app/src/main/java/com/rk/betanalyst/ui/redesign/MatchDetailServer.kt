@@ -135,23 +135,7 @@ fun MatchDetailServerScreen(fixtureId: Long, onBack: () -> Unit, onOpenBuilder: 
                 }
             }
         }
-        if (legs.isNotEmpty()) {
-            Row(
-                Modifier.align(Alignment.BottomCenter).padding(16.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.inner)
-                    .padding(start = 18.dp, top = 12.dp, bottom = 12.dp, end = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Your bet: ${legs.size} ${if (legs.size == 1) "leg" else "legs"}", color = c.text, fontWeight = FontWeight.Bold)
-                    Text("The server prices it when you open it", color = c.muted, fontSize = 13.sp)
-                }
-                Box(
-                    Modifier.width(96.dp).height(44.dp).clip(RoundedCornerShape(22.dp)).background(c.green).clickable(onClick = onOpenBuilder),
-                    contentAlignment = Alignment.Center,
-                ) { Text("Open", color = c.onGreen, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
-            }
-        }
+        // The bet slip is the dock above the bottom menu (SlipDock), on every screen.
     }
     info?.let { InfoDialog(it, (st.my as? MyModelPhase.Ready)?.learnedFrom) { info = null } }
 }
