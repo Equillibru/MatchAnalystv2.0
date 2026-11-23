@@ -918,7 +918,16 @@ Supersedes the Profile rows of C34 (`Choose a picture`, `Edit name`, theme secti
 | Tips, card | pick `Arsenal to win`, `1X · Home or draw`, `X2 · Draw or away`, `12 · Home or away`; line `62%  ·  1.45  ·  My model` (or `Shared`) |
 | Tips, none | `No tips today` / `No tips tomorrow` / `No tips for Sat 21 Nov`, then one of: `No matches left to play.` · `No bookmaker quotes are stored for these matches yet.` · `No outcome has a quote of 1.35 or more.` · `My model has no numbers for these matches. Try Source: Auto.` |
 | Tips, info dialog | `How tips are chosen`: `A tip is the outcome the model rates most likely for a match, out of: either team to win (1 or 2) or a double chance (1X, X2, 12). Only outcomes with a bookmaker quote of 1.35 or more count. We show the 5 most likely, from matches that have not started. Tips use My model where it covers the match, otherwise the Shared forecast. Tips are estimates and often wrong. They are not betting advice, and all money in this app is virtual.` |
-| Filter sheet, switch | `Group by competition` / `Matches stay in kickoff order inside each competition. Applies when the list is sorted by kickoff time.` (while a forecast sort is on: `Off while the list is ranked by a forecast number.`) |
+| Filter sheet, switch | `Group by competition` / `Each competition shows all matches of its round, in kickoff order, with their dates. Applies when the list is sorted by kickoff time.` (changed 20 Nov, C36) (while a forecast sort is on: `Off while the list is ranked by a forecast number.`) |
 | Competition header | flag, competition name, number of matches (TalkBack: `LaLiga, 3 matches`); no name: `Other matches` |
 
 House rules check: `Tips of the day` and `tip` are the owner's words (the C-list bans the phrase "hot tip" and "tip of the day"; this is the plural heading the owner asked for). "Odds" is not used in the tips strings; "quote" is.
+
+## C36 — Folding competitions and round sections (20 Nov, Mobile, owner feedback). Proposed wording, UX to confirm.
+
+| Where | Text |
+| --- | --- |
+| Competition header (spoken) | `Bundesliga, 7 matches, expanded. Hide matches` / `..., collapsed. Show matches` |
+| Header title with a known round | `Bundesliga · Round 12` (a chevron shows folded or open; the count reads `7 matches`) |
+| Filter sheet, section | `Competitions`: chips `Collapse all` and `Expand all`, note `Tap a competition in the list to fold it. This remembers your choice.` |
+| Row time in round sections | date over time: `Sat 21 Nov` / `15:00` (no new words) |

@@ -113,7 +113,7 @@ jobs:
           name: bet-analyst-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 3
 
       - name: Upload the unit-test reports
         if: always()
@@ -125,4 +125,4 @@ jobs:
             app/build/test-results/
             app/build/reports/problems/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 2

@@ -51,3 +51,33 @@ Compact density only (Comfortable cards keep their flat list, as before: they ha
 `CompetitionOrderTest`: owner list order, fallback by code, key, alias and accent, server number wins, missing number falls back,
 European-cup days vs ordinary days, others A to Z, kickoff order inside, blank names, counts, undated last, parser with and without
 `display_order`, preference default and persistence, wording.
+
+## Round sections and folding (20 Nov, owner feedback on the S22 screenshot)
+
+Owner: competition sections must fold, show a match count, and show **all matches of the current round** (each row with its own date and time), not only those of the selected day.
+
+### What the list looks like now (compact, sorted by kickoff, Group by competition on)
+
+No day headers any more in this mode (a section spans days). One section per competition **and round**, in the order of the table above (then name, then first kickoff). Header: flag, name
+(`Bundesliga`, or `Bundesliga · Round 12` when the round is known), `7 matches`, chevron. Tap = fold or open (44 dp minimum, announced as a button with state). Rows: left column
+`Sat 21 Nov` over `15:00`, then both teams and the forecast cell, unchanged. Ordered by kickoff, then id. With a forecast sort the list is still flat, as before. Group by competition off = day headers, as before.
+
+The day filter picks the sections: a section appears when at least one of its matches is on the chosen day (Today, Tomorrow, Weekend, All leagues = every section). The other filters (My model covered switch) still hide matches inside a section.
+
+Fold state: per competition (all its sections together), saved on this phone (`ui_fold`, key `collapsed_competitions`), default all open. Filter sheet, section `Competitions` (shown only while the list is grouped): `Collapse all` and `Expand all` (they act on the competitions in the list right now, other saved choices stay).
+
+### How a round is identified (two modes, per competition)
+
+| Mode | When | How |
+| --- | --- | --- |
+| COLUMN | every loaded match of the competition has a round key | `fixtures.round` if present, else `fixtures.stage` when it contains a number ("Regular Season - 12", written by the API-Football job from `league.round`). Same key = same round, any dates |
+| WINDOW (fallback, a heuristic) | at least one match of the competition has no key (column absent and stage generic such as `REGULAR_SEASON`) | the competition's loaded matches in kickoff order are cut into windows: a new window when the gap to the previous kickoff is more than 40 hours, or the window would be longer than 96 hours (4 days). Friday to Monday is one window; the next midweek round is another. A guess: a rescheduled match far from its round sits in its own window |
+
+**Current status (20 Nov):** the database has no `round` column (`docs/v2/backend/ROUND_REQUEST.md`), so the app asks for it, gets 400, and runs the fallback. Competitions whose fixtures all carry a numbered `stage` (API-Football created) already run in COLUMN mode through `stage`.
+The request file says what Backend and Model have to add. The app limit of loaded fixtures is now 150 (was 60) so a round is not cut off after a few days. Only upcoming matches are loaded, so matches of the round already played are not listed.
+
+### Code and tests
+
+`v2/Rounds.kt` (`Rounds.sections/partition/keyOf/label`, `FoldPref`, `FoldText`), `v2/SupabaseApi.kt` (`OptionalColumns`, `fixtureSelect`, `round` parsed), `ui/redesign/CompactMatchRow.kt` (`CompetitionHeader`, `CompetitionFoldStore`, row `withDate`),
+`MatchesScreen.kt`, `SortFilterSheet.kt`. `RoundsTest`: window mode (whole matchday on any day, midweek apart, 4-day cap), column mode, stage as key, mixed falls back, order, hidden matches, fold persistence and Collapse/Expand all, select retries (400 for round, for display_order, for both, other errors not swallowed), parser.
+
