@@ -479,7 +479,7 @@ private fun SlipEntry(item: SlipItem, error: String?) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             NumberField(item.oddsText, { BetSlipStore.setOdds(item.key, it) }, "Odds", Modifier.weight(1f))
-            NumberField(item.stakeText, { BetSlipStore.setStake(item.key, it) }, "Stake \$", Modifier.weight(1f))
+            NumberField(item.stakeText, { BetSlipStore.setStake(item.key, it) }, "Stake €", Modifier.weight(1f))
         }
         item.draft.priceNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.tertiary) }
         val o = Fmt.parseNum(item.oddsText)

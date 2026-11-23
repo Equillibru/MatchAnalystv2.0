@@ -292,7 +292,7 @@ class InviteTest {
         assertEquals("Covers 2 competitions: Premier League, La Liga.", s[1])
         assertEquals("Everyone starts with 1,000 of virtual money.", s[2])
         assertEquals("Allowed markets: match result, both teams to score.", s[3])
-        assertEquals("Stake at least 50% of your balance on every bet until your balance is above 2,000.", s[4])
+        assertEquals("Stake at least 50% of your balance on every bet until your balance is above €2,000.", s[4])
         assertEquals("One bet can pay at most 500 times its stake.", s[5])
         assertEquals("Prizes: 1st — Golden Boot; 2nd — Spoon. Prizes are virtual and have no value.", s[6])
     }

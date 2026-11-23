@@ -166,8 +166,8 @@ class BetApiTest {
     @Test fun roundOfCopyWording() {
         assertEquals("Friends Cup has ended. Bets can no longer be placed in it.", BetErrors.text(err("TOURNAMENT_NOT_OPEN"), ctx))
         assertEquals("Friends Cup has ended. Bets can no longer be placed in it.", BetErrors.text(err("TOURNAMENT_CLOSED"), ctx))
-        assertEquals("Your balance in Friends Cup is 80.00. Lower the stake.", BetErrors.text(err("INSUFFICIENT_BALANCE", """{"balance":80}"""), ctx))
-        assertEquals("Stake at least 400.00. Friends Cup's rule is 50% of your balance until your balance is above 100.00.",
+        assertEquals("Your balance in Friends Cup is €80.00. Lower the stake.", BetErrors.text(err("INSUFFICIENT_BALANCE", """{"balance":80}"""), ctx))
+        assertEquals("Stake at least €400.00. Friends Cup's rule is 50% of your balance until your balance is above €100.00.",
             BetErrors.text(err("STAKE_BELOW_MINIMUM", """{"min_stake":400,"balance":800}"""), ctx))
         assertEquals("Enter a stake above 0.", BetErrors.text(err("INVALID_STAKE"), ctx))
         assertEquals("A bet can have at most 20 picks. Remove one to add another.", BetErrors.text(err("TOO_MANY_LEGS", """{"max_legs":20}"""), ctx))
@@ -209,8 +209,8 @@ class StakeChecksTest {
     @org.junit.Test fun stakeRules() {
         org.junit.Assert.assertEquals("Enter a stake above 0.", BetErrors.stakeProblem(null, lim, t))
         org.junit.Assert.assertEquals("Enter a stake above 0.", BetErrors.stakeProblem(0.0, null, null))
-        org.junit.Assert.assertEquals("Your balance in Friends Cup is 80.00. Lower the stake.", BetErrors.stakeProblem(100.0, lim, t))
-        org.junit.Assert.assertTrue(BetErrors.stakeProblem(10.0, lim, t)!!.startsWith("Stake at least 40.00."))
+        org.junit.Assert.assertEquals("Your balance in Friends Cup is €80.00. Lower the stake.", BetErrors.stakeProblem(100.0, lim, t))
+        org.junit.Assert.assertTrue(BetErrors.stakeProblem(10.0, lim, t)!!.startsWith("Stake at least €40.00."))
         org.junit.Assert.assertNull(BetErrors.stakeProblem(50.0, lim, t))
         org.junit.Assert.assertNull(BetErrors.stakeProblem(5.0, null, null)) // practice: any stake above 0
     }

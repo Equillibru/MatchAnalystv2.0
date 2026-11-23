@@ -193,7 +193,7 @@ select t.is('a cancel of the placed bet returns the stake (place_bet and cancel_
   $$select refunded::text from public.cancel_bet((select id from public.bets where client_request_id = '30000000-0000-0000-0000-000000000009'))$$, '50.00');
 select t.err('NOT_FOUND: placing into a tournament one is not in', $$select public.place_bet('30000000-0000-0000-0000-00000000000c', t.tn(1), jsonb_build_array(t.leg(t.f(1), 'match_result', '1')), 1, 2.5) from (select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', true)) s$$, 'NOT_FOUND');
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
-select t.is('B reads none of A''s bets before kickoff', $$select count(*) from public.bets where user_id = t.u('a')$$, '0');
+select t.is('[0007: tournament bets visible to members from placement] B reads none of A''s bets before kickoff', $$select count(*) from public.bets where user_id = t.u('a')$$, '3');
 reset role;
 update public.tournaments set status = 'closed' where id = t.tn(3);
 set local role authenticated;

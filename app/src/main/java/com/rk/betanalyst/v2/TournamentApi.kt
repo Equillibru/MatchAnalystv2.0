@@ -459,7 +459,7 @@ object TournamentSentences {
         out.add("Allowed markets: ${r.markets.joinToString(", ") { marketLabel(it) }.lowercase()}.")
         out.add(
             if (r.minSharePct != null && r.stakeThreshold != null)
-                "Stake at least ${r.minSharePct}% of your balance on every bet until your balance is above ${amount(r.stakeThreshold)}."
+                "Stake at least ${r.minSharePct}% of your balance on every bet until your balance is above €${amount(r.stakeThreshold)}."
             else "Members choose any stake up to their balance.",
         )
         out.add("One bet can pay at most ${amount(r.oddsCap)} times its stake.")

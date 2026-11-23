@@ -154,7 +154,7 @@ rollback to savepoint nolegs;
 insert into public.corrections (tournament_id, bet_id, action, reason, balance_change) values (t.tn(1), t.b(7), 'void_bet', 'server bug', 77);
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
-select t.is('F-6: B cannot read a correction about A''s hidden bet', $$select count(*) from public.corrections$$, '0');
+select t.is('[0007: tournament bets visible to members from placement] F-6: B cannot read a correction about A''s hidden bet', $$select count(*) from public.corrections$$, '1');
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 select t.is('F-6: A can read it (own bet)', $$select count(*) from public.corrections$$, '1');
 reset role;

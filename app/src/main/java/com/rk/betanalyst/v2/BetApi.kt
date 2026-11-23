@@ -258,7 +258,8 @@ data class ErrorContext(
 }
 
 object BetErrors {
-    fun num(v: Double): String = String.format(Locale.US, "%.2f", v)
+    /** Money in bets and tournaments: euros, "€1,250.00". */
+    fun num(v: Double): String = String.format(Locale.US, "€%,.2f", v)
     fun odds(v: Double): String = String.format(Locale.US, "%.2f", v)
 
     private fun legName(l: ServerLeg) = "${l.title}: ${l.matchLabel}"
@@ -275,7 +276,12 @@ object BetErrors {
                     "The odds changed from ${odds(ctx.oldOdds)} to ${odds(new)}. Check the new price before you place the bet."
                 else "The odds changed. Check the new price before you place the bet."
             }
-            "ODDS_STALE" -> "The odds for this match are being refreshed. Nothing was placed. Try again in a few minutes."
+            "ODDS_STALE" -> {
+                val fx = e.num("fixture_id")?.toLong()
+                val m = ctx.legs.firstOrNull { it.fixtureId == fx }?.matchLabel ?: "A match in your bet"
+                "$m has no current bookmaker odds, so it cannot be bet on yet. Odds are fetched once a day for matches in the next " +
+                    "3 days. Remove this pick or try again later."
+            }
             "TOURNAMENT_NOT_OPEN", "TOURNAMENT_CLOSED", "TOURNAMENT_ENDED" -> "$tn has ended. Bets can no longer be placed in it."
             "FIXTURE_STARTED" -> leg?.let { "${it.matchLabel} has started. That pick was removed." } ?: "A match in your bet has started. Remove that pick."
             "MARKET_NOT_ALLOWED" -> "$tn does not allow ${leg?.title ?: "that market"}. Remove this pick or choose another tournament."
@@ -328,6 +334,30 @@ object BetErrors {
         }
         return null
     }
+
+    /**
+     * Quick stake buttons. In a tournament with limits: the minimum the rule asks for, then a quarter, half, three quarters and all of the balance
+     * (whole euros, never below the minimum or above the balance). Otherwise 10, 25, 50, 100.
+     */
+    fun stakeChips(limits: StakeLimits?, inTournament: Boolean): List<Double> {
+        if (!inTournament || limits == null) return listOf(10.0, 25.0, 50.0, 100.0)
+        val bal = limits.balance
+        if (bal <= 0.0) return emptyList()
+        val min = if (limits.minStake > 0.01) Math.ceil(limits.minStake * 100) / 100 else 0.0
+        val out = ArrayList<Double>()
+        if (min > 0) out.add(min)
+        for (f in listOf(0.25, 0.5, 0.75, 1.0)) {
+            val v = if (f == 1.0) Math.floor(bal * 100) / 100 else Math.ceil(bal * f)
+            if (v >= min && v <= bal + 1e-9 && v > 0 && out.none { Math.abs(it - v) < 0.005 }) out.add(v)
+        }
+        return out.sorted().take(4)
+    }
+
+    /** "€10" for whole amounts, "€12.50" otherwise. */
+    fun chip(v: Double): String = if (v == Math.floor(v)) String.format(Locale.US, "€%,.0f", v) else String.format(Locale.US, "€%,.2f", v)
+
+    /** What goes into the stake field for a chip: plain digits, no symbol or grouping. */
+    fun field(v: Double): String = if (v == Math.floor(v)) String.format(Locale.US, "%.0f", v) else String.format(Locale.US, "%.2f", v)
 
     /** Parses what the user typed into the stake field. At most two decimals, above 0. */
     fun parseStake(text: String): Double? {

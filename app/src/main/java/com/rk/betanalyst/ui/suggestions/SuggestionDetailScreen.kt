@@ -447,7 +447,7 @@ private fun MultiPart(
         if (set.multiBuilders.isEmpty()) {
             Text("No multi builders this time.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            NumberField(stakeText, onStakeChange, "Your stake \$", Modifier.fillMaxWidth())
+            NumberField(stakeText, onStakeChange, "Your stake €", Modifier.fillMaxWidth())
             val stake = Fmt.parseNum(stakeText) ?: 0.0
             set.multiBuilders.sortedBy { it.tier?.ordinal ?: -1 }.forEach { b ->
                 Spacer(Modifier.height(4.dp))
@@ -508,7 +508,7 @@ private fun TrackDialog(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     NumberField(odds, { odds = it }, "Odds", Modifier.weight(1f))
-                    NumberField(stake, { stake = it }, "Stake \$", Modifier.weight(1f))
+                    NumberField(stake, { stake = it }, "Stake €", Modifier.weight(1f))
                 }
                 draft.priceNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary) }
                 val o = Fmt.parseNum(odds)

@@ -121,8 +121,8 @@ select t.eq('A edits own display name', (select count(*) from public.profiles wh
 
 -- ---- as B (fellow member of tournament One) ---------------------------------------------------
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
-select t.eq('B does not see A''s tournament bet before kickoff (S2)', (select count(*) from public.bets where id = '20000000-0000-0000-0000-000000000001'), 0);
-select t.eq('B does not see its legs either (S2)', (select count(*) from public.bet_legs where bet_id = '20000000-0000-0000-0000-000000000001'), 0);
+select t.eq('B, a fellow member, sees A''s tournament bet before kickoff (decision of 23 Nov, 0007)', (select count(*) from public.bets where id = '20000000-0000-0000-0000-000000000001'), 1);
+select t.eq('B sees its legs too, so it can copy the bet (0007)', (select count(*) from public.bet_legs where bet_id = '20000000-0000-0000-0000-000000000001'), 1);
 select t.eq('B sees A''s tournament bet after kickoff (S2)', (select count(*) from public.bets where id = '20000000-0000-0000-0000-000000000002'), 1);
 select t.eq('B does not see A''s unshared practice bet', (select count(*) from public.bets where id = '20000000-0000-0000-0000-000000000003'), 0);
 select t.eq('B sees A''s shared practice bet (S1)', (select count(*) from public.bets where id = '20000000-0000-0000-0000-000000000004'), 1);

@@ -115,9 +115,9 @@ private data class Tab(val route: String, val label: String, val icon: ImageVect
 
 private val TABS = listOf(
     Tab(Routes.MATCHES, "Matches", Icons.Filled.Home),
-    Tab(Routes.TOURNAMENTS, "Tournaments", Icons.Filled.EmojiEvents),
-    Tab(Routes.AGENT, "Agent", Icons.Filled.AutoAwesome),
     Tab(Routes.TRACKER, "My bets", Icons.Filled.Receipt),
+    Tab(Routes.AGENT, "Agent", Icons.Filled.AutoAwesome),
+    Tab(Routes.TOURNAMENTS, "Tournaments", Icons.Filled.EmojiEvents),
     Tab(Routes.STATS, "Stats", Icons.Filled.Analytics),
 )
 
@@ -298,6 +298,7 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
                     container,
                     onCreateServer = { nav.navigate(Routes.CREATE_TOURNAMENT) { launchSingleTop = true } },
                     onJoinServer = { nav.navigate(Routes.JOIN) { launchSingleTop = true } },
+                    onOpenBuilder = { nav.navigate(Routes.BUILDER) { launchSingleTop = true } },
                 )
             }
             composable(Routes.CREATE_TOURNAMENT) {

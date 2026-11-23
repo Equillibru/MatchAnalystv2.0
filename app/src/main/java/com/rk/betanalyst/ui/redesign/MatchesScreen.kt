@@ -82,7 +82,7 @@ internal fun profileInitials(): String {
 }
 
 /** Matches tab: Compact (default): one short row per match under sticky day headers; Comfortable: the full cards. */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun MatchesScreen(
     container: AppContainer,
@@ -144,8 +144,14 @@ fun MatchesScreen(
                 SortFilterButtons(sort, { sortOpen = true }, { filterOpen = true }, comps)
             }
         }
+        // Drag the list down to refresh the matches (same as "Refresh matches" below the list).
+        androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+            isRefreshing = st.loading && list != null,
+            onRefresh = { refreshTick++ },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
         LazyColumn(
-            Modifier.weight(1f),
+            Modifier.fillMaxSize(),
             contentPadding = if (compact) PaddingValues(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 16.dp)
             else PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
             verticalArrangement = if (compact) Arrangement.spacedBy(0.dp) else Arrangement.spacedBy(14.dp),
@@ -224,6 +230,7 @@ fun MatchesScreen(
                     LinkRow(if (st.loading) "Refreshing..." else "Refresh matches") { refreshTick++ }
                 }
             }
+        }
         }
     }
     if (sortOpen) {

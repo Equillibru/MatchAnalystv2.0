@@ -2,6 +2,7 @@ package com.rk.betanalyst.ui.redesign
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,6 +81,12 @@ fun BuilderScreen(container: AppContainer, onClose: () -> Unit, onViewBets: () -
     val price = BetFlow.priceFor(st, legs)
     val stakeProblem = BetErrors.stakeProblem(stake, price?.limits, st.selected)
     val returns = if (price != null && stake != null) price.odds * stake else null
+    // A tournament with a minimum stake: start the field at that minimum instead of a stake the server would refuse.
+    val minStake = price?.limits?.minStake?.takeIf { st.selected != null && it > 0.01 }
+    LaunchedEffect(minStake) {
+        val cur = BetErrors.parseStake(stakeText)
+        if (minStake != null && (cur == null || cur < minStake)) stakeText = BetErrors.field(Math.ceil(minStake * 100) / 100)
+    }
     val canPlace = legs.isNotEmpty() && price != null && stakeProblem == null && !st.placing && st.signedIn
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
@@ -208,25 +215,25 @@ fun BuilderScreen(container: AppContainer, onClose: () -> Unit, onViewBets: () -
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
                     Text("Stake", color = c.muted, fontSize = 13.sp)
-                    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(10, 25, 50, 100).forEach { s ->
-                            val on = stake == s.toDouble()
+                    Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BetErrors.stakeChips(price?.limits, st.selected != null).forEach { s ->
+                            val on = stake != null && Math.abs(stake - s) < 0.005
                             Box(
                                 Modifier.height(48.dp).clip(RoundedCornerShape(14.dp)).background(if (on) c.green else c.inner)
-                                    .clickable { stakeText = s.toString() }.padding(horizontal = 14.dp),
+                                    .clickable { stakeText = BetErrors.field(s) }.padding(horizontal = 12.dp),
                                 contentAlignment = Alignment.Center,
-                            ) { Text("$s", color = if (on) c.onGreen else c.text, fontWeight = FontWeight.Bold) }
+                            ) { Text(BetErrors.chip(s), color = if (on) c.onGreen else c.text, fontWeight = FontWeight.Bold, maxLines = 1) }
                         }
                     }
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text("Returns if all win", color = c.muted, fontSize = 13.sp)
-                    Text(returns?.let { String.format(java.util.Locale.US, "%,.2f", it) } ?: "-", color = c.green, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(returns?.let { String.format(java.util.Locale.US, "€%,.2f", it) } ?: "-", color = c.green, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
                 }
             }
             OutlinedTextField(
                 value = stakeText, onValueChange = { stakeText = it.take(12) }, singleLine = true,
-                label = { Text("Stake amount") },
+                label = { Text("Stake amount (€)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = c.text, unfocusedTextColor = c.text, focusedBorderColor = c.green, unfocusedBorderColor = c.line,
@@ -276,7 +283,7 @@ private fun ConfirmDialog(legs: List<ServerLeg>, odds: Double, stake: Double, st
                 }
                 legs.forEach { Text("${it.title}  ·  ${it.matchLabel}", color = c.text, fontSize = 14.sp) }
                 Text("Odds ${BetErrors.odds(odds)}   Stake ${BetErrors.num(stake)}", color = c.text, fontWeight = FontWeight.Bold)
-                Text("Returns if all win ${String.format(java.util.Locale.US, "%,.2f", odds * stake)}", color = c.green, fontWeight = FontWeight.Bold)
+                Text("Returns if all win ${String.format(java.util.Locale.US, "€%,.2f", odds * stake)}", color = c.green, fontWeight = FontWeight.Bold)
                 Text("Priced from the shared forecast.", color = c.muted, fontSize = 13.sp)
                 first?.let { Text("You can cancel until ${kickoffLong(it)}, when the first match kicks off.", color = c.muted, fontSize = 13.sp) }
                 Text(
