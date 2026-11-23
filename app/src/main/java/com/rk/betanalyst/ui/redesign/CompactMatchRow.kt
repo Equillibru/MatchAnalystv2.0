@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
@@ -137,19 +140,48 @@ object MatchGroupStore {
     fun set(context: Context, v: Boolean) { _on.value = v; loaded = true; pref(context).save(v) }
 }
 
-/** Competition header inside a day: a small flag (emoji, no image host), the name and the number of matches. Scrolls with the list. */
+/** Which competitions are folded, remembered on this phone only (SharedPreferences "ui_fold"). Default: all open. */
+object CompetitionFoldStore {
+    private val _collapsed = MutableStateFlow<Set<String>>(emptySet())
+    val collapsed: StateFlow<Set<String>> = _collapsed.asStateFlow()
+    @Volatile private var loaded = false
+
+    private fun pref(context: Context) = com.rk.betanalyst.v2.FoldPref(object : StringKv {
+        private val sp = context.applicationContext.getSharedPreferences("ui_fold", Context.MODE_PRIVATE)
+        override fun get(key: String): String? = sp.getString(key, null)
+        override fun put(key: String, value: String) { sp.edit().putString(key, value).apply() }
+    })
+
+    fun init(context: Context) {
+        if (loaded) return
+        loaded = true
+        _collapsed.value = pref(context).collapsed()
+    }
+
+    fun toggle(context: Context, key: String) { loaded = true; _collapsed.value = pref(context).set(key, key !in _collapsed.value) }
+    fun setAll(context: Context, keys: Collection<String>, collapsed: Boolean) { loaded = true; _collapsed.value = pref(context).setAll(keys, collapsed) }
+}
+
+/** Competition section header: flag (emoji, no image host), name (and round when known), match count, chevron. Tap folds or opens the section. */
 @Composable
-fun CompetitionHeader(flag: String, name: String, count: Int) {
+fun CompetitionHeader(flag: String, title: String, count: Int, collapsed: Boolean, onToggle: () -> Unit) {
     val c = rd()
+    val spoken = com.rk.betanalyst.v2.FoldText.spoken(title, count, collapsed)
     Row(
-        Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp).clip(RoundedCornerShape(6.dp)).background(c.card).heightIn(min = 28.dp).padding(horizontal = 8.dp, vertical = 3.dp)
-            .semantics(mergeDescendants = true) { contentDescription = com.rk.betanalyst.v2.GroupText.spoken(name, count) },
+        Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp).clip(RoundedCornerShape(6.dp)).background(c.card).heightIn(min = 44.dp)
+            .clickable(onClick = onToggle)
+            .semantics(mergeDescendants = true) { contentDescription = spoken; role = Role.Button; stateDescription = if (collapsed) "Collapsed" else "Expanded" }
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (flag.isNotEmpty()) Text(flag, fontSize = 13.sp, maxLines = 1)
-        Text(name, color = c.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        Text(count.toString(), color = c.muted, fontSize = 12.sp)
+        Text(title, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(MatchRowText.count(count), color = c.muted, fontSize = 12.sp, maxLines = 1)
+        androidx.compose.material3.Icon(
+            if (collapsed) androidx.compose.material.icons.Icons.Filled.ExpandMore else androidx.compose.material.icons.Icons.Filled.ExpandLess,
+            contentDescription = null, tint = c.muted,
+        )
     }
 }
 
@@ -181,10 +213,13 @@ private sealed interface CellShow {
 fun CompactMatchRow(
     f: FixtureWithForecast, my: MyModelPhase, expanded: Boolean, stacked: Boolean, sort: MatchSort,
     onToggle: () -> Unit, onOpen: () -> Unit, onInfo: (InfoKind) -> Unit,
+    /** Round sections span several days, so the time carries the date ("Sat 21 Nov" over "15:00") although the list is not ranked. */
+    withDate: Boolean = false,
 ) {
     val c = rd()
     val flat = sort.ranking
-    val txt = MatchRowText.rowTexts(f, withDate = flat)
+    val dated = flat || withDate
+    val txt = MatchRowText.rowTexts(f, withDate = dated)
     val time = txt.time
     val fc = f.forecast
     val ranked = if (flat) MatchSortLogic.valueFor(f, sort) { ExpandedStrip.myProbs(my, it) } else null
@@ -204,13 +239,13 @@ fun CompactMatchRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (flat && time.contains(' ')) {
+                if (dated && time.contains(' ')) {
                     Column(Modifier.widthIn(min = MatchRowText.TIME_DP_FLAT.dp)) {
                         Text(time.substringBeforeLast(' '), color = c.muted, fontSize = 12.sp)
                         Text(time.substringAfterLast(' '), color = c.muted, fontSize = 13.sp, maxLines = 1)
                     }
                 } else {
-                    Text(time, color = c.muted, fontSize = 13.sp, maxLines = 1, modifier = Modifier.widthIn(min = (if (flat) MatchRowText.TIME_DP_FLAT else MatchRowText.TIME_DP).dp))
+                    Text(time, color = c.muted, fontSize = 13.sp, maxLines = 1, modifier = Modifier.widthIn(min = (if (dated) MatchRowText.TIME_DP_FLAT else MatchRowText.TIME_DP).dp))
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     CompactTeam(f.homeName, f.homeImage, stacked)

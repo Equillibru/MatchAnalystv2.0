@@ -22,6 +22,9 @@ object CompetitionOrder {
     const val EUROPA = -2
     const val CONFERENCE = -1
 
+    /** The key of a competition in saved state (collapsed sections): case, accents and spacing ignored. */
+    fun keyOf(name: String): String = norm(name).ifEmpty { "?" }
+
     private fun norm(s: String?): String =
         Normalizer.normalize(s.orEmpty(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase().trim().replace(Regex("\\s+"), " ")
 
@@ -113,7 +116,7 @@ class GroupPref(private val kv: StringKv) {
 
 object GroupText {
     const val SWITCH = "Group by competition"
-    const val NOTE = "Matches stay in kickoff order inside each competition. Applies when the list is sorted by kickoff time."
+    const val NOTE = "Each competition shows all matches of its round, in kickoff order, with their dates. Applies when the list is sorted by kickoff time."
     const val OTHER = "Other matches"
 
     /** TalkBack text of a competition header. */

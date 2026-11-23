@@ -3,7 +3,15 @@ package com.rk.betanalyst.ui.redesign
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +23,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
@@ -94,7 +101,7 @@ object TipsStore {
  * Tips of the day (docs/v2/mobile/TIPS.md): header (title and day, source chip, info icon, fold arrow) and, when open, a row of compact
  * cards you scroll sideways. All of it is computed on the phone from the matches already loaded; no request is made.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun TipsSection(
     fixtures: List<FixtureWithForecast>, my: MyModelPhase, filter: MatchFilter, today: LocalDate, onOpenTip: (Tip) -> Unit,
@@ -152,10 +159,14 @@ fun TipsSection(
                     Text(TipsText.reason(result.reason), color = c.muted, fontSize = 13.sp)
                 }
             } else {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) { result.tips.forEach { TipCard(it) { onOpenTip(it) } } }
+                val widthDp = TipsText.cardWidthDp(LocalConfiguration.current.screenWidthDp)
+                val heightDp = TipsText.cardHeightDp(LocalDensity.current.fontScale)
+                val listState = rememberLazyListState()
+                // Snaps to a card; the next card shows as a peek (its first words), never as clipped text inside one card.
+                LazyRow(
+                    Modifier.fillMaxWidth(), state = listState, flingBehavior = rememberSnapFlingBehavior(listState),
+                    contentPadding = PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) { items(result.tips, key = { it.fixture.id }) { TipCard(it, widthDp, heightDp) { onOpenTip(it) } } }
             }
         }
     }
@@ -167,26 +178,30 @@ fun TipsSection(
     )
 }
 
-/** One tip: kickoff, both badges and names, the pick, then probability, quote and where the probability came from. About 68 dp tall. */
+/**
+ * One tip. Every card has the same width and height (TipsText.cardWidthDp / cardHeightDp) and the same four lines, each on ONE line with an
+ * ellipsis: kickoff with both crests; "home v away"; the pick; "62%  ·  1.45  ·  My model". The height grows with the font scale, for all cards alike.
+ */
 @Composable
-private fun TipCard(t: Tip, onClick: () -> Unit) {
+private fun TipCard(t: Tip, widthDp: Int, heightDp: Int, onClick: () -> Unit) {
     val c = rd()
     val f = t.fixture
     val time = MatchRowText.time(f.kickoffAt)
     val accent = if (t.basis == TipBasis.MY_MODEL) c.blue else c.green
+    val lines = TipsText.cardLines(t, time)
     Column(
-        Modifier.width(220.dp).heightIn(min = 68.dp).clip(RoundedCornerShape(12.dp)).background(c.card).clickable(onClick = onClick)
+        Modifier.width(widthDp.dp).height(heightDp.dp).clip(RoundedCornerShape(12.dp)).background(c.card).clickable(onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = TipsText.spoken(t, time); role = Role.Button }
             .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(time, color = c.muted, fontSize = 12.sp, maxLines = 1)
+            Text(lines[0], color = c.muted, fontSize = 12.sp, maxLines = 1)
             TeamBadge(f.homeName, size = 16, fontSp = 7, imageUrl = f.homeImage)
             TeamBadge(f.awayName, size = 16, fontSp = 7, imageUrl = f.awayImage)
-            Text("${f.homeName} v ${f.awayName}", color = c.muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
-        Text(TipsText.pickLabel(t), color = c.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(TipsText.statLine(t), color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text(lines[1], color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(lines[2], color = c.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(lines[3], color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

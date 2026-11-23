@@ -222,6 +222,32 @@ object TipsText {
 
     fun pickLabel(t: Tip): String = t.pick.label(t.fixture.homeName, t.fixture.awayName)
 
+    /** Whitespace (including line breaks and non-breaking spaces) of a name folded into single spaces, so a name can never add a line. */
+    fun oneLine(s: String): String = s.replace(Regex("[\\s\\u00A0]+"), " ").trim()
+
+    /** "ES Troyes AC v Le Havre AC": shown on ONE line; the screen ellipsizes it when it is too long. */
+    fun matchLine(t: Tip): String = "${oneLine(t.fixture.homeName)} v ${oneLine(t.fixture.awayName)}"
+
+    /**
+     * The four lines of a card, always in this order and always four, whatever the team names: kickoff, "home v away", the pick, and
+     * "62% · 1.45 · My model". The card draws each on one line (ellipsis), so every card has the same layout.
+     */
+    fun cardLines(t: Tip, kickoff: String): List<String> = listOf(kickoff, matchLine(t), oneLine(pickLabel(t)), statLine(t))
+
+    const val CARD_LINES = 4
+    const val CARD_PEEK_DP = 44
+    const val CARD_MIN_DP = 240
+    const val CARD_MAX_DP = 340
+
+    /** Same for every card: the screen width less the list padding and a peek of the next card. */
+    fun cardWidthDp(screenDp: Int): Int = (screenDp - 16 - CARD_PEEK_DP - 8).coerceIn(CARD_MIN_DP, CARD_MAX_DP)
+
+    /**
+     * Same for every card: padding 16 and three 2 dp gaps (22 dp) plus the four lines (about 60 sp at normal text) scaled by the font
+     * scale. It depends on the font scale only, never on a name, so cards never differ in height and nothing clips at 200% text.
+     */
+    fun cardHeightDp(fontScale: Float): Int = (22 + 62 * fontScale.coerceIn(1f, 3f)).toInt() + 1
+
     /** TalkBack text of a card. */
     fun spoken(t: Tip, kickoff: String): String =
         "${t.fixture.homeName} v ${t.fixture.awayName}, kickoff $kickoff. ${pickLabel(t)}, ${t.percent} percent, quote ${quote(t)}, ${t.basis.label}."
