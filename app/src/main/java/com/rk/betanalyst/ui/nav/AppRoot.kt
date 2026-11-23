@@ -251,6 +251,10 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
             ) {
                 SlipBar(slipItems, onOpen = { slipOpen = true })
             }
+            // The bet slip of server matches, docked above the menu on every screen except the full slip itself.
+            if (route != Routes.BUILDER) {
+                com.rk.betanalyst.ui.redesign.SlipDock(onOpenBuilder = { nav.navigate(Routes.BUILDER) { launchSingleTop = true } })
+            }
             // M3: five labels cannot fit at 200% font size. The bar's text is capped at 130% (the icon and the
             // spoken label stay), which keeps "Tournaments" readable instead of clipped. Body text still scales fully.
             val density = androidx.compose.ui.platform.LocalDensity.current
