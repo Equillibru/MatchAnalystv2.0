@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rk.betanalyst.BetAnalystApp
 import com.rk.betanalyst.core.AppContainer
+import com.rk.betanalyst.v2.CompetitionFilter
 import com.rk.betanalyst.v2.CompetitionOrder
 import com.rk.betanalyst.v2.DeclutterText
 import com.rk.betanalyst.v2.TipFocus
@@ -111,6 +112,12 @@ fun MatchesScreen(
     androidx.compose.runtime.remember { MatchGroupStore.init(context) }
     val grouped by MatchGroupStore.on.collectAsState()
     val sort by MatchSortStore.sort.collectAsState()
+    androidx.compose.runtime.remember { MatchCompetitionStore.init(context) }
+    val savedComps by MatchCompetitionStore.selected.collectAsState()
+    // A saved competition with no match loaded any more is ignored, so the list is never empty because of an old choice.
+    val comps = CompetitionFilter.clean(savedComps, list)
+    val setComps: (Set<String>) -> Unit = { MatchCompetitionStore.set(context, it) }
+    val inComps = list?.let { CompetitionFilter.apply(it, comps) }
     val setSort: (MatchSort) -> Unit = { MatchSortStore.set(context, it.normalised()) }
     var sortOpen by remember { mutableStateOf(false) }
     var filterOpen by remember { mutableStateOf(false) }
@@ -121,7 +128,7 @@ fun MatchesScreen(
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         if (compact) {
-            CompactTopBar(sort, onOpenSort = { sortOpen = true }, onOpenFilter = { filterOpen = true }) { AvatarButton(profileInitials(), onOpenAccount) }
+            CompactTopBar(sort, onOpenSort = { sortOpen = true }, onOpenFilter = { filterOpen = true }, competitions = comps) { AvatarButton(profileInitials(), onOpenAccount) }
         } else {
             ScreenHeader("Matches", tournamentName?.let { "Tournament: $it" } ?: "No tournament yet") {
                 AvatarButton(profileInitials(), onOpenAccount)
@@ -131,7 +138,7 @@ fun MatchesScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 MatchFilter.values().forEach { f -> RdChip(f.label, f == filter) { chosen = f.name } }
-                SortFilterButtons(sort, { sortOpen = true }, { filterOpen = true })
+                SortFilterButtons(sort, { sortOpen = true }, { filterOpen = true }, comps)
             }
         }
         LazyColumn(
@@ -145,14 +152,17 @@ fun MatchesScreen(
                 st.error != null -> item { NoticeCard(st.error ?: "", "Try again") { refreshTick++ } }
                 list == null -> item { Text(if (st.loading) "Loading matches..." else "", color = c.muted) }
                 else -> {
-                    val shown = list.filter { MatchFilters.matches(filter, it.kickoffAt, today) }
-                    if (list.isNotEmpty()) item(key = "tips") {
-                        TipsSection(list, st.my, filter, today) { t -> TipFocus.set(t.fixture.id, t.pick.code); onOpenMatch(t.fixture.id) }
+                    val compList = inComps ?: list
+                    val shown = compList.filter { MatchFilters.matches(filter, it.kickoffAt, today) }
+                    if (compList.isNotEmpty()) item(key = "tips") {
+                        TipsSection(compList, st.my, filter, today) { t -> TipFocus.set(t.fixture.id, t.pick.code); onOpenMatch(t.fixture.id) }
                     }
                     if (shown.isEmpty()) {
                         item {
                             Text(
-                                if (list.isEmpty()) "No matches on the server yet." else "No matches for ${filter.label.lowercase()}.",
+                                if (list.isEmpty()) "No matches on the server yet."
+                                else if (comps.isNotEmpty()) "No matches in the chosen competitions for ${filter.label.lowercase()}."
+                                else "No matches for ${filter.label.lowercase()}.",
                                 color = c.muted, fontSize = 15.sp,
                             )
                         }
@@ -211,15 +221,17 @@ fun MatchesScreen(
         }
     }
     if (sortOpen) {
-        val dayShown = list?.filter { MatchFilters.matches(filter, it.kickoffAt, today) } ?: emptyList()
+        val dayShown = inComps?.filter { MatchFilters.matches(filter, it.kickoffAt, today) } ?: emptyList()
         SortSheet(sort, setSort, count = { MatchSortLogic.apply(dayShown, it.normalised(), myProbs).size }, onDismiss = { sortOpen = false })
     }
     if (filterOpen) {
         FilterSheet(
             sort, setSort, filter, onDay = { chosen = it.name }, tournamentName = tournamentName,
-            count = { s, d -> MatchSortLogic.apply(list?.filter { MatchFilters.matches(d, it.kickoffAt, today) } ?: emptyList(), s.normalised(), myProbs).size },
+            count = { s, d -> MatchSortLogic.apply(inComps?.filter { MatchFilters.matches(d, it.kickoffAt, today) } ?: emptyList(), s.normalised(), myProbs).size },
             onResetDay = { chosen = null }, onDismiss = { filterOpen = false },
             grouped = grouped, onGrouped = { MatchGroupStore.set(context, it) },
+            competitionSections = CompetitionFilter.sections(list ?: emptyList(), list?.filter { MatchFilters.matches(filter, it.kickoffAt, today) } ?: emptyList()),
+            competitions = comps, onCompetitions = setComps,
         )
     }
     info?.let { k -> InfoDialog(k, (st.my as? MyModelPhase.Ready)?.learnedFrom, onDismiss = { info = null }) }

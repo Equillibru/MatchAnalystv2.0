@@ -68,16 +68,16 @@ fun BuilderScreen(container: AppContainer, onClose: () -> Unit, onViewBets: () -
 
     LaunchedEffect(Unit) { BetFlow.loadTournaments(context) }
     val legKeys = legs.joinToString("|") { it.key }
-    val priceIdle = st.price is PriceState.Idle
-    // The live preview: the server prices the slip again whenever the picks or the target change.
-    LaunchedEffect(legKeys, st.selectedTournamentId, st.tournamentsLoaded, priceIdle) {
-        if (!st.tournamentsLoaded || !priceIdle) return@LaunchedEffect
+    // The live preview: the server prices the slip again whenever the picks or the target change, or the price was thrown away.
+    // The price state itself is NOT a key: keying on it cancelled the call it had just started and left "Pricing…" forever.
+    LaunchedEffect(legKeys, st.selectedTournamentId, st.tournamentsLoaded, st.priceNonce) {
+        if (!st.tournamentsLoaded) return@LaunchedEffect
         delay(250)
         BetFlow.reprice(context, legs)
     }
 
     val stake = BetErrors.parseStake(stakeText)
-    val price = (st.price as? PriceState.Ready)?.price
+    val price = BetFlow.priceFor(st, legs)
     val stakeProblem = BetErrors.stakeProblem(stake, price?.limits, st.selected)
     val returns = if (price != null && stake != null) price.odds * stake else null
     val canPlace = legs.isNotEmpty() && price != null && stakeProblem == null && !st.placing && st.signedIn
@@ -170,7 +170,9 @@ fun BuilderScreen(container: AppContainer, onClose: () -> Unit, onViewBets: () -
             }
             // The server's price
             if (legs.isNotEmpty()) {
-                when (val p = st.price) {
+                // A price that belongs to another slip (a pick was just added or removed) is shown as "Pricing…", never as this slip's.
+                val shownState = if (st.price is PriceState.Ready && price == null) PriceState.Loading else st.price
+                when (val p = shownState) {
                     is PriceState.Loading, is PriceState.Idle -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Pricing…", color = c.muted, fontSize = 14.sp)
                         CombinedQuote(legs)

@@ -137,6 +137,27 @@ object MatchGroupStore {
     fun set(context: Context, v: Boolean) { _on.value = v; loaded = true; pref(context).save(v) }
 }
 
+/** The competitions chosen in the Filter sheet (empty = all), saved on this phone only. */
+object MatchCompetitionStore {
+    private val _selected = MutableStateFlow<Set<String>>(emptySet())
+    val selected: StateFlow<Set<String>> = _selected.asStateFlow()
+    @Volatile private var loaded = false
+
+    private fun pref(context: Context) = com.rk.betanalyst.v2.CompetitionFilterPref(object : StringKv {
+        private val sp = context.applicationContext.getSharedPreferences("ui_competitions", Context.MODE_PRIVATE)
+        override fun get(key: String): String? = sp.getString(key, null)
+        override fun put(key: String, value: String) { sp.edit().putString(key, value).apply() }
+    })
+
+    fun init(context: Context) {
+        if (loaded) return
+        loaded = true
+        _selected.value = pref(context).load()
+    }
+
+    fun set(context: Context, v: Set<String>) { _selected.value = v; loaded = true; pref(context).save(v) }
+}
+
 /** Competition header inside a day: a small flag (emoji, no image host), the name and the number of matches. Scrolls with the list. */
 @Composable
 fun CompetitionHeader(flag: String, name: String, count: Int) {
@@ -355,7 +376,7 @@ private fun ForecastCell(show: CellShow?, hasForecast: Boolean, expanded: Boolea
  * text (font scale 1.15 and up) do the buttons wrap to a second row, so they never cost a line on a normal phone.
  */
 @Composable
-fun CompactTopBar(sort: MatchSort, onOpenSort: () -> Unit, onOpenFilter: () -> Unit, avatar: @Composable () -> Unit) {
+fun CompactTopBar(sort: MatchSort, onOpenSort: () -> Unit, onOpenFilter: () -> Unit, competitions: Set<String> = emptySet(), avatar: @Composable () -> Unit) {
     val c = rd()
     val second = MatchSortLogic.buttonsOnSecondRow(LocalDensity.current.fontScale, LocalConfiguration.current.screenWidthDp)
     Column(Modifier.fillMaxWidth()) {
@@ -365,12 +386,12 @@ fun CompactTopBar(sort: MatchSort, onOpenSort: () -> Unit, onOpenFilter: () -> U
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text("Matches", color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (!second) SortFilterButtons(sort, onOpenSort, onOpenFilter)
+            if (!second) SortFilterButtons(sort, onOpenSort, onOpenFilter, competitions)
             avatar()
         }
         if (second) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SortFilterButtons(sort, onOpenSort, onOpenFilter)
+                SortFilterButtons(sort, onOpenSort, onOpenFilter, competitions)
             }
         }
     }
@@ -378,9 +399,13 @@ fun CompactTopBar(sort: MatchSort, onOpenSort: () -> Unit, onOpenFilter: () -> U
 
 /** The two buttons: Sort and Filter. Each is grey when nothing is chosen and green, with a short label, when something is. */
 @Composable
-fun SortFilterButtons(sort: MatchSort, onOpenSort: () -> Unit, onOpenFilter: () -> Unit) {
+fun SortFilterButtons(sort: MatchSort, onOpenSort: () -> Unit, onOpenFilter: () -> Unit, competitions: Set<String> = emptySet()) {
     TopButton(MatchSortLogic.sortLabel(sort), MatchSortLogic.sortActive(sort), MatchSortLogic.sortSpoken(sort), onOpenSort)
-    TopButton(MatchSortLogic.filterLabel(sort), MatchSortLogic.filterActive(sort), MatchSortLogic.filterSpoken(sort), onOpenFilter)
+    TopButton(
+        com.rk.betanalyst.v2.CompetitionFilter.filterLabel(sort, competitions),
+        MatchSortLogic.filterActive(sort) || competitions.isNotEmpty(),
+        com.rk.betanalyst.v2.CompetitionFilter.filterSpoken(sort, competitions), onOpenFilter,
+    )
 }
 
 @Composable
