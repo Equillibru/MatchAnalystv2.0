@@ -68,7 +68,11 @@ object AgentFlow {
     private const val ENDPOINT = "https://api.anthropic.com/v1/messages"
     private const val API_VERSION = "2023-06-01"
     private const val DEFAULT_MODEL = "claude-sonnet-5-5"
-    private const val MAX_TOKENS = 1500
+    private const val MAX_TOKENS = 4096
+    /** How often one question may be resumed after Claude hit the length limit in the middle of a tool call. */
+    private const val MAX_RESUMES = 2
+    private const val RESUME_NOTE = "Your last reply hit the length limit, so its last tool call was cut off and dropped. Go on from " +
+        "here: at most one propose_bet call per reply, reasoning in two short sentences."
     private const val MAX_TURNS = 8
     /** Older turns are dropped beyond this many messages so one long chat cannot grow the cost without limit. */
     private const val MAX_MESSAGES = 40
@@ -156,6 +160,7 @@ object AgentFlow {
         val model = container.settings.claudeModel.trim().ifEmpty { DEFAULT_MODEL }
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone).format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.ENGLISH))
+        var resumes = 0
         repeat(MAX_TURNS) {
             _state.value = _state.value.copy(step = "Thinking…")
             val body = buildJsonObject {
@@ -178,11 +183,33 @@ object AgentFlow {
             val words = content.filterIsInstance<JsonObject>().filter { str(it["type"]) == "text" }
                 .mapNotNull { str(it["text"])?.trim() }.filter { it.isNotEmpty() }.joinToString("\n\n")
             if (words.isNotEmpty()) add { AgentItem.Agent(it, words) }
-            val calls = content.filterIsInstance<JsonObject>().filter { str(it["type"]) == "tool_use" }
+            var calls = content.filterIsInstance<JsonObject>().filter { str(it["type"]) == "tool_use" }
             val stop = str(root["stop_reason"])
-            if (calls.isEmpty() || stop != "tool_use") {
+            // Cut off by the length limit in the middle of a tool call (several long propose_bet calls in one reply): the last call is
+            // incomplete. Drop it, run the complete ones, tell Claude, and go on, instead of ending the answer with nothing to show.
+            var resumeNote = false
+            if (stop == "max_tokens" && calls.isNotEmpty() && resumes < MAX_RESUMES) {
+                resumes++
+                val cut = calls.last()
+                val kept = content.filter { it !== cut }
+                messages[messages.size - 1] = buildJsonObject {
+                    put("role", "assistant")
+                    put("content", if (kept.isEmpty()) JsonArray(listOf(buildJsonObject { put("type", "text"); put("text", "(cut off)") })) else JsonArray(kept))
+                }
+                calls = calls.dropLast(1)
+                resumeNote = true
+                _state.value = _state.value.copy(step = "Answer was long, continuing…")
+            } else if (calls.isEmpty() || stop != "tool_use") {
+                // A reply that ends here must not keep unanswered tool calls, or the next question is refused by the API.
+                if (calls.isNotEmpty()) {
+                    val kept = content.filter { (it as? JsonObject)?.let { o -> str(o["type"]) == "tool_use" } != true }
+                    messages[messages.size - 1] = buildJsonObject {
+                        put("role", "assistant")
+                        put("content", if (kept.isEmpty()) JsonArray(listOf(buildJsonObject { put("type", "text"); put("text", "(cut off)") })) else JsonArray(kept))
+                    }
+                }
                 if (stop == "refusal") add { AgentItem.Status(it, "Claude declined this request.", true) }
-                if (stop == "max_tokens") add { AgentItem.Status(it, "The answer was cut short. Ask for less at once.") }
+                if (stop == "max_tokens") add { AgentItem.Status(it, "The answer was cut short by the length limit. Ask for one competition or fewer bets at once.") }
                 return
             }
             val results = buildJsonArray {
@@ -198,6 +225,7 @@ object AgentFlow {
                         put("content", out.toString())
                     })
                 }
+                if (resumeNote) add(buildJsonObject { put("type", "text"); put("text", RESUME_NOTE) })
             }
             messages.add(buildJsonObject { put("role", "user"); put("content", results) })
         }
