@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rk.betanalyst.v2.FoldText
 import com.rk.betanalyst.v2.GroupText
 import com.rk.betanalyst.v2.MatchFilter
 import com.rk.betanalyst.v2.MatchSort
@@ -94,6 +95,8 @@ fun FilterSheet(
     sort: MatchSort, onChange: (MatchSort) -> Unit, day: MatchFilter, onDay: (MatchFilter) -> Unit, tournamentName: String?,
     count: (MatchSort, MatchFilter) -> Int, onResetDay: () -> Unit, onDismiss: () -> Unit,
     grouped: Boolean = true, onGrouped: (Boolean) -> Unit = {},
+    /** Competitions currently in the list (keys), for "Collapse all / Expand all"; empty when the list is flat or ungrouped. */
+    foldKeys: List<String> = emptyList(), onFoldAll: (List<String>, Boolean) -> Unit = { _, _ -> },
 ) {
     val c = rd()
     SheetFrame(
@@ -132,6 +135,13 @@ fun FilterSheet(
             Switch(checked = sort.onlyCovered, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = c.green, checkedThumbColor = c.onGreen))
         }
         SwitchRow(GroupText.SWITCH, if (sort.ranking) "Off while the list is ranked by a forecast number." else GroupText.NOTE, grouped) { onGrouped(!grouped) }
+        if (foldKeys.isNotEmpty()) Section(FoldText.SECTION) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SheetChip(FoldText.COLLAPSE_ALL, false) { onFoldAll(foldKeys, true); onDismiss() }
+                SheetChip(FoldText.EXPAND_ALL, false) { onFoldAll(foldKeys, false); onDismiss() }
+            }
+            Text(FoldText.FOLD_NOTE, color = c.muted, fontSize = 12.sp)
+        }
         if (sort.market != null) {
             Section("${MatchSortLogic.SECTION_MIN}: ${sort.market.menuLabel}") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

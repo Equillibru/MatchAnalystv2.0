@@ -267,4 +267,59 @@ class TipsTest {
         TipFocus.set(1, "1X"); assertEquals("1X", TipFocus.codeFor(1)); assertNull(TipFocus.codeFor(2))
         TipFocus.clear(); assertNull(TipFocus.codeFor(1))
     }
+
+    // --- uniform cards (owner, 20 Nov: names wrapped, clipped, cut off) ----------------------------------------------------------
+
+    private fun tipOf(home: String, away: String, id: Long = 1): Tip {
+        val f = fx(id, kick, sf(0.6, 0.25, 0.15), od(home = 1.45), home, away)
+        return TipsLogic.bestFor(f, TipSource.SHARED, mine)!!
+    }
+
+    @Test fun everyCardHasTheSameFourLinesWhateverTheNames() {
+        val names = listOf(
+            "Lyon" to "Nice",
+            "ES Troyes AC" to "Le Havre AC",
+            "Cercle Brugge Koninklijke Sportvereniging" to "Royal Union Saint-Gilloise Bruxelles",
+            "A\nB" to "  C   D  ",
+        )
+        for ((h, a) in names) {
+            val lines = TipsText.cardLines(tipOf(h, a), "18:00")
+            assertEquals(TipsText.CARD_LINES, lines.size)
+            lines.forEach { l -> assertFalse("a line has a line break: $l", l.contains('\n')) }
+            assertEquals("18:00", lines[0])
+            assertTrue(lines[1].contains(" v "))
+            assertEquals("60%  ·  1.45  ·  Shared", lines[3])
+        }
+    }
+
+    @Test fun longOrOddNamesStayOnOneLineAndAreNeverCutByTheApp() {
+        val t = tipOf("Cercle Brugge Koninklijke Sportvereniging", "Royal Union Saint-Gilloise")
+        assertEquals("Cercle Brugge Koninklijke Sportvereniging v Royal Union Saint-Gilloise", TipsText.matchLine(t)) // the screen adds the ellipsis
+        assertEquals("A B v C D", TipsText.matchLine(tipOf("A\nB", " C\u00A0 D ")))
+        assertEquals("Le Havre AC to win", TipsText.cardLines(tipOf("ES Troyes AC", "Le Havre AC").copy(pick = TipPick.AWAY), "18:00")[2])
+        // TalkBack still hears the full names.
+        assertTrue(TipsText.spoken(t, "18:00").contains("Cercle Brugge Koninklijke Sportvereniging v Royal Union Saint-Gilloise"))
+    }
+
+    @Test fun cardSizeIsTheSameForAllCardsAndGrowsOnlyWithFontScale() {
+        assertEquals(TipsText.cardWidthDp(412), TipsText.cardWidthDp(412))
+        val h = listOf(1f, 1.15f, 1.3f, 1.5f, 2f).map { TipsText.cardHeightDp(it) }
+        assertEquals(h.sorted(), h)                       // never shrinks as text grows
+        assertTrue(h.last() > h.first())
+        assertEquals(TipsText.cardHeightDp(1f), TipsText.cardHeightDp(0.8f))   // small text does not make a shorter, different card
+        // 4 lines at 200%: 12 + 12 + 14 + 12 sp at 1.2 line height, doubled, plus padding and gaps, must fit.
+        assertTrue(TipsText.cardHeightDp(2f) >= ((12 + 12 + 14 + 12) * 1.25 * 2 + 22).toInt())
+        assertTrue(TipsText.cardHeightDp(1f) in 80..100)
+    }
+
+    @Test fun nextCardAlwaysPeeksOnPhonesFromSmallToLarge() {
+        for (screen in listOf(320, 360, 392, 412, 480)) {
+            val w = TipsText.cardWidthDp(screen)
+            assertTrue("screen $screen card $w", w in TipsText.CARD_MIN_DP..TipsText.CARD_MAX_DP)
+            // 8 dp list padding + card + 8 dp gap leaves room for a peek of the next card (at least about 24 dp) on 360 dp and wider.
+            if (screen >= 360) assertTrue("screen $screen", screen - 8 - w - 8 >= 24)
+        }
+        // 412 dp (S22 Ultra class): one card, then a 44 dp peek.
+        assertEquals(412 - 16 - TipsText.CARD_PEEK_DP - 8, TipsText.cardWidthDp(412))
+    }
 }

@@ -51,6 +51,8 @@ data class FixtureWithForecast(
     val odds: ServerOdds? = null,
     val homeImage: String? = null,
     val awayImage: String? = null,
+    /** `fixtures.round` (backend request docs/v2/backend/ROUND_REQUEST.md); null while that column does not exist or has no value. */
+    val round: String? = null,
 )
 
 /** Pure parsers, unit-tested without Android. */
@@ -185,6 +187,7 @@ object SupabaseParsers {
                 odds = odds[id],
                 homeImage = imageUrl(o["home"]),
                 awayImage = imageUrl(o["away"]),
+                round = str(o["round"]),
             )
         }
     }
@@ -301,24 +304,18 @@ class SupabaseApi(private val store: SessionStore) {
     data class Upcoming(val fixtures: List<FixtureWithForecast>, val oddsError: String?)
 
     /** Upcoming fixtures plus the current shared ('blend') forecast, both read under row-level security. */
-    suspend fun upcomingFixtures(limit: Int = 60): List<FixtureWithForecast> = upcoming(limit).fixtures
+    suspend fun upcomingFixtures(limit: Int = 150): List<FixtureWithForecast> = upcoming(limit).fixtures
 
     /** Same as [upcomingFixtures], and reports an odds read that failed (it used to be swallowed, which looked like "no odds"). */
-    suspend fun upcoming(limit: Int = 60): Upcoming {
+    suspend fun upcoming(limit: Int = 150): Upcoming {
         fun fUrl(select: String) = base("/rest/v1/fixtures").newBuilder()
             .addQueryParameter("select", select)
             .addQueryParameter("kickoff_at", "gte.${Instant.now()}")
             .addQueryParameter("order", "kickoff_at.asc")
             .addQueryParameter("limit", limit.toString()).build()
-        // competitions.display_order arrives with backend migration 0006. Until it is deployed the column does not exist and
-        // PostgREST answers 400; then the plain select is used (and remembered), and the built-in order in CompetitionOrder applies.
-        val fixtures = if (orderColumnMissing) authed { get(fUrl(FIXTURE_SELECT), it) } else try {
-            authed { get(fUrl(FIXTURE_SELECT_ORDERED), it) }
-        } catch (e: SupabaseException) {
-            if (e.code != 400) throw e
-            orderColumnMissing = true
-            authed { get(fUrl(FIXTURE_SELECT), it) }
-        }
+        // Two optional columns: competitions.display_order (migration 0006) and fixtures.round (docs/v2/backend/ROUND_REQUEST.md).
+        // A column that does not exist makes PostgREST answer 400; then the select is repeated without it (and remembered).
+        val fixtures = OptionalColumns.fetch { withOrder, withRound -> authed { get(fUrl(fixtureSelect(withOrder, withRound)), it) } }
         val ids = SupabaseParsers.fixtureIds(fixtures)
         if (ids.isEmpty()) return Upcoming(emptyList(), null)
         val cUrl = base("/rest/v1/current_forecasts").newBuilder()
@@ -364,7 +361,48 @@ class SupabaseApi(private val store: SessionStore) {
         private const val COMP_ORDERED = "competition:competitions(name,football_data_code,odds_api_sport_key,pilot_status,display_order)"
         const val FIXTURE_SELECT = "id,kickoff_at,status,stage,$COMP,$TEAMS"
         const val FIXTURE_SELECT_ORDERED = "id,kickoff_at,status,stage,$COMP_ORDERED,$TEAMS"
-        @Volatile private var orderColumnMissing = false
+
+        /** The fixtures select with the optional columns the server is known (or not yet known) to lack left out. */
+        fun fixtureSelect(withOrder: Boolean, withRound: Boolean): String =
+            "id,kickoff_at,status,stage" + (if (withRound) ",round" else "") + "," + (if (withOrder) COMP_ORDERED else COMP) + ",$TEAMS"
         const val SETTLED_SELECT = "id,kickoff_at,stage,home_goals,away_goals,score_basis,$COMP,$TEAMS"
+    }
+}
+
+/**
+ * Reads the fixtures with the optional columns `competitions.display_order` and `fixtures.round`, dropping whichever the server
+ * answers 400 for. Remembered per process, so the failed attempt happens at most once. [read] gets (withOrder, withRound).
+ * Order of attempts: both; without round; without display_order (round only); neither. Any other error is rethrown.
+ */
+object OptionalColumns {
+    @Volatile var orderMissing = false
+    @Volatile var roundMissing = false
+
+    /** True once a read has shown that the server stores `fixtures.round` (so the app runs in column mode, not the fallback). */
+    @Volatile var roundSeen = false
+
+    fun reset() { orderMissing = false; roundMissing = false; roundSeen = false }
+
+    suspend fun fetch(read: suspend (withOrder: Boolean, withRound: Boolean) -> String): String {
+        val attempts = ArrayList<Pair<Boolean, Boolean>>()
+        for (o in listOf(true, false)) for (r in listOf(true, false)) {
+            if ((o && orderMissing) || (r && roundMissing)) continue
+            attempts.add(o to r)
+        }
+        // Prefer keeping display_order over round (both: order only: round only: neither).
+        attempts.sortWith(compareBy({ !(it.first && it.second) }, { !(it.first) }, { !(it.second) }))
+        var last: SupabaseException? = null
+        for ((o, r) in attempts) {
+            try {
+                val body = read(o, r)
+                if (!r) roundMissing = true else roundSeen = true
+                if (!o) orderMissing = true
+                return body
+            } catch (e: SupabaseException) {
+                if (e.code != 400) throw e
+                last = e
+            }
+        }
+        throw last ?: SupabaseException(400, "fixtures could not be read")
     }
 }

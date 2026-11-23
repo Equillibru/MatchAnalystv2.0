@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import com.rk.betanalyst.BetAnalystApp
 import com.rk.betanalyst.core.AppContainer
 import com.rk.betanalyst.v2.CompetitionOrder
+import com.rk.betanalyst.v2.Rounds
 import com.rk.betanalyst.v2.DeclutterText
 import com.rk.betanalyst.v2.TipFocus
 import com.rk.betanalyst.v2.FixtureWithForecast
@@ -110,6 +111,8 @@ fun MatchesScreen(
     androidx.compose.runtime.remember { MatchSortStore.init(context) }
     androidx.compose.runtime.remember { MatchGroupStore.init(context) }
     val grouped by MatchGroupStore.on.collectAsState()
+    androidx.compose.runtime.remember { CompetitionFoldStore.init(context) }
+    val foldedKeys by CompetitionFoldStore.collapsed.collectAsState()
     val sort by MatchSortStore.sort.collectAsState()
     val setSort: (MatchSort) -> Unit = { MatchSortStore.set(context, it.normalised()) }
     var sortOpen by remember { mutableStateOf(false) }
@@ -169,18 +172,21 @@ fun MatchesScreen(
                             )
                         }
                     } else if (compact && grouped) {
-                        // Default: inside each day the matches sit under small competition headers (order: CompetitionOrder).
-                        CompetitionOrder.byDayAndCompetition(ranked).forEach { d ->
-                            stickyHeader(key = "day-${d.date}") { DayHeader(MatchRowText.dayLabel(d.date, today), d.count) }
-                            d.comps.forEach { g ->
-                                item(key = "comp-${d.date}-${g.key}") { CompetitionHeader(g.flag, g.name, g.items.size) }
-                                items(g.items, key = { it.id }) { f ->
-                                    CompactMatchRow(
-                                        f, st.my, expanded = expandedId == f.id, stacked = stacked, sort = MatchSort.DEFAULT,
-                                        onToggle = { expandedId = if (expandedId == f.id) null else f.id },
-                                        onOpen = { openMatch(f.id) }, onInfo = { info = it },
-                                    )
-                                }
+                        // Default: one section per competition and round. Every loaded match of that round is in it, on any day,
+                        // each row with its own date and time. The day filter only chooses which sections show (Rounds.kt).
+                        val visible = MatchSortLogic.apply(list, sort, myProbs).map { it.id }.toSet()
+                        val sections = Rounds.sections(list, visible) { MatchFilters.matches(filter, it.kickoffAt, today) }
+                        sections.forEach { sec ->
+                            val folded = sec.key in foldedKeys
+                            item(key = "comp-${sec.id}") {
+                                CompetitionHeader(sec.flag, Rounds.title(sec), sec.items.size, folded) { CompetitionFoldStore.toggle(context, sec.key) }
+                            }
+                            if (!folded) items(sec.items, key = { it.id }) { f ->
+                                CompactMatchRow(
+                                    f, st.my, expanded = expandedId == f.id, stacked = stacked, sort = MatchSort.DEFAULT,
+                                    onToggle = { expandedId = if (expandedId == f.id) null else f.id },
+                                    onOpen = { openMatch(f.id) }, onInfo = { info = it }, withDate = true,
+                                )
                             }
                         }
                     } else if (compact) {
@@ -220,6 +226,11 @@ fun MatchesScreen(
             count = { s, d -> MatchSortLogic.apply(list?.filter { MatchFilters.matches(d, it.kickoffAt, today) } ?: emptyList(), s.normalised(), myProbs).size },
             onResetDay = { chosen = null }, onDismiss = { filterOpen = false },
             grouped = grouped, onGrouped = { MatchGroupStore.set(context, it) },
+            foldKeys = if (grouped && !sort.ranking && list != null) {
+                val vis = MatchSortLogic.apply(list, sort, myProbs).map { it.id }.toSet()
+                Rounds.sections(list, vis) { MatchFilters.matches(filter, it.kickoffAt, today) }.map { it.key }.distinct()
+            } else emptyList(),
+            onFoldAll = { keys, fold -> CompetitionFoldStore.setAll(context, keys, fold) },
         )
     }
     info?.let { k -> InfoDialog(k, (st.my as? MyModelPhase.Ready)?.learnedFrom, onDismiss = { info = null }) }
