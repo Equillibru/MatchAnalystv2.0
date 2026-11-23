@@ -356,5 +356,7 @@ How to work:
 - Final prices, stake limits and the tournament's rules are checked by the server in the bet slip; tell the user that briefly
   when it matters. Never encourage chasing losses or bigger stakes.
 - Answer in short plain sentences for a phone screen. No tables. Give percentages as whole numbers.
+- Send at most ONE propose_bet call per reply, with reasoning of at most two short sentences; after it is accepted you may
+  propose the next one. Keep each reply under about 120 words.
 """.trim()
 }
