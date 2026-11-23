@@ -586,8 +586,8 @@ object CorrectionApi {
     fun effectText(who: String, b: CorrectableBet): String {
         val change = b.balanceChange
         val move = when {
-            change > 0.004 -> "goes up by ${TournamentSentences.amount(change)}"
-            change < -0.004 -> "goes down by ${TournamentSentences.amount(-change)}"
+            change > 0.004 -> "goes up by €${TournamentSentences.amount(change)}"
+            change < -0.004 -> "goes down by €${TournamentSentences.amount(-change)}"
             else -> "does not change"
         }
         return "The stake of ${BetErrors.num(b.stake)} is returned and the payout of ${BetErrors.num(b.payout ?: 0.0)} is taken back. " +

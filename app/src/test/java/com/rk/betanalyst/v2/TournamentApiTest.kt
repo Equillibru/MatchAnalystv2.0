@@ -375,10 +375,10 @@ class VoidBetTest {
     @Test fun effectTextStatesTheMoneyAndThatItCannotBeUndone() {
         val b = CorrectionApi.parseCorrectable(visible)[0]
         val t = CorrectionApi.effectText("Mara", b)
-        assertTrue(t.startsWith("The stake of 50.00 is returned and the payout of 150.00 is taken back."))
-        assertTrue(t.contains("Mara's balance goes down by 100."))
+        assertTrue(t.startsWith("The stake of €50.00 is returned and the payout of €150.00 is taken back."))
+        assertTrue(t.contains("Mara's balance goes down by €100."))
         assertTrue(t.endsWith("It cannot be undone."))
-        assertTrue(CorrectionApi.effectText("Dan", CorrectionApi.parseCorrectable(visible)[1]).contains("Dan's balance goes up by 20."))
+        assertTrue(CorrectionApi.effectText("Dan", CorrectionApi.parseCorrectable(visible)[1]).contains("Dan's balance goes up by €20."))
     }
 
     @Test fun errorsArePlainAndCreatorOnlyIsClear() {

@@ -279,8 +279,8 @@ object BetErrors {
             "ODDS_STALE" -> {
                 val fx = e.num("fixture_id")?.toLong()
                 val m = ctx.legs.firstOrNull { it.fixtureId == fx }?.matchLabel ?: "A match in your bet"
-                "$m has no current bookmaker odds, so it cannot be bet on yet. Odds are fetched once a day for matches in the next " +
-                    "3 days. Remove this pick or try again later."
+                "$m has no current bookmaker odds yet, so this pick cannot be placed. Odds are fetched once a day for matches in the " +
+                    "next 3 days. Remove the pick or try again later."
             }
             "TOURNAMENT_NOT_OPEN", "TOURNAMENT_CLOSED", "TOURNAMENT_ENDED" -> "$tn has ended. Bets can no longer be placed in it."
             "FIXTURE_STARTED" -> leg?.let { "${it.matchLabel} has started. That pick was removed." } ?: "A match in your bet has started. Remove that pick."
