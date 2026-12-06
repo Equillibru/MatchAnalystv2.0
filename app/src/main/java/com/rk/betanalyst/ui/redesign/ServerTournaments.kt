@@ -93,6 +93,8 @@ private fun ServerTournamentCard(t: ServerTournament, creator: Boolean, onOpenBu
             inv == null || !inv.loaded -> Text("Loading...", color = c.muted, fontSize = 14.sp)
             else -> Text(DeclutterText.NO_CODE_SHORT, color = c.muted, fontSize = 14.sp)
         }
+        t.balance?.let { Text("Your balance  ${BetErrors.num(it)}", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+        TournamentGlanceBlock(t)
         TournamentManageActions(t, creator, onEdit)
         TournamentFeedBlock(t, onOpenBuilder)
         RdMore(DeclutterText.DETAILS) {
@@ -100,7 +102,6 @@ private fun ServerTournamentCard(t: ServerTournament, creator: Boolean, onOpenBu
                 "Invite-only" + (ends?.let { "  ·  ends $it" } ?: "") + if (creator) "  ·  you created it" else "",
                 color = c.muted, fontSize = 13.sp,
             )
-            t.balance?.let { Text("Your balance  ${BetErrors.num(it)}", color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
             InviteActions(t, creator)
             if (creator) CorrectionsBlock(t)
         }

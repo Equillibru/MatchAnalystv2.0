@@ -186,19 +186,7 @@ fun CreateTournamentScreen(onClose: () -> Unit, onCreated: (id: String) -> Unit,
                             }
                             Text(problems["competition_ids"] ?: "${form.competitionIds.size} of ${comps.size} chosen",
                                 color = if ("competition_ids" in problems) c.text else c.muted, fontSize = 14.sp)
-                            RdMore("Choose one by one") {
-                                listOf("Club leagues and cups" to comps.filter { !it.isInternational }, "National teams" to comps.filter { it.isInternational }).forEach { (title, list) ->
-                                    if (list.isNotEmpty()) {
-                                        Text(title, color = c.muted, fontSize = 13.sp)
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            list.forEach { comp ->
-                                                val on = comp.id in form.competitionIds
-                                                RdChip(comp.name, on, onClick = { form = form.copy(competitionIds = if (on) form.competitionIds - comp.id else form.competitionIds + comp.id) })
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                            CompetitionPicker(comps, form.competitionIds) { form = form.copy(competitionIds = it) }
                         }
                     }
                 }

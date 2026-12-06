@@ -751,3 +751,24 @@ to start" whenever the phone had no tournament of its own (v1.3), even with serv
   The header subtitle now counts server tournaments.
 - Not done: a left member can still call place_bet through the API (the app no longer lists the tournament); member_count still
   counts members who left.
+
+# 6 Dec 2026: UI/UX upgrade (branch v2/ui-polish, app only)
+
+Problems found, most valuable first, and what changed:
+1. A tournament card did not say which competitions or rules it has (all behind "Details"). Now `TournamentGlanceBlock`
+   (`ui/redesign/TournamentGlanceBlock.kt`) shows the rules as tiles (dates, start balance, bet types, odds limit, stake rule)
+   and the competitions as flagged chips, grouped in Matches-list order, 6 shown, "+N more" expands. Data: one read of
+   `tournament_competitions` with the embedded competition name (`v2/TournamentGlance.kt`, members-only by RLS); no model
+   change. The balance moved out of Details to the top of the card.
+2. Create tournament: competitions were a cloud of chips under "Choose one by one". Now `CompetitionPicker`: always visible,
+   one block per group (European club cups, Domestic leagues, National teams, Other), "n of m chosen", Select all / Clear per
+   group, full-width 48 dp rows with flag, name and a check box; the chosen rows are tinted. Presets (All, Clubs, National
+   teams) stay above.
+3. Bet status was plain grey text. `StatusPill` (Won filled accent, Lost, Void, Open/Locked tinted) on My bets and the tournament
+   feed, and on each settled leg in My bets. Always the word plus the colour.
+4. Builder: a refusal (e.g. the server's reason a bet cannot be placed) now sits in a bordered box in semi-bold, so it reads as
+   the reason, not a hint; combined odds are larger.
+Left for later: a shared type scale token set (sizes are still per screen), empty-state illustrations, Agent chat bubbles with
+markdown, and a compact mode for long tournament feeds. Not touched: the Tournaments header subtitle and tournament
+edit/delete/leave (AGENT 1, branch v2/tournament-manage).
+Tests: `TournamentGlanceTest` (parse, order, chips folding, group select, rule facts).

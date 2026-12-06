@@ -1,6 +1,7 @@
 package com.rk.betanalyst.ui.redesign
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -186,14 +187,17 @@ fun BuilderScreen(container: AppContainer, onClose: () -> Unit, onViewBets: () -
                     }
                     is PriceState.Failed -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         CombinedQuote(legs)
-                        Text(p.message, color = c.text, fontSize = 14.sp)
+                        // A refusal stands out: it is the reason the bet cannot be placed, so it must not read like a hint.
+                        Text(p.message, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.inner)
+                                .border(1.dp, c.line, RoundedCornerShape(12.dp)).padding(12.dp))
                         if (p.canRetry) Text("Retry", color = c.green, fontWeight = FontWeight.Bold,
                             modifier = Modifier.height(44.dp).clickable { scope.launch { BetFlow.reprice(context, legs) } }.padding(top = 12.dp))
                     }
                     is PriceState.Ready -> {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(if (legs.size > 1) "Combined odds" else "Odds", color = c.muted, fontSize = 13.sp)
-                            Text(BetErrors.odds(p.price.odds), color = c.text, fontWeight = FontWeight.Bold)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (legs.size > 1) "Combined odds" else "Odds", color = c.muted, fontSize = 14.sp)
+                            Text(BetErrors.odds(p.price.odds), color = c.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
                         }
                         if (p.price.capped) {
                             Text(
