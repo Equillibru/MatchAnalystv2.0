@@ -3,6 +3,8 @@
 -- model_params, provider keys, api_spend_log credits, the derived market odds row and the freshness rule.
 -- Run after the stub and the migration. Prints "RESULT: passed N, failed M"; rolls back.
 begin;
+-- 0010: these checks predate the access gate; turn it off for this run (13_access_gate.sql tests the gate itself).
+do $g$ begin if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'app_config' and column_name = 'access_gate_enforced') then update public.app_config set access_gate_enforced = false; end if; end $g$;
 create schema t;
 grant usage on schema t to authenticated, anon, service_role;
 create table t.results (id serial, label text, ok boolean, note text);
@@ -98,7 +100,7 @@ select t.refused('CR-4: a version is never changed', $$update public.model_param
 select t.refused('CR-4: a version is never deleted', $$delete from public.model_params$$);
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
-select t.is('CR-4: a signed-in user reads the parameters', $$select count(*) from public.model_params$$, '1');
+select t.refused('CR-4, 0010: a signed-in user can no longer read the parameters (server-side IP)', $$select count(*) from public.model_params$$);
 select t.refused('CR-4: a client cannot write them', $$insert into public.model_params (version, params) values ('p3', '{"blend_weight":0.7,"rho":0,"max_goals":10,"freshness_hours":36}')$$);
 reset role;
 set local role service_role;

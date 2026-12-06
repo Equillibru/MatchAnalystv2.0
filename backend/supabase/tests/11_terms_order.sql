@@ -2,6 +2,8 @@
 -- Callers are real roles (SET ROLE authenticated / service_role). Re-runs 0006 itself inside the test (backfill, idempotency).
 -- Run after the stub and the migrations. Prints "RESULT: passed N, failed M"; rolls back.
 begin;
+-- 0010: these checks predate the access gate; turn it off for this run (13_access_gate.sql tests the gate itself).
+do $g$ begin if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'app_config' and column_name = 'access_gate_enforced') then update public.app_config set access_gate_enforced = false; end if; end $g$;
 create schema t;
 grant usage on schema t to authenticated, anon, service_role;
 create table t.results (id serial, label text, ok boolean, note text);
