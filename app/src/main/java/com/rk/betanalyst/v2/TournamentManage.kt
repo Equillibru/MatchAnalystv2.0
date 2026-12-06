@@ -135,12 +135,19 @@ object TournamentManage {
         "TERMS_REQUIRED" -> "Confirm your age and accept the terms first."
         "NOT_SIGNED_IN" -> "You are signed out. Sign in and try again."
         null -> "No connection. Nothing was changed."
-        else -> when (action) {
+        else -> if (serverNotUpdated(e)) SERVER_NOT_UPDATED else when (action) {
             Action.EDIT -> "Something went wrong. The tournament was not changed."
             Action.DELETE -> "Something went wrong. The tournament was not deleted."
             Action.LEAVE -> "Something went wrong. You are still in the tournament."
         }
     }
+
+    const val SERVER_NOT_UPDATED = "The server has not been updated for this yet, so nothing was changed. The app's owner needs " +
+        "to run the Deploy database step once."
+
+    /** PostgREST answers 404 "Could not find the function ..." when a migration (here 0009) has not been deployed. */
+    fun serverNotUpdated(e: BetError): Boolean =
+        e.httpCode == 404 || e.code.startsWith("PGRST202") || e.code.startsWith("Could not find the function")
 
     /** The Tournaments header line when only server tournaments exist (the phone's own list is empty). */
     fun headerSubtitle(serverCount: Int): String = when (serverCount) {

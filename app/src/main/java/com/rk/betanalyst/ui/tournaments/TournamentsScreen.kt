@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -91,23 +92,16 @@ fun TournamentsScreen(
     val serverCount = com.rk.betanalyst.v2.BetFlow.state.collectAsState().value.tournaments.size
     Column(modifier.fillMaxSize().background(c.bg)) {
     com.rk.betanalyst.ui.redesign.ScreenHeader(
-        title = home?.tournament?.name ?: "Tournaments",
-        // No tournament on this phone: the header speaks for the server tournaments (it said "Create one to start" even with some).
-        subtitle = home?.let { com.rk.betanalyst.ui.redesign.TournamentText.subtitle(it.tournament) }
-            ?: com.rk.betanalyst.v2.TournamentManage.headerSubtitle(serverCount),
+        // Always the tournaments with friends: an old tournament kept on this phone was shown here as if it were the one in use,
+        // but bets from the bet slip can only go into tournaments with friends (owner report, 6 Dec: "I can't select 10K").
+        title = "Tournaments",
+        subtitle = com.rk.betanalyst.v2.TournamentManage.headerSubtitle(serverCount),
     )
     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
         when {
             ui.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
             ui.rows.isEmpty() -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 com.rk.betanalyst.ui.redesign.ServerTournamentsSection(onCreateServer, onJoinServer, onOpenBuilder, onEditServer)
-                EmptyState(
-                    title = "No tournaments on this phone",
-                    body = "Create one with your start balance (can be €0) and goal.",
-                    actionLabel = "New on this phone",
-                    onAction = { creating = true },
-                    icon = Icons.Filled.EmojiEvents,
-                )
             }
             else -> LazyColumn(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
@@ -116,6 +110,17 @@ fun TournamentsScreen(
             ) {
                 item(key = "server") { com.rk.betanalyst.ui.redesign.ServerTournamentsSection(onCreateServer, onJoinServer, onOpenBuilder, onEditServer) }
                 ui.error?.let { msg -> item { ErrorCard(msg, "Dismiss") { vm.clearError() } } }
+                item(key = "local-note") {
+                    Column(
+                        Modifier.fillMaxWidth().padding(top = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("Old tournaments on this phone", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            LOCAL_NOTE, color = c.muted, fontSize = 14.sp,
+                        )
+                    }
+                }
                 home?.let { h ->
                     item(key = "home") {
                         com.rk.betanalyst.ui.redesign.TournamentHome(h.tournament, h.balance) { editing = h.tournament }
@@ -133,14 +138,8 @@ fun TournamentsScreen(
                 }
             }
         }
-        if (ui.rows.isNotEmpty()) {
-            ExtendedFloatingActionButton(
-                onClick = { creating = true },
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text("New on this phone") },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-            )
-        }
+        // No more "New on this phone": a tournament kept only on the phone cannot take bets from the bet slip, which confused
+        // the owner (6 Dec). New tournaments are made with "Create a tournament" (with friends, on the server).
     }
     }
 
@@ -365,3 +364,8 @@ private fun TournamentEditorDialog(
         )
     }
 }
+
+/** Shown above tournaments made before tournaments with friends existed. */
+private const val LOCAL_NOTE = "These were made in an earlier version and are kept only on this phone. Bets from the bet slip go " +
+    "into tournaments with friends, so these cannot be picked there. To play one again, use Create a tournament above " +
+    "(you can be its only member)."
