@@ -199,6 +199,38 @@ object TournamentFlow {
         return out
     }
 
+    // ---- 0009: edit, delete, leave ----
+
+    /** Saves an edit. Ok = the server took it and the list has been reloaded. */
+    suspend fun update(context: Context, t: ServerTournament, form: TournamentForm, original: TournamentForm, zone: ZoneId): Res<Unit> {
+        val problems = TournamentManage.validate(form, original, java.time.LocalDate.now(zone))
+        if (problems.isNotEmpty()) return Res.Err(problems.first().message, problems.first().field)
+        val out: Res<Unit> = when (val r = callRpc(context, "update_tournament", TournamentManage.updateBody(t, form, original, zone))) {
+            is Raw.Body -> Res.Ok(Unit)
+            is Raw.Fail -> Res.Err(r.text ?: TournamentManage.errorText(r.error, TournamentManage.Action.EDIT),
+                r.error?.takeIf { it.code == "INVALID_REQUEST" || it.code == "RULES_LOCKED" }?.let { TournamentForms.fieldOf(it) })
+        }
+        if (out is Res.Ok) BetFlow.loadTournaments(context)
+        return out
+    }
+
+    /** Deletes (creator) or leaves (member). Ok = done and the list has been reloaded; Err carries the plain reason. */
+    suspend fun remove(context: Context, t: ServerTournament, action: TournamentManage.Action): Res<Unit> {
+        val (fn, body) = when (action) {
+            TournamentManage.Action.LEAVE -> "leave_tournament" to TournamentManage.leaveBody(t.id)
+            else -> "delete_tournament" to TournamentManage.deleteBody(t.id)
+        }
+        val out: Res<Unit> = when (val r = callRpc(context, fn, body)) {
+            is Raw.Body -> Res.Ok(Unit)
+            is Raw.Fail -> Res.Err(r.text ?: TournamentManage.errorText(r.error, action))
+        }
+        if (out is Res.Ok) {
+            if (BetFlow.state.value.selectedTournamentId == t.id) BetFlow.select(null)
+            BetFlow.loadTournaments(context)
+        }
+        return out
+    }
+
     // ---- invites (create_invite, get_invite, revoke_invite) ----
 
     private fun setInvite(tid: String, f: (InviteState) -> InviteState) {

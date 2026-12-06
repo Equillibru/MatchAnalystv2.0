@@ -40,6 +40,15 @@ data class ServerTournament(
     val creatorId: String? = null,
     /** Only when the server row carries member_count (the plain tournaments read does not yet). */
     val memberCount: Int? = null,
+    /** From list_my_tournaments: the allowed competitions and the prizes (rank to title), used to prefill Edit. */
+    val competitionIds: List<Int> = emptyList(),
+    val prizes: List<Pair<Int, String>> = emptyList(),
+    /** 0009: a bet other than a cancelled one exists, so only the name and a later end date can change. Null = not told. */
+    val hasBets: Boolean? = null,
+    /** 0009: the caller's open bets in it (blocks Leave and Delete). */
+    val myPendingBets: Int? = null,
+    /** 0009: another member has placed a bet (blocks Delete). */
+    val othersHaveBets: Boolean? = null,
 )
 
 data class StakeLimits(val balance: Double, val minStake: Double, val maxStake: Double)
@@ -186,7 +195,20 @@ object BetParsers {
             stakingRule = ruleType, minStakeShare = minShare, stakeThreshold = threshold, oddsCap = dbl(o["odds_cap"]) ?: 500.0,
             status = str(o["status"]) ?: "open", balance = balances[id], creatorId = str(o["creator_id"]),
             memberCount = (o["member_count"] as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 },
+            competitionIds = (o["competition_ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.intOrNull } ?: emptyList(),
+            prizes = (o["prizes"] as? JsonArray)?.mapNotNull { e ->
+                val p = e as? JsonObject ?: return@mapNotNull null
+                val rank = (p["final_rank"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+                rank to (str(p["title"]) ?: return@mapNotNull null)
+            }?.sortedBy { it.first } ?: emptyList(),
+            hasBets = bool(o["has_bets"]),
+            myPendingBets = (o["my_pending_bets"] as? JsonPrimitive)?.intOrNull,
+            othersHaveBets = bool(o["others_have_bets"]),
         )
+    }
+
+    private fun bool(e: JsonElement?): Boolean? = (e as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull?.let {
+        when (it) { "true" -> true; "false" -> false; else -> null }
     }
 
     /**
