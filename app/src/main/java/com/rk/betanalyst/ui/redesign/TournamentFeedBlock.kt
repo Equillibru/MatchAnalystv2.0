@@ -78,7 +78,7 @@ private fun FeedBetCard(b: FeedBet, now: Long, onCopy: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(b.name, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text(statusText(b, now), color = if (b.status == "won") c.green else c.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            StatusPill(statusText(b, now))
         }
         b.legs.forEach { l ->
             Row(verticalAlignment = Alignment.CenterVertically) {

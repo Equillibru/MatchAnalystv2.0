@@ -131,8 +131,7 @@ private fun BetCard(b: ServerBetRow, tournament: String?, now: Long, onCancel: (
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(tournament ?: if (b.tournamentId == null) "Practice" else "Tournament", color = c.muted, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
             // The status is a word, never a colour alone.
-            Text(pill, color = c.text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(c.inner).padding(horizontal = 10.dp, vertical = 3.dp))
+            StatusPill(pill)
         }
         b.legs.forEach { l ->
             Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "${l.label}, ${legTitle(l.market, l.selection, l.line)}, odds ${BetErrors.odds(l.odds)}" },
@@ -141,7 +140,7 @@ private fun BetCard(b: ServerBetRow, tournament: String?, now: Long, onCancel: (
                     Text(legTitle(l.market, l.selection, l.line), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text(l.label + (l.kickoffIso?.let { "  ·  ${kickoffShort(it)}" } ?: ""), color = c.muted, fontSize = 13.sp)
                 }
-                if (l.result != null && l.result != "pending") Text(l.result.replaceFirstChar { it.uppercase() }, color = c.muted, fontSize = 13.sp)
+                if (l.result != null && l.result != "pending") StatusPill(l.result.replaceFirstChar { it.uppercase() })
                 Text(BetErrors.odds(l.odds), color = c.text, fontWeight = FontWeight.Bold)
             }
         }
