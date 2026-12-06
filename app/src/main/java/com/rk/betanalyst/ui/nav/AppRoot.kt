@@ -56,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -101,6 +102,8 @@ object Routes {
     const val SERVER_MATCH = "smatch/{id}"
     const val BUILDER = "builder"
     const val CREATE_TOURNAMENT = "tournament/new"
+    const val EDIT_TOURNAMENT = "tournament/edit/{id}"
+    fun editTournament(id: String) = "tournament/edit/$id"
     const val JOIN = "tournament/join"
     fun serverMatch(id: Long) = "smatch/$id"
     const val PROFILE = "profile"
@@ -201,7 +204,7 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
 
     // Redesigned screens draw their own header (title, subtitle, avatar); the others keep the app bar.
     val ownHeader = route == Routes.MATCHES || route == Routes.TOURNAMENTS || route == Routes.STATS ||
-        route == Routes.SERVER_MATCH || route == Routes.BUILDER || route == Routes.CREATE_TOURNAMENT || route == Routes.JOIN ||
+        route == Routes.SERVER_MATCH || route == Routes.BUILDER || route == Routes.CREATE_TOURNAMENT || route == Routes.EDIT_TOURNAMENT || route == Routes.JOIN ||
         route == Routes.AGENT
     val rdc = com.rk.betanalyst.ui.redesign.rd()
     Box(Modifier.fillMaxSize()) {
@@ -303,7 +306,22 @@ fun AppRoot(container: AppContainer, openSuggestionId: Long?, onSuggestionOpened
                     onCreateServer = { nav.navigate(Routes.CREATE_TOURNAMENT) { launchSingleTop = true } },
                     onJoinServer = { nav.navigate(Routes.JOIN) { launchSingleTop = true } },
                     onOpenBuilder = { nav.navigate(Routes.BUILDER) { launchSingleTop = true } },
+                    onEditServer = { id -> nav.navigate(Routes.editTournament(id)) { launchSingleTop = true } },
                 )
+            }
+            composable(Routes.EDIT_TOURNAMENT) { entry ->
+                val id = entry.arguments?.getString("id").orEmpty()
+                val t = com.rk.betanalyst.v2.BetFlow.state.collectAsState().value.tournaments.firstOrNull { it.id == id }
+                if (t == null) {
+                    // Gone from the list (deleted or left elsewhere): back to the Tournaments tab.
+                    LaunchedEffect(id) { nav.popBackStack() }
+                } else {
+                    com.rk.betanalyst.ui.redesign.CreateTournamentScreen(
+                        onClose = { nav.popBackStack() },
+                        onCreated = { _ -> nav.popBackStack() },
+                        editing = t,
+                    )
+                }
             }
             composable(Routes.CREATE_TOURNAMENT) {
                 com.rk.betanalyst.ui.redesign.CreateTournamentScreen(

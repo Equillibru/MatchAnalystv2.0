@@ -83,15 +83,20 @@ private val shortDate = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.ENG
  * first-time user types a name and can finish in two to four taps. The server decides; nothing is stored here.
  */
 @Composable
-fun CreateTournamentScreen(onClose: () -> Unit, onCreated: (id: String) -> Unit) {
+fun CreateTournamentScreen(onClose: () -> Unit, onCreated: (id: String) -> Unit, editing: com.rk.betanalyst.v2.ServerTournament? = null) {
     val c = rd()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val zone = remember { ZoneId.systemDefault() }
     val flow by TournamentFlow.state.collectAsState()
-    var form by rememberSaveable(stateSaver = formSaver) { mutableStateOf(TournamentForm.initial(LocalDate.now(zone))) }
+    // Edit (0009): the same steps, filled from the tournament. Once bets exist only the name and a later end date can change, so
+    // the first step saves directly.
+    val original = remember(editing?.id) { editing?.let { com.rk.betanalyst.v2.TournamentManage.formFrom(it, zone, LocalDate.now(zone)) } }
+    val locked = editing?.hasBets == true
+    var form by rememberSaveable(stateSaver = formSaver) { mutableStateOf(original ?: TournamentForm.initial(LocalDate.now(zone))) }
     var stepIndex by rememberSaveable { mutableStateOf(0) }
-    var seeded by rememberSaveable { mutableStateOf(false) }
+    var seeded by rememberSaveable { mutableStateOf(editing != null) }
+    var saving by remember { mutableStateOf(false) }
     var problems by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var serverError by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf<String?>(null) } // "start" or "end"
@@ -110,7 +115,23 @@ fun CreateTournamentScreen(onClose: () -> Unit, onCreated: (id: String) -> Unit)
     }
 
     fun goTo(s: CreateStep) { stepIndex = s.ordinal; serverError = null; scope.launch { scroll.scrollTo(0) } }
-    fun allProblems() = TournamentForms.validate(form, LocalDate.now(zone))
+    fun allProblems() = if (original != null) com.rk.betanalyst.v2.TournamentManage.validate(form, original, LocalDate.now(zone))
+        else TournamentForms.validate(form, LocalDate.now(zone))
+    fun save() {
+        val t = editing ?: return
+        val o = original ?: return
+        saving = true
+        scope.launch {
+            when (val r = TournamentFlow.update(context, t, form, o, zone)) {
+                is Res.Ok -> onCreated(t.id)
+                is Res.Err -> {
+                    if (r.field != null && !locked) { problems = mapOf(r.field to r.message); goTo(CreateSteps.stepOfField(r.field)) }
+                    else serverError = r.message
+                }
+            }
+            saving = false
+        }
+    }
     fun next() {
         val p = CreateSteps.problemsFor(step, allProblems())
         problems = p.associate { it.field to it.message }
@@ -127,18 +148,20 @@ fun CreateTournamentScreen(onClose: () -> Unit, onCreated: (id: String) -> Unit)
     BackHandler(enabled = step != CreateStep.NAME_DATES) { back() }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        RdFormHeader("New tournament", CreateSteps.progress(step), onClose = { back() })
+        RdFormHeader(if (editing != null) "Edit tournament" else "New tournament",
+            if (locked) null else CreateSteps.progress(step), onClose = { back() })
         Column(
             Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             when (step) {
                 CreateStep.NAME_DATES -> {
+                    if (locked) Text(com.rk.betanalyst.v2.TournamentManage.LOCKED_NOTE, color = c.muted, fontSize = 14.sp)
                     RdTextField(form.name, { form = form.copy(name = it.take(TournamentLimits.NAME_MAX + 10)) }, "Tournament name",
                         supporting = problems["name"], isError = "name" in problems)
                     RdCard(heading = "Dates") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            RdSecondaryButton("Start  ${shortDate.format(form.startDate)}", onClick = { picking = "start" }, modifier = Modifier.weight(1f))
+                            RdSecondaryButton("Start  ${shortDate.format(form.startDate)}", onClick = { picking = "start" }, modifier = Modifier.weight(1f), enabled = !locked)
                             RdSecondaryButton("End  ${shortDate.format(form.endDate)}", onClick = { picking = "end" }, modifier = Modifier.weight(1f))
                         }
                         Text(problems["dates"] ?: "It ends at the end of the last day.", color = if ("dates" in problems) c.text else c.muted, fontSize = 13.sp)
@@ -240,7 +263,9 @@ fun CreateTournamentScreen(onClose: () -> Unit, onCreated: (id: String) -> Unit)
         // One primary button per screen. The shortcut on the first step is a quiet link, not a second button.
         Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             when (step) {
-                CreateStep.REVIEW -> RdPrimaryButton(if (flow.creating) "Creating..." else "Create tournament", enabled = !flow.creating, onClick = {
+                CreateStep.REVIEW -> if (editing != null) {
+                    RdPrimaryButton(if (saving) "Saving..." else "Save changes", enabled = !saving, onClick = { save() })
+                } else RdPrimaryButton(if (flow.creating) "Creating..." else "Create tournament", enabled = !flow.creating, onClick = {
                     scope.launch {
                         when (val r = TournamentFlow.create(context, form, zone)) {
                             is Res.Ok -> onCreated(r.value.id)
@@ -252,9 +277,16 @@ fun CreateTournamentScreen(onClose: () -> Unit, onCreated: (id: String) -> Unit)
                     }
                 })
                 CreateStep.RULES -> RdPrimaryButton("Review", onClick = { next() })
-                else -> {
+                else -> if (locked) {
+                    serverError?.let { Text(it, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                    RdPrimaryButton(if (saving) "Saving..." else "Save changes", enabled = !saving, onClick = {
+                        val p = CreateSteps.problemsFor(step, allProblems())
+                        problems = p.associate { it.field to it.message }
+                        if (p.isEmpty()) save()
+                    })
+                } else {
                     RdPrimaryButton("Next", onClick = { next() })
-                    if (step == CreateStep.NAME_DATES) RdLink(DeclutterText.SHORTCUT, onClick = { shortcut() })
+                    if (step == CreateStep.NAME_DATES && editing == null) RdLink(DeclutterText.SHORTCUT, onClick = { shortcut() })
                 }
             }
         }

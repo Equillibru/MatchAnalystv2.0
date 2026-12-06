@@ -52,7 +52,7 @@ import java.util.Locale
  * the settled bets that can be voided. The older tournaments on this phone stay below it, untouched.
  */
 @Composable
-fun ServerTournamentsSection(onCreate: () -> Unit, onJoin: () -> Unit, onOpenBuilder: () -> Unit = {}) {
+fun ServerTournamentsSection(onCreate: () -> Unit, onJoin: () -> Unit, onOpenBuilder: () -> Unit = {}, onEdit: (String) -> Unit = {}) {
     val c = rd()
     val context = LocalContext.current
     val st by BetFlow.state.collectAsState()
@@ -68,14 +68,14 @@ fun ServerTournamentsSection(onCreate: () -> Unit, onJoin: () -> Unit, onOpenBui
             if (st.tournamentsLoaded && st.tournaments.isEmpty())
                 Text("No tournaments yet. Create one, or join a friend's with their code.", color = c.muted, fontSize = 14.sp)
         }
-        st.tournaments.forEach { t -> ServerTournamentCard(t, creator = me != null && t.creatorId == me, onOpenBuilder = onOpenBuilder) }
+        st.tournaments.forEach { t -> ServerTournamentCard(t, creator = me != null && t.creatorId == me, onOpenBuilder = onOpenBuilder, onEdit = onEdit) }
     }
 }
 
 private val dayFmt = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 
 @Composable
-private fun ServerTournamentCard(t: ServerTournament, creator: Boolean, onOpenBuilder: () -> Unit) {
+private fun ServerTournamentCard(t: ServerTournament, creator: Boolean, onOpenBuilder: () -> Unit, onEdit: (String) -> Unit = {}) {
     val c = rd()
     val context = LocalContext.current
     val flow by TournamentFlow.state.collectAsState()
@@ -93,6 +93,7 @@ private fun ServerTournamentCard(t: ServerTournament, creator: Boolean, onOpenBu
             inv == null || !inv.loaded -> Text("Loading...", color = c.muted, fontSize = 14.sp)
             else -> Text(DeclutterText.NO_CODE_SHORT, color = c.muted, fontSize = 14.sp)
         }
+        TournamentManageActions(t, creator, onEdit)
         TournamentFeedBlock(t, onOpenBuilder)
         RdMore(DeclutterText.DETAILS) {
             Text(

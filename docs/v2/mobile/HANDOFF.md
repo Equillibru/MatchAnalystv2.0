@@ -722,3 +722,32 @@ phone; a live Claude tool-use round trip; the artifact upload failed because the
   model-job fix f08b73d), so every fixture was refused as ODDS_STALE until the manual full run of 23 Nov 12:55 UTC.
 - Money shown in euros (`BetErrors.num`, `Fmt.money`, field labels). Claude API costs stay in US dollars.
 - Matches: drag down to refresh (`PullToRefreshBox`). Bottom bar: Matches, My bets, Agent, Tournaments, Stats.
+
+# 6 Dec 2026: edit, delete and leave tournaments (branch v2/tournament-manage)
+
+Owner report: "One K" could not be removed and a just-created "10K" could not be changed. Cause: nothing existed for it. Rules were
+frozen at creation by triggers (T2), and no function removed a tournament from a list. Also the Tournaments header said "Create one
+to start" whenever the phone had no tournament of its own (v1.3), even with server tournaments listed.
+
+- **Server: `migrations/0009_tournament_manage.sql`** (run the Deploy database workflow after merging).
+  - `update_tournament` (creator, open): same arguments and checks as create. Name always; end date only later; every other rule
+    (dates, competitions, starting balance, bet types, staking rule, odds limit, prizes) only while no bet exists (cancelled bets
+    do not count), else `RULES_LOCKED {field}`. A new starting balance gives every member one `balance_adjustment` ledger row
+    (new enum value); the ledger stays append-only. The freeze triggers let changes through only inside this function
+    (transaction-local setting `betanalyst.rule_edit`, not reachable from the API).
+  - `delete_tournament` (creator): refused with `PENDING_BETS` (any open bet) or `OTHERS_HAVE_BETS` (another member bet).
+    Otherwise soft: `deleted_at`, status closed, invite codes revoked, hidden from every list. Bets and ledger rows are kept
+    (they are append-only by design, review B-3). The One K case (creator alone, bets settled) works.
+  - `leave_tournament` (member, not the creator): refused with `PENDING_BETS` for their own open bet; sets
+    `tournament_members.left_at`. Their bets and balance stay in the tournament (still counted by the leaderboard). Joining again
+    with a code clears `left_at` (`join_tournament` re-created from 0003 with that and "deleted = INVITE_NOT_FOUND").
+  - `list_my_tournaments` hides deleted and left tournaments and adds `has_bets`, `my_pending_bets`, `others_have_bets`.
+  - Tests: `tests/12_tournament_manage.sql` (31 checks); all 12 files pass on local PostgreSQL 16, with each migration applied
+    in its own transaction as the deploy script does.
+- **App:** each tournament card has Edit and Delete (creator) or Leave (member) under the invite code
+  (`ui/redesign/TournamentManageBlock.kt`). Delete and Leave ask first and say the consequence, or why it is blocked. Edit opens
+  the create steps prefilled (`CreateTournamentScreen(editing = ...)`, route `tournament/edit/{id}`); once bets exist it shows only
+  the first step with the start date fixed and saves from there. Logic: `v2/TournamentManage.kt` (tests `TournamentManageTest`).
+  The header subtitle now counts server tournaments.
+- Not done: a left member can still call place_bet through the API (the app no longer lists the tournament); member_count still
+  counts members who left.

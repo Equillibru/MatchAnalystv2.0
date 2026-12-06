@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rk.betanalyst.core.AppContainer
@@ -74,6 +75,7 @@ fun TournamentsScreen(
     onCreateServer: () -> Unit = {},
     onJoinServer: () -> Unit = {},
     onOpenBuilder: () -> Unit = {},
+    onEditServer: (String) -> Unit = {},
 ) {
     val vm: TournamentsViewModel = viewModel(factory = AppVmFactory(container) { TournamentsViewModel(it) })
     val ui by vm.state.collectAsStateWithLifecycle()
@@ -86,16 +88,19 @@ fun TournamentsScreen(
 
     val c = com.rk.betanalyst.ui.redesign.rd()
     val home = ui.rows.firstOrNull { it.tournament.id == ui.activeId } ?: ui.rows.firstOrNull()
+    val serverCount = com.rk.betanalyst.v2.BetFlow.state.collectAsState().value.tournaments.size
     Column(modifier.fillMaxSize().background(c.bg)) {
     com.rk.betanalyst.ui.redesign.ScreenHeader(
         title = home?.tournament?.name ?: "Tournaments",
-        subtitle = home?.let { com.rk.betanalyst.ui.redesign.TournamentText.subtitle(it.tournament) } ?: "Create one to start",
+        // No tournament on this phone: the header speaks for the server tournaments (it said "Create one to start" even with some).
+        subtitle = home?.let { com.rk.betanalyst.ui.redesign.TournamentText.subtitle(it.tournament) }
+            ?: com.rk.betanalyst.v2.TournamentManage.headerSubtitle(serverCount),
     )
     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
         when {
             ui.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
             ui.rows.isEmpty() -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                com.rk.betanalyst.ui.redesign.ServerTournamentsSection(onCreateServer, onJoinServer, onOpenBuilder)
+                com.rk.betanalyst.ui.redesign.ServerTournamentsSection(onCreateServer, onJoinServer, onOpenBuilder, onEditServer)
                 EmptyState(
                     title = "No tournaments on this phone",
                     body = "Create one with your start balance (can be €0) and goal.",
@@ -109,7 +114,7 @@ fun TournamentsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                item(key = "server") { com.rk.betanalyst.ui.redesign.ServerTournamentsSection(onCreateServer, onJoinServer, onOpenBuilder) }
+                item(key = "server") { com.rk.betanalyst.ui.redesign.ServerTournamentsSection(onCreateServer, onJoinServer, onOpenBuilder, onEditServer) }
                 ui.error?.let { msg -> item { ErrorCard(msg, "Dismiss") { vm.clearError() } } }
                 home?.let { h ->
                     item(key = "home") {
