@@ -24,23 +24,43 @@ the model stay on the server and only answer your own signed app, used by people
 
 ## Owner steps to switch it on (in this order)
 
-1. **Deploy the migration**: Actions > Deploy database > run on main with reset = no.
-   Then in the SQL editor check your own address is there: `select * from private.approved_users;`
-2. **Dashboard > Authentication > Providers**: keep Google on; make sure Anonymous sign-ins are off.
-3. **Release signing key**: create a real release keystore (not the debug key) and keep it out of the repository.
-   Its SHA-256 certificate digest goes into `ALLOWED_CERT_SHA256`.
-4. **Google Cloud**: create a project, enable the Play Integrity API, create a service account, download its JSON key.
-   (The app does not need to be on the Play Store; with `ALLOW_SIDELOAD=true` a sideloaded build signed with your key passes.)
-5. **Secrets** (from a terminal with the Supabase CLI, never pasted into a chat):
-   ```
-   supabase secrets set --project-ref <ref> ANTHROPIC_API_KEY=... ALLOWED_CERT_SHA256=<digest> \
-     PLAY_INTEGRITY_SA_JSON="$(cat service-account.json)"
-   supabase functions deploy claude-proxy --workdir backend --project-ref <ref>
-   ```
-   For a first test before the app sends integrity tokens, add `INTEGRITY_MODE=off`, and remove it afterwards.
-6. **App build**: put the Google Cloud project NUMBER in `~/.gradle/gradle.properties` as
-   `playIntegrityCloudProject=123456789012`, and build the release with the four `RELEASE_KEYSTORE_*` / `RELEASE_KEY_*`
-   environment variables set (see `app/build.gradle.kts`). Install that release APK; the debug build is no longer the one to use.
+Never paste a key or password into a chat or commit it. The project ref below is the Supabase project id (public).
+
+### Part A: prepare (any time)
+
+1. **Disable the duplicate model job in this repo**: Actions > Model job > ⋯ > Disable workflow. The live forecast job keeps
+   running from BetAnalyst; running both would double-write forecasts once secrets exist here.
+2. **Supabase > Authentication > Sign In / Providers**: Anonymous sign-ins OFF, Google ON.
+3. **Release key** (outside any repository, back it up with its password):
+   `keytool -genkeypair -v -keystore release.jks -alias matchanalyst -keyalg RSA -keysize 4096 -validity 10000`
+4. **Its fingerprint** for `ALLOWED_CERT_SHA256` (Git Bash or macOS terminal):
+   `keytool -exportcert -alias matchanalyst -keystore release.jks | openssl dgst -sha256 -binary | openssl base64 | tr '+/' '-_' | tr -d '='`
+5. **Google Cloud**: create a project (note its project NUMBER), enable "Google Play Integrity API", create a service account
+   (no role needed) and a JSON key for it (secret).
+6. **Anthropic Console**: a new API key used only by the server, with a monthly spend limit.
+7. **Supabase CLI** installed, then `supabase login`.
+
+### Part B: after this PR is merged
+
+8. **Database**: Settings > Environments > create `production`, add secret `SUPABASE_DB_URL` (same value as in BetAnalyst).
+   Actions > Deploy database > Run workflow, reset = no. Expect `POST-CHECK PASSED`.
+9. **Allowlist check** (SQL editor): `select email from private.approved_users;` must list your address.
+10. **Function secrets and deploy**: create `proxy.env` OUTSIDE the repository with
+    `ANTHROPIC_API_KEY=...`, `ALLOWED_CERT_SHA256=...`, `PLAY_INTEGRITY_SA_JSON=<the JSON on one line>`, `INTEGRITY_MODE=off`, then
+    ```
+    supabase secrets set --project-ref kjzxurdwedzorxdmnivj --env-file <path>/proxy.env
+    supabase functions deploy claude-proxy --workdir backend --project-ref kjzxurdwedzorxdmnivj
+    ```
+    (If the CLI asks for a config: `supabase init --workdir backend` once, then deploy again.)
+11. **Release build**: `playIntegrityCloudProject=<project number>` in `~/.gradle/gradle.properties`; set
+    `RELEASE_KEYSTORE_FILE`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`; run `./gradlew assembleRelease`.
+    Output: `app/build/outputs/apk/release/app-release.apk`.
+12. **Install**: uninstall the old app first (different signing key). **This erases data kept only on the phone** (v1 local
+    tournaments, bet log, AI settings); server tournaments and bets are unaffected.
+13. **Test, then lock**: ask the Agent something; then `supabase secrets unset --project-ref kjzxurdwedzorxdmnivj INTEGRITY_MODE`
+    and ask again. On failure: Dashboard > Edge Functions > claude-proxy > Logs, look for "integrity refused".
+14. **Friends**: add each e-mail (below), send them the new APK; they uninstall the old app first.
+15. **Clean up**: revoke Anthropic keys that were typed into the old app.
 
 ## App side (phase 2, done)
 
