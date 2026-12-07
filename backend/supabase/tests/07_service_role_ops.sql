@@ -2,6 +2,8 @@
 -- Written after the live bug "permission denied for schema private" (fixtures trigger, fixed in migrations/0002). Load 0001 and 0002 first.
 -- Run after the stub and the migration. Prints "RESULT: passed N, failed M"; rolls back.
 begin;
+-- 0010: these checks predate the access gate; turn it off for this run (13_access_gate.sql tests the gate itself).
+do $g$ begin if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'app_config' and column_name = 'access_gate_enforced') then update public.app_config set access_gate_enforced = false; end if; end $g$;
 create schema t;
 grant usage on schema t to authenticated, anon, service_role;
 create table t.results (id serial, label text, ok boolean, note text);
@@ -136,8 +138,8 @@ reset role;
 set local role anon;
 select t.refused('anon has no USAGE on schema private', $$select private.is_member(gen_random_uuid())$$);
 reset role;
-select t.is('the set of private functions executable by authenticated is exactly the nine policy helpers',
-  $$select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'private' and has_function_privilege('authenticated', p.oid, 'EXECUTE')$$, '9');
+select t.is('the set of private functions executable by authenticated is exactly the nine policy helpers plus is_approved (0010)',
+  $$select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'private' and has_function_privilege('authenticated', p.oid, 'EXECUTE')$$, '10');
 select t.is('no private function is executable by service_role or anon',
   $$select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'private' and (has_function_privilege('service_role', p.oid, 'EXECUTE') or has_function_privilege('anon', p.oid, 'EXECUTE'))$$, '0');
 

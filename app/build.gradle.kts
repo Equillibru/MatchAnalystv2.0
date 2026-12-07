@@ -15,6 +15,10 @@ android {
         targetSdk = 34
         versionCode = 4
         versionName = "1.3"
+        // Google Cloud project NUMBER for Play Integrity (public, not a secret). 0 = not set up: no app check is sent.
+        // Set it in gradle.properties or ~/.gradle/gradle.properties: playIntegrityCloudProject=123456789012
+        val integrityProject = (project.findProperty("playIntegrityCloudProject") as String?)?.trim()?.toLongOrNull() ?: 0L
+        buildConfigField("long", "PLAY_INTEGRITY_CLOUD_PROJECT", "${integrityProject}L")
     }
     signingConfigs {
         // Automated builds pass the owner's fixed debug keystore through DEBUG_KEYSTORE_FILE so every
@@ -28,11 +32,27 @@ android {
                 keyPassword = "android"
             }
         }
+        // Release key: its certificate is what the server's ALLOWED_CERT_SHA256 accepts. Never committed: the four values come from
+        // environment variables (CI secrets or your shell). Without them the release build is left unsigned.
+        val releaseStore = System.getenv("RELEASE_KEYSTORE_FILE")
+        if (!releaseStore.isNullOrBlank() && file(releaseStore).exists()) {
+            create("release") {
+                storeFile = file(releaseStore)
+                storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+            }
+        }
     }
     buildTypes {
         release {
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            // R8: shrink, optimise and obfuscate (class, method and field names become meaningless), remove unused resources
+            // (most of material-icons-extended). Second line of defence after moving the prompts and the key to the server.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release")
+            isDebuggable = false
         }
     }
     compileOptions {
@@ -40,7 +60,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 }
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
@@ -65,6 +85,7 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play)
     implementation(libs.googleid)
+    implementation(libs.play.integrity)
     implementation(libs.okhttp)
     implementation(libs.coil.compose)
     implementation(libs.coil.svg)

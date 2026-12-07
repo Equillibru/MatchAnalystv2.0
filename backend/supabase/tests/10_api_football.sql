@@ -1,6 +1,8 @@
 -- LOCAL TESTING ONLY. Migration 0005: API-Football keys, odds sources, list_my_tournaments, grid tail 0.02, competitions.kind. Load 0001 to 0005 first.
 -- Run after the stub and the migrations. Prints "RESULT: passed N, failed M"; rolls back.
 begin;
+-- 0010: these checks predate the access gate; turn it off for this run (13_access_gate.sql tests the gate itself).
+do $g$ begin if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'app_config' and column_name = 'access_gate_enforced') then update public.app_config set access_gate_enforced = false; end if; end $g$;
 -- 0006 turned terms enforcement on; this suite is about something else, so it switches it off inside its own (rolled back) transaction. 11_terms_order.sql covers enforcement.
 update public.app_config set terms_enforced = false;
 create schema t;

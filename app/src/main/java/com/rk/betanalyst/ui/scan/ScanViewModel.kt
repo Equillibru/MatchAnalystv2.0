@@ -89,7 +89,7 @@ data class ScanUi(
     val dayCount: Int get() = (ChronoUnit.DAYS.between(startDate, endDate) + 1).toInt()
 }
 
-class ScanViewModel(private val container: AppContainer, appContext: Context) : ViewModel() {
+class ScanViewModel(private val container: AppContainer, private val appContext: Context) : ViewModel() {
     private val prefsStore = ScanPrefsStore(appContext)
     private val aiSettings = AiSettingsBridge(appContext)
     private var optionsLoadedFor: Long? = null
@@ -143,7 +143,7 @@ class ScanViewModel(private val container: AppContainer, appContext: Context) : 
             val r = attempt {
                 withContext(Dispatchers.IO) {
                     val opts = prefsStore.load(tournamentId)
-                    val hasKey = !container.settings.keys().anthropic.isNullOrBlank()
+                    val hasKey = com.rk.betanalyst.v2.ClaudeProxy.available(appContext)
                     val ai = aiSettings.read(container.settings.claudeModel)
                     Triple(opts, hasKey, ai)
                 }

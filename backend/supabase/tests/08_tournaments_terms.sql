@@ -2,6 +2,8 @@
 -- the terms switch. Callers are real roles (SET ROLE authenticated / service_role). Load 0001, 0002 and 0003 first.
 -- Run after the stub and the migration. Prints "RESULT: passed N, failed M"; rolls back.
 begin;
+-- 0010: these checks predate the access gate; turn it off for this run (13_access_gate.sql tests the gate itself).
+do $g$ begin if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'app_config' and column_name = 'access_gate_enforced') then update public.app_config set access_gate_enforced = false; end if; end $g$;
 create schema t;
 grant usage on schema t to authenticated, anon, service_role;
 create table t.results (id serial, label text, ok boolean, note text);
@@ -262,9 +264,9 @@ select t.refused('authenticated cannot call private.require_terms', $$select pri
 select t.refused('authenticated cannot call private.new_invite_code', $$select private.new_invite_code()$$);
 select t.refused('authenticated cannot call private.tournament_json', $$select private.tournament_json(t.tn(2))$$);
 reset role;
-select t.is('private: still exactly nine functions executable by authenticated, none by anon or service_role',
+select t.is('private: exactly ten functions executable by authenticated (nine helpers + 0010 is_approved), none by anon or service_role',
   $$select (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'private' and has_function_privilege('authenticated', p.oid, 'EXECUTE'))
-    || ':' || (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'private' and (has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('service_role', p.oid, 'EXECUTE')))$$, '9:0');
+    || ':' || (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'private' and (has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('service_role', p.oid, 'EXECUTE')))$$, '10:0');
 select t.is('service_role still has no USAGE on schema private', $$select has_schema_privilege('service_role', 'private', 'USAGE')::text$$, 'false');
 
 select 'FAILED: ' || label || ' (' || note || ')' from t.results where not ok order by id;

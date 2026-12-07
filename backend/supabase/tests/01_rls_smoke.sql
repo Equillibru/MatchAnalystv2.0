@@ -4,6 +4,8 @@
 -- Run:  psql -v ON_ERROR_STOP=1 -f 00_local_supabase_stub.sql -f ../migrations/0001_init.sql -f 01_rls_smoke.sql
 -- Every check raises an exception on failure; the last line printed is "ALL CHECKS PASSED".
 begin;
+-- 0010: these checks predate the access gate; turn it off for this run (13_access_gate.sql tests the gate itself).
+do $g$ begin if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'app_config' and column_name = 'access_gate_enforced') then update public.app_config set access_gate_enforced = false; end if; end $g$;
 create schema t;
 grant usage on schema t to authenticated, anon;
 create table t.passed (n int);

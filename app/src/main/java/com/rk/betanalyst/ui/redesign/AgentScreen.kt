@@ -66,7 +66,7 @@ fun AgentScreen(container: AppContainer, onOpenBuilder: () -> Unit, onOpenSettin
     val st by AgentFlow.state.collectAsState()
     val slip by ServerBetStore.legs.collectAsState()
     var input by rememberSaveable { mutableStateOf("") }
-    val hasKey = remember { AgentFlow.hasKey(container) }
+    val hasKey = remember { AgentFlow.hasKey(context) }
     val listState = rememberLazyListState()
     val send: (String) -> Unit = { text ->
         if (text.isNotBlank() && !st.running) {
@@ -164,8 +164,7 @@ private fun Intro(hasKey: Boolean, onOpenSettings: () -> Unit, onPick: (String) 
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.card).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("The agent uses Claude. Add your Anthropic key in Settings to start (paid per use, a few cents per question).", color = c.text, fontSize = 14.sp)
-                RdPrimaryButton("Open Settings", onOpenSettings)
+                Text("The agent uses Claude through the app's server. Sign in on the Account tab to start.", color = c.text, fontSize = 14.sp)
             }
         } else if (showChips) {
             AgentFlow.SUGGESTIONS.forEach { s ->

@@ -1,6 +1,8 @@
 -- LOCAL TESTING ONLY. 0009: update_tournament, delete_tournament, leave_tournament, list_my_tournaments and re-join.
 -- Run after the stub and the migrations. Prints "RESULT: passed N, failed M"; rolls back.
 begin;
+-- 0010: these checks predate the access gate; turn it off for this run (13_access_gate.sql tests the gate itself).
+do $g$ begin if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'app_config' and column_name = 'access_gate_enforced') then update public.app_config set access_gate_enforced = false; end if; end $g$;
 update public.app_config set terms_enforced = false;
 create schema t;
 grant usage on schema t to authenticated, anon, service_role;
