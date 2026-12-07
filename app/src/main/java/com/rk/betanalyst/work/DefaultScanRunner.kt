@@ -314,7 +314,7 @@ class DefaultScanRunner(
                 set.copy(aiReview = review)
             } else {
                 val why = (ai as? ClaudeAnalyst)?.lastError
-                    ?: "no Anthropic key in Settings, no credit, wrong model name, or the request failed"
+                    ?: "not signed in, refused by the server, or the request failed"
                 set.copy(notes = set.notes + "AI review not available: $why.")
             }
         }
@@ -358,7 +358,7 @@ class DefaultScanRunner(
     ) {
         val claude = ai as? ClaudeAnalyst
         if (claude != null && !claude.hasKey()) {
-            notes.add("AI research skipped: no Anthropic key in Settings.")
+            notes.add("AI research skipped: sign in to use Claude.")
             return
         }
         val aiSettings = claude?.aiSettings ?: AiSettings(context)
@@ -417,7 +417,7 @@ class DefaultScanRunner(
                 val why = claude?.lastResearchError ?: "no result"
                 failures.add("$label: $why")
                 // Errors that will repeat for every fixture: stop spending.
-                if (why.startsWith("monthly AI budget") || why.startsWith("HTTP 40") || why.startsWith("no Anthropic key")) break
+                if (why.startsWith("monthly AI budget") || why.startsWith("HTTP 40") || why.startsWith("not signed in") || why.startsWith("Claude is not available") || why.startsWith("The monthly Claude budget")) break
                 continue
             }
             val merged = mergeInsight(input, insight)

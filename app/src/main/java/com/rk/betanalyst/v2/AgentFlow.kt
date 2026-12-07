@@ -12,7 +12,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -21,18 +20,12 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 /** One item of the agent conversation as the screen shows it. */
 sealed interface AgentItem {
@@ -45,7 +38,7 @@ sealed interface AgentItem {
 
 /**
  * The AI agent (Agent tab): a chat with Claude that can look at the matches loaded in the app through tools, and propose a
- * single-match or a multi-match bet builder. It uses the Anthropic key and model from Settings (the same key as the scan review).
+ * single-match or a multi-match bet builder. Claude runs behind the claude-proxy Edge Function, which holds the prompt, the tools and the key.
  *
  * The agent has no path to a shown probability: tools only read the Shared forecast and quotes already on the phone; a proposal
  * is checked against them, and it is priced by the server once it is in the bet slip.
@@ -65,10 +58,6 @@ object AgentFlow {
     private var messages: MutableList<JsonElement> = ArrayList()
     private var nextId = 1
 
-    private const val ENDPOINT = "https://api.anthropic.com/v1/messages"
-    private const val API_VERSION = "2023-06-01"
-    private const val DEFAULT_MODEL = "claude-sonnet-5-5"
-    private const val MAX_TOKENS = 4096
     /** How often one question may be resumed after Claude hit the length limit in the middle of a tool call. */
     private const val MAX_RESUMES = 2
     private const val RESUME_NOTE = "Your last reply hit the length limit, so its last tool call was cut off and dropped. Go on from " +
@@ -78,12 +67,6 @@ object AgentFlow {
     private const val MAX_MESSAGES = 40
 
     private val json = Json { ignoreUnknownKeys = true }
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(120, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(150, TimeUnit.SECONDS)
-        .build()
 
     val SUGGESTIONS = listOf(
         "Scan the Premier League this weekend and suggest a multi-match bet builder",
@@ -92,7 +75,8 @@ object AgentFlow {
         "Safer double-chance treble for tomorrow",
     )
 
-    fun hasKey(container: AppContainer): Boolean = !container.settings.keys().anthropic.isNullOrBlank()
+    /** Claude runs on the server; signed in is enough to try (the server checks the rest). */
+    fun hasKey(context: Context): Boolean = ClaudeProxy.available(context)
 
     /** The agent keeps working when the user switches tab; only New chat stops it. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -121,9 +105,8 @@ object AgentFlow {
         val q = text.trim()
         if (q.isEmpty() || _state.value.running) return
         add { AgentItem.User(it, q) }
-        val key = container.settings.keys().anthropic?.trim()
-        if (key.isNullOrEmpty()) {
-            add { AgentItem.Status(it, "Add your Anthropic (Claude) key in Settings to use the agent.", true) }
+        if (!ClaudeProxy.available(context)) {
+            add { AgentItem.Status(it, "Sign in on the Account tab to use the agent.", true) }
             return
         }
         val ai = AiSettings(context)
@@ -141,7 +124,7 @@ object AgentFlow {
             }
             messages.add(buildJsonObject { put("role", "user"); put("content", q) })
             trim()
-            runLoop(container, key, ai)
+            runLoop(context, ai)
         } catch (e: CancellationException) {
             dropDanglingTurn()
             throw e
@@ -156,28 +139,26 @@ object AgentFlow {
         }
     }
 
-    private suspend fun runLoop(container: AppContainer, key: String, ai: AiSettings) {
-        val model = container.settings.claudeModel.trim().ifEmpty { DEFAULT_MODEL }
+    private suspend fun runLoop(context: Context, ai: AiSettings) {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone).format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.ENGLISH))
         var resumes = 0
         repeat(MAX_TURNS) {
             _state.value = _state.value.copy(step = "Thinking…")
+            // The system prompt, the tool definitions, the model and max_tokens are set by the server (claude-proxy).
             val body = buildJsonObject {
-                put("model", model)
-                put("max_tokens", MAX_TOKENS)
-                put("system", AgentData.systemPrompt(today))
-                put("tools", AgentData.toolsJson())
+                put("task", "agent")
+                put("today", today)
                 put("messages", JsonArray(messages.toList()))
-            }.toString()
-            val (code, text) = post(key, body)
-            if (code !in 200..299) {
+            }
+            val r = ClaudeProxy.call(context, body)
+            val root = r.root
+            if (r.error != null || root == null) {
                 dropDanglingTurn()
-                add { AgentItem.Status(it, "Claude answered HTTP $code: ${errorMessage(text)}${hint(code)}", true) }
+                add { AgentItem.Status(it, r.error ?: "Claude did not answer.", true) }
                 return
             }
-            val root = json.parseToJsonElement(text) as JsonObject
-            recordCost(root, model, ai)
+            recordCost(root, ai)
             val content = root["content"] as? JsonArray ?: JsonArray(emptyList())
             messages.add(buildJsonObject { put("role", "assistant"); put("content", content) })
             val words = content.filterIsInstance<JsonObject>().filter { str(it["type"]) == "text" }
@@ -297,38 +278,12 @@ object AgentFlow {
         messages = ArrayList(messages.subList(start, messages.size))
     }
 
-    private suspend fun post(key: String, body: String): Pair<Int, String> = withContext(Dispatchers.IO) {
-        val req = Request.Builder().url(ENDPOINT)
-            .header("x-api-key", key)
-            .header("anthropic-version", API_VERSION)
-            .header("content-type", "application/json")
-            .post(body.toRequestBody("application/json".toMediaType()))
-            .build()
-        client.newCall(req).execute().use { it.code to (it.body?.string() ?: "") }
-    }
-
-    private fun recordCost(root: JsonObject, model: String, ai: AiSettings) {
-        val usage = root["usage"] as? JsonObject ?: return
-        val inTok = (usage["input_tokens"] as? JsonPrimitive)?.longOrNull ?: 0L
-        val outTok = (usage["output_tokens"] as? JsonPrimitive)?.longOrNull ?: 0L
-        val usd = AiSettings.estimateUsd(model, inTok, outTok, 0L)
+    /** The server reports the cost of each call; the phone keeps its own monthly estimate for the budget line. */
+    private fun recordCost(root: JsonObject, ai: AiSettings) {
+        val usd = str(root["cost_usd"])?.toDoubleOrNull() ?: return
         ai.addSpend(usd)
         _state.value = _state.value.copy(chatCostUsd = _state.value.chatCostUsd + usd)
     }
 
     private fun str(e: JsonElement?): String? = (e as? JsonPrimitive)?.contentOrNull
-
-    private fun errorMessage(body: String): String = try {
-        val o = json.parseToJsonElement(body) as JsonObject
-        str((o["error"] as? JsonObject)?.get("message")) ?: body.take(200)
-    } catch (e: Exception) { body.take(200) }
-
-    private fun hint(code: Int): String = when (code) {
-        401 -> ". The key is wrong or revoked; paste it again in Settings."
-        402 -> ". Billing problem: add credit in the Anthropic Console."
-        404 -> ". Model name not found; reset the Claude model in Settings to $DEFAULT_MODEL."
-        429 -> ". Rate or spend limit reached; try again later."
-        529 -> ". Claude is overloaded; try again in a minute."
-        else -> ""
-    }
 }

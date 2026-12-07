@@ -202,8 +202,11 @@ class SupabaseApi(private val store: SessionStore) {
 
     private fun base(path: String) = (V2Config.SUPABASE_URL + path).toHttpUrl()
 
-    private suspend fun execute(req: Request): Pair<Int, String> = withContext(Dispatchers.IO) {
-        client.newCall(req).execute().use { it.code to (it.body?.string() ?: "") }
+    /** Edge Functions can run a Claude call with web search: allow much longer than the REST client. */
+    private val slowClient = client.newBuilder().readTimeout(150, TimeUnit.SECONDS).callTimeout(170, TimeUnit.SECONDS).build()
+
+    private suspend fun execute(req: Request, http: OkHttpClient = client): Pair<Int, String> = withContext(Dispatchers.IO) {
+        http.newCall(req).execute().use { it.code to (it.body?.string() ?: "") }
     }
 
     /** Exchange a Google ID token for a Supabase session (ID token flow). */
@@ -257,6 +260,29 @@ class SupabaseApi(private val store: SessionStore) {
         }
         // Every call path that goes through here (database functions, profile update) opens the terms screen on TERMS_REQUIRED.
         if (TermsLogic.isTermsRequired(r.first, r.second)) TermsGate.markNeeded()
+        return RawResponse(r.first, r.second)
+    }
+
+    /** The signed-in user's id, or null when signed out. */
+    fun currentUserId(): String? = store.load()?.userId
+
+    /**
+     * Calls a Supabase Edge Function with the user's session (no service key anywhere). [extraHeaders] carries the
+     * Play Integrity token; it is bound to the user and the body, not to the access token, so it survives a refresh.
+     */
+    suspend fun invokeFunction(name: String, jsonBody: String, extraHeaders: Map<String, String> = emptyMap()): RawResponse {
+        val build = { token: String ->
+            val b = Request.Builder().url(base("/functions/v1/$name"))
+                .header("apikey", V2Config.SUPABASE_PUBLISHABLE_KEY).header("Authorization", "Bearer $token")
+            extraHeaders.forEach { (k, v) -> b.header(k, v) }
+            b.post(jsonBody.toRequestBody(jsonType)).build()
+        }
+        var s = store.load() ?: throw SupabaseException(401, "Not signed in")
+        var r = execute(build(s.accessToken), slowClient)
+        if (r.first == 401) {
+            s = refresh() ?: throw SupabaseException(401, "Session expired, sign in again")
+            r = execute(build(s.accessToken), slowClient)
+        }
         return RawResponse(r.first, r.second)
     }
 

@@ -87,6 +87,19 @@ jobs:
         # --continue: a failing unit test must not stop the APK from being built, and the other way round.
         run: ./gradlew assembleDebug testDebugUnitTest --continue --stacktrace
 
+      - name: Build the release APK with R8 (unsigned here; proves obfuscation and shrinking work)
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Report the release APK size and check the prompts are gone
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          ls -l "$APK"
+          # Fail if a server-side prompt or the Anthropic endpoint ever comes back into the app.
+          mkdir -p /tmp/apk && unzip -q -o "$APK" -d /tmp/apk
+          if grep -a -l -e "You are a careful football betting analyst" -e "api.anthropic.com" -e "You are the Bet Analyst agent" /tmp/apk/*.dex; then
+            echo "::error::A Claude prompt or the Anthropic endpoint is inside the APK."; exit 1
+          fi
+
       - name: Show the APK signing certificate (public fingerprint, for comparing builds)
         if: always()
         run: |

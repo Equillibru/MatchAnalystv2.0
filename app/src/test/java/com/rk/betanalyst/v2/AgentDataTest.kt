@@ -104,8 +104,12 @@ class AgentDataTest {
         assertEquals(listOf("1:match_result:1:", "2:double_chance:X2:"), keys)
     }
 
-    @Test fun toolsAreWellFormed() {
-        val names = AgentData.toolsJson().map { ((it as JsonObject)["name"] as JsonPrimitive).content }
-        assertEquals(listOf("list_competitions", "scan_competition", "find_match", "propose_bet"), names)
+    @Test fun requestHashMatchesTheServer() {
+        // Same vector as backend/supabase/functions/claude-proxy (base64url SHA-256 of "u1\n{}", no padding).
+        val h = AppIntegrity.requestHash("u1", "{}")
+        assertEquals("QF248V86Ipt1iZZ-_p3fqQ1IOHVey7EAs-aZTlw7EG0", h)
+        assertEquals(false, h.contains('+') || h.contains('/') || h.contains('='))
+        assertEquals(h, AppIntegrity.requestHash("u1", "{}"))
+        assertEquals(false, h == AppIntegrity.requestHash("u2", "{}"))
     }
 }

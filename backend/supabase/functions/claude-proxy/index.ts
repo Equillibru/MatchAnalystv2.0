@@ -119,6 +119,16 @@ async function call(userId: string, purpose: string, params: Anthropic.MessageCr
 }
 
 async function run(userId: string, t: Task): Promise<Response> {
+  if (t.task === "ping") {
+    // Diagnostics: proves session, allowlist, app check, budget and the Anthropic key in one tiny call.
+    const { res, usd } = await call(userId, "ping", {
+      model: MODEL,
+      max_tokens: 16,
+      system: "Reply with OK.",
+      messages: [{ role: "user", content: "ping" }],
+    });
+    return json(200, { ok: res.content.some((b) => b.type === "text"), cost_usd: usd });
+  }
   if (t.task === "review") {
     const { res, usd } = await call(userId, "review", {
       model: MODEL,

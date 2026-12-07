@@ -10,6 +10,7 @@ export const LIMITS = {
 };
 
 export type Task =
+  | { task: "ping" }
   | { task: "review"; input: string }
   | { task: "research"; input: string; max_searches: number }
   | { task: "agent"; today: string; messages: unknown[] };
@@ -68,6 +69,8 @@ export function parseTask(raw: string): Task {
     return v;
   };
   switch (body.task) {
+    case "ping":
+      return { task: "ping" };
     case "review":
       return { task: "review", input: str(body.input, "input") };
     case "research": {
@@ -81,6 +84,6 @@ export function parseTask(raw: string): Task {
       return { task: "agent", today, messages: checkMessages(body.messages) };
     }
     default:
-      throw new BadRequest("task must be review, research or agent");
+      throw new BadRequest("task must be ping, review, research or agent");
   }
 }

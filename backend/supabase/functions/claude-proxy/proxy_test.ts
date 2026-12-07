@@ -58,6 +58,8 @@ Deno.test("requestHash binds user and body", async () => {
   assert(a !== await requestHash("u2", "{}"));
   assert(a !== await requestHash("u1", "{ }"));
   assert(!/[+/=]/.test(a));
+  // Same vector as the app's AgentDataTest.requestHashMatchesTheServer.
+  assertEquals(await requestHash("u1", "{}"), "QF248V86Ipt1iZZ-_p3fqQ1IOHVey7EAs-aZTlw7EG0");
 });
 
 Deno.test("validate: review and research", () => {

@@ -61,25 +61,18 @@ class AiSettingsBridge(context: Context) {
         }
     }
 
-    /**
-     * AiSettings has no reset method yet (addSpend ignores negative values). Looked up by name so this
-     * compiles now and works as soon as the AI agent adds e.g. `fun resetMonthSpend()`.
-     */
-    fun canReset(): Boolean = resetMethod() != null
+    /** Direct call (no reflection lookup by name: R8 renames methods in release builds). */
+    fun canReset(): Boolean = ai != null
 
     fun resetSpend(): Boolean {
         val a = ai ?: return false
-        val m = resetMethod() ?: return false
         return try {
-            m.invoke(a)
+            a.resetMonthSpend()
             true
         } catch (e: Exception) {
             false
         }
     }
-
-    private fun resetMethod(): java.lang.reflect.Method? =
-        AiSettings::class.java.methods.firstOrNull { it.parameterTypes.isEmpty() && it.name.lowercase().contains("reset") }
 
     private companion object {
         const val EST_INPUT_TOKENS = 15_000L

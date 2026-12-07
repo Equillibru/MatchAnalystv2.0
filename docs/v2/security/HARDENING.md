@@ -38,9 +38,21 @@ the model stay on the server and only answer your own signed app, used by people
    supabase functions deploy claude-proxy --workdir backend --project-ref <ref>
    ```
    For a first test before the app sends integrity tokens, add `INTEGRITY_MODE=off`, and remove it afterwards.
-6. **App** (next phase): call the function instead of api.anthropic.com, request a Play Integrity standard token with
-   `requestHash = base64url(SHA-256(userId + "\n" + body))`, delete the prompts, tool definitions and the key field, then
-   turn on R8 (`isMinifyEnabled = true`) for release builds.
+6. **App build**: put the Google Cloud project NUMBER in `~/.gradle/gradle.properties` as
+   `playIntegrityCloudProject=123456789012`, and build the release with the four `RELEASE_KEYSTORE_*` / `RELEASE_KEY_*`
+   environment variables set (see `app/build.gradle.kts`). Install that release APK; the debug build is no longer the one to use.
+
+## App side (phase 2, done)
+
+- `v2/ClaudeProxy.kt` is the only route to Claude. `ClaudeAnalyst` (scan review and news research) and `AgentFlow` (Agent tab)
+  send task data only; the prompts, the agent's tool definitions, the model and the key are gone from the APK.
+- `v2/AppIntegrity.kt` requests a Play Integrity standard token bound to `base64url(SHA-256(userId + "\n" + body))`; the app
+  test and the server test share one vector.
+- Release builds: R8 on (obfuscation, shrinking, resource shrinking), debug and info logs stripped, signed with your own
+  release key, `debuggable` false. The reflective lookup in `AiSettingsBridge` was replaced by a direct call so R8 cannot break it.
+- CI builds the release APK too and fails if a Claude prompt or `api.anthropic.com` ever reappears in the dex files.
+- Left as is: the Anthropic key field in Settings still exists but nothing reads it any more; the v1 data keys
+  (football-data.org, API-Football, The Odds API) are still entered on the phone.
 
 ## Adding or removing a friend
 
